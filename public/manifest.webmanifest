@@ -41,5 +41,12 @@
       "type": "image/svg+xml",
       "purpose": "any"
     }
-  ]
+  ],
+  "related_applications": [
+    {
+      "platform": "webapp",
+      "url": "https://ralinaivo-spec.github.io/RESTO-1/manifest.webmanifest"
+    }
+  ],
+  "prefer_related_applications": false
 }

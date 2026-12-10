@@ -14,9 +14,12 @@ const skipped = () => { const t = Number(localStorage.getItem(SKIP) || 0); retur
 /** Installe directement si le navigateur le permet, sinon affiche l'aide ; renvoie l'aide à afficher. */
 function useInstall() {
   const st = useInstallState();
-  const [help, setHelp] = useState(false);
-  const start = async () => { if (st.canPrompt) { if (!(await promptInstall())) setHelp(false); } else setHelp(true); };
-  return { st, start, help: help ? <InstallHelp onClose={() => setHelp(false)} /> : null };
+  const [help, setHelp] = useState<'how' | 'where' | null>(null);
+  const start = async () => {
+    if (st.canPrompt) { if (await promptInstall()) setHelp('where'); }
+    else setHelp(st.installedApp ? 'where' : 'how');
+  };
+  return { st, start, help: help ? <InstallHelp where={help === 'where'} onClose={() => setHelp(null)} /> : null };
 }
 
 export function InstallBanner() {
@@ -29,11 +32,16 @@ export function InstallBanner() {
       <div className="install-banner" role="region" aria-label="Installer RESTO-1" data-testid="install-banner">
         <img src="./icons/icon-192.png" alt="" className="ib-icon" />
         <div className="ib-text">
-          <b>Installer RESTO-1 sur cet appareil</b>
-          <span>Une icône sur le bureau ou l’écran d’accueil, et l’application marche même sans Internet.</span>
+          {st.installedApp && !st.canPrompt ? <>
+            <b>RESTO-1 est installé sur cet appareil</b>
+            <span>Ouvrez-le plutôt depuis son icône : il s’ouvre dans sa propre fenêtre, même sans Internet.</span>
+          </> : <>
+            <b>Installer RESTO-1 sur cet appareil</b>
+            <span>Une icône sur le bureau ou l’écran d’accueil, et l’application marche même sans Internet.</span>
+          </>}
         </div>
         <div className="ib-actions">
-          <button className="btn btn-primary" onClick={start}><Icon name="download" /> {st.canPrompt ? 'Installer' : 'Comment installer'}</button>
+          <button className="btn btn-primary" onClick={start}><Icon name="download" /> {st.canPrompt ? 'Installer' : st.installedApp ? 'Où est l’icône ?' : 'Comment installer'}</button>
           <button className="btn btn-ghost btn-sm" onClick={later}>Plus tard</button>
         </div>
       </div>
@@ -46,7 +54,7 @@ export function InstallBanner() {
 export function InstallButton({ className = 'btn btn-ghost' }: { className?: string }) {
   const { st, start, help } = useInstall();
   if (st.installed) return null;
-  return <><button type="button" className={className} data-testid="install-button" onClick={start}><Icon name="download" /> Installer l’application</button>{help}</>;
+  return <><button type="button" className={className} data-testid="install-button" onClick={start}><Icon name="download" /> {st.installedApp && !st.canPrompt ? 'Où est l’icône de l’application ?' : 'Installer l’application'}</button>{help}</>;
 }
 
 const Url = () => <span className="ios-url">ralinaivo-spec.github.io/RESTO-1</span>;
@@ -97,11 +105,27 @@ function HelpSteps({ kind }: { kind: InstallHelpKind }) {
   );
 }
 
-export function InstallHelp({ onClose, kind = installHelpKind() }: { onClose: () => void; kind?: InstallHelpKind }) {
-  const title = kind === 'ios' || kind === 'ios-other' ? 'Installer sur iPhone ou iPad' : kind === 'android' ? 'Installer sur Android' : 'Installer sur cet ordinateur';
+/** Où se trouve l'icône une fois RESTO-1 installé. */
+function WhereIcon({ kind }: { kind: InstallHelpKind }) {
+  const ua = navigator.userAgent;
+  const win = /Windows/.test(ua), mac = /Macintosh/.test(ua) && kind !== 'ios';
+  return (
+    <div className="where-icon" data-testid="install-where">
+      <b>Après l’installation, où est l’icône ?</b>
+      {kind === 'ios' || kind === 'ios-other' ? <p>Sur l’<b>écran d’accueil</b>, à la dernière page (faites glisser vers la gauche). Sinon : glissez vers le bas au milieu de l’écran et tapez « RESTO ».</p>
+        : kind === 'android' ? <p>Sur l’<b>écran d’accueil</b> ; sinon dans la <b>liste des applications</b> (glissez vers le haut depuis le bas de l’écran) : touchez longuement l’icône RESTO-1 puis faites-la glisser sur l’écran d’accueil. Un message « Application installée » s’affiche en bas de l’écran quand c’est fini (parfois après 1 minute).</p>
+        : mac ? <p>Dans le <b>Launchpad</b> et dans le Finder → <b>Applications</b> → <b>Applications Chrome</b>. Pour l’avoir sous la main : ouvrez RESTO-1, puis clic droit sur son icône dans le <b>Dock</b> → Options → <b>Garder dans le Dock</b>. Sur Mac, Chrome ne met pas d’icône sur le bureau.</p>
+        : win ? <p>Sur le <b>bureau</b> et dans le menu <b>Démarrer</b> (tapez « RESTO-1 »). Si l’icône n’est pas sur le bureau : menu Démarrer → clic droit sur RESTO-1 → <b>Épingler à la barre des tâches</b>, ou ouvrez <b>chrome://apps</b>, clic droit sur RESTO-1 → <b>Créer des raccourcis…</b> → cochez <b>Bureau</b>.</p>
+        : <p>Dans le menu des applications de l’ordinateur (tapez « RESTO-1 »), ou à l’adresse <b>chrome://apps</b>.</p>}
+    </div>
+  );
+}
+
+export function InstallHelp({ onClose, where = false, kind = installHelpKind() }: { onClose: () => void; where?: boolean; kind?: InstallHelpKind }) {
+  const title = where ? 'RESTO-1 est installé' : kind === 'ios' || kind === 'ios-other' ? 'Installer sur iPhone ou iPad' : kind === 'android' ? 'Installer sur Android' : 'Installer sur cet ordinateur';
   return (
     <Sheet title={title} onClose={onClose}>
-      <div data-testid="install-help" data-kind={kind}><HelpSteps kind={kind} /></div>
+      <div data-testid="install-help" data-kind={kind}>{!where && <HelpSteps kind={kind} />}<WhereIcon kind={kind} /></div>
       <div className="row-end"><button className="btn btn-primary" onClick={onClose}>J’ai compris</button></div>
     </Sheet>
   );

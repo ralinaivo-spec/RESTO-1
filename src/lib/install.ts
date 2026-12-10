@@ -6,8 +6,11 @@ let updateReady: ServiceWorker | null = null;
 const subs = new Set<() => void>();
 const emit = () => subs.forEach((f) => f());
 let installed = false;
-let snap = { canPrompt: false, update: false, installed: false };
-const refresh = () => { snap = { canPrompt: !!prompt, update: !!updateReady || pendingReload, installed: installed || isStandalone() }; emit(); };
+/** Installée sur cet appareil mais ouverte ici dans un onglet du navigateur (l'icône existe déjà). */
+let installedApp = false;
+const INSTALLED_KEY = 'resto1Installed';
+let snap = { canPrompt: false, update: false, installed: false, installedApp: false };
+const refresh = () => { snap = { canPrompt: !!prompt, update: !!updateReady || pendingReload, installed: installed || isStandalone(), installedApp: installedApp && !isStandalone() }; emit(); };
 
 export function useInstallState() {
   return useSyncExternalStore((cb) => { subs.add(cb); return () => subs.delete(cb); }, () => snap);
@@ -77,11 +80,15 @@ function autoApply() {
 
 /** Enregistre le service worker (fonctionnement hors ligne) et surveille les nouvelles versions. */
 export function initPwa() {
-  if ((window as any).__resto1Bip) prompt = (window as any).__resto1Bip;
+  if ((window as any).__resto1Bip) { prompt = (window as any).__resto1Bip; try { localStorage.removeItem('resto1Installed'); } catch { /* */ } }
   refresh();
-  window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); prompt = e; refresh(); });
+  window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); prompt = e; installedApp = false; try { localStorage.removeItem(INSTALLED_KEY); } catch { /* */ } refresh(); });
   window.matchMedia?.('(display-mode: standalone)').addEventListener?.('change', refresh);
-  window.addEventListener('appinstalled', () => { prompt = null; installed = true; refresh(); });
+  window.addEventListener('appinstalled', () => { prompt = null; installedApp = true; try { localStorage.setItem(INSTALLED_KEY, new Date().toISOString()); } catch { /* */ } refresh(); });
+  try { installedApp = !!localStorage.getItem(INSTALLED_KEY); } catch { /* */ }
+  if (isStandalone()) { try { localStorage.setItem(INSTALLED_KEY, new Date().toISOString()); } catch { /* */ } }
+  // Chrome sait dire si l'application est déjà installée (manifest : related_applications).
+  (navigator as any).getInstalledRelatedApps?.().then((apps: unknown[]) => { if (apps?.length) { installedApp = true; refresh(); } }).catch(() => {});
   if (!('serviceWorker' in navigator)) return;
   // Rechargement seulement quand la personne a demandé la mise à jour (jamais à la toute première installation,
   // ce qui ferait perdre une saisie en cours).

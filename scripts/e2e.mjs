@@ -1055,6 +1055,15 @@ try {
   await p.getByTestId('install-banner').getByRole('button', { name: 'Installer', exact: true }).click();
   await p.waitForTimeout(300);
   ok(await p.evaluate(() => window.__prompted) === 1, 'installation : un clic ouvre la fenêtre d’installation du navigateur');
+  ok(N(await p.getByTestId('install-where').innerText()).includes('où est l’icône'), 'installation acceptée : RESTO-1 explique aussitôt où trouver l’icône');
+  await p.getByRole('button', { name: 'J’ai compris' }).click();
+  await p.evaluate(() => window.dispatchEvent(new Event('appinstalled')));
+  await p.getByTestId('install-banner').getByText('RESTO-1 est installé sur cet appareil').waitFor();
+  ok(await p.evaluate(() => !!localStorage.getItem('resto1Installed')) && N(await p.getByTestId('install-banner').innerText()).includes('RESTO-1 est installé sur cet appareil') && N(await p.getByTestId('install-button').innerText()).includes('Où est l’icône'), 'déjà installé (ouvert dans un onglet) : la bannière le dit et indique où est l’icône');
+  await p.getByTestId('install-button').click();
+  ok(await p.getByTestId('install-where').count() === 1 && await p.getByTestId('install-help').locator('ol').count() === 0, 'bouton « Où est l’icône ? » : explications sans refaire l’installation');
+  await p.getByRole('button', { name: 'J’ai compris' }).click();
+  await p.evaluate(() => localStorage.removeItem('resto1Installed'));
   await loginAs('patron', 'Nouveau2026');
   await p.getByRole('heading', { name: 'Bonjour Rado' }).waitFor();
   ok(linked || await p.getByTestId('cloud-banner').count() === 1, 'accueil : bandeau « Relier cet appareil au cloud » tant que l’appareil n’est pas relié');

@@ -575,3 +575,6 @@ ol.small { padding-left: 20px; margin: 0; }
   .auth-page.login-page { align-content: center; gap: 16px; }
   .login-page > .install-banner { width: min(1240px, 100%); border-radius: 14px; }
 }
+.where-icon { margin-top: 14px; padding: 12px 14px; border-radius: 14px; background: var(--brand-soft); }
+.where-icon p { margin: 6px 0 0; }
+[data-theme="dark"] .where-icon { background: rgba(240, 184, 191, .12); }
