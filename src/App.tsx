@@ -13,8 +13,10 @@ import { UsersPage } from './pages/Users';
 import { JournalPage } from './pages/Journal';
 import { MenusPage } from './pages/Menus';
 import { DayMenuPage } from './pages/DayMenu';
+import { PosPage } from './pages/Pos';
+import { SalesPage } from './pages/Sales';
 import { Icon } from './ui/icons';
-import { Toasts, useOnline } from './ui/kit';
+import { Sheet, Toasts, useOnline } from './ui/kit';
 
 function useRoute() {
   return useSyncExternalStore((cb) => { window.addEventListener('hashchange', cb); return () => window.removeEventListener('hashchange', cb); }, () => location.hash.replace(/^#/, '') || '/');
@@ -23,8 +25,10 @@ function useRoute() {
 interface NavItem { path: string; label: string; icon: string; show: (u: User) => boolean }
 const NAV: NavItem[] = [
   { path: '/', label: 'Accueil', icon: 'home', show: () => true },
+  { path: '/caisse', label: 'Caisse', icon: 'cash', show: (u) => can(u, perm('sales', 'add')) },
+  { path: '/ventes', label: 'Ventes', icon: 'receipt', show: (u) => can(u, perm('sales', 'view')) },
   { path: '/menu-du-jour', label: 'Menu du jour', icon: 'plate', show: (u) => can(u, perm('dayMenu', 'view')) },
-  { path: '/menus', label: 'Menus et prix', icon: 'receipt', show: (u) => can(u, perm('menus', 'view')) },
+  { path: '/menus', label: 'Menus et prix', icon: 'list', show: (u) => can(u, perm('menus', 'view')) },
   { path: '/utilisateurs', label: 'Utilisateurs', icon: 'users', show: (u) => can(u, perm('users', 'view')) },
   { path: '/journal', label: 'Journal', icon: 'journal', show: (u) => can(u, perm('audit', 'view')) },
   { path: '/parametres', label: 'Paramètres', icon: 'settings', show: (u) => can(u, perm('company', 'view')) },
@@ -81,10 +85,16 @@ function Shell({ user, onRecoveryCode }: { user: User; onRecoveryCode: (code: st
   const online = useOnline();
   const items = NAV.filter((n) => n.show(user));
   const current = items.find((n) => n.path === route) ?? items[0];
+  // Téléphone : 4 raccourcis en bas, le reste dans « Plus ».
+  const [showMore, setShowMore] = useState(false);
+  const bottom = items.length <= 5 ? items : items.slice(0, 4);
+  const more = items.length <= 5 ? [] : items.slice(4);
   let page;
   if (current.path === '/parametres') page = <SettingsPage />;
   else if (current.path === '/utilisateurs') page = <UsersPage />;
   else if (current.path === '/menus') page = <MenusPage />;
+  else if (current.path === '/caisse') page = <PosPage />;
+  else if (current.path === '/ventes') page = <SalesPage />;
   else if (current.path === '/menu-du-jour') page = <DayMenuPage />;
   else if (current.path === '/journal') page = <JournalPage />;
   else if (current.path === '/compte') page = <AccountPage onRecoveryCode={onRecoveryCode} />;
@@ -112,8 +122,14 @@ function Shell({ user, onRecoveryCode }: { user: User; onRecoveryCode: (code: st
         <main>{page}</main>
       </div>
       <nav className="bottomnav" aria-label="Menu">
-        {items.map((n) => <a key={n.path} href={'#' + n.path} className={n === current ? 'on' : ''}><Icon name={n.icon} size={22} /><span>{n.label}</span></a>)}
+        {bottom.map((n) => <a key={n.path} href={'#' + n.path} className={n === current ? 'on' : ''}><Icon name={n.icon} size={22} /><span>{n.label}</span></a>)}
+        {more.length > 0 && <button type="button" className={more.includes(current) ? 'on' : ''} onClick={() => setShowMore(true)}><Icon name="menu" size={22} /><span>Plus</span></button>}
       </nav>
+      {showMore && (
+        <Sheet title="Menu" onClose={() => setShowMore(false)}>
+          <nav className="more-nav">{more.map((n) => <a key={n.path} href={'#' + n.path} className={n === current ? 'on' : ''} onClick={() => setShowMore(false)}><Icon name={n.icon} /> {n.label}</a>)}</nav>
+        </Sheet>
+      )}
     </div>
   );
 }

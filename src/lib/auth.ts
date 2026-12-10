@@ -118,6 +118,21 @@ export function findUser(username: string): User | undefined {
 // Tentatives manquées : comptées sur l'appareil (blocage temporaire après 5 essais).
 interface Fails { count: number; until?: number }
 const failsKey = (username: string) => 'fails:' + normUsername(username);
+/** Mot de passe saisi pour une autorisation (annulation…) : mêmes règles de blocage que la connexion. */
+export async function checkAuthorizer(username: string, password: string): Promise<User | null> {
+  const wait = lockRemaining(username);
+  if (wait) throw new Error(`Trop d'essais pour ce compte. Réessayez dans ${Math.ceil(wait / 60)} min.`);
+  const u = findUser(username);
+  const ok = !!u && u.active && (await verifySecret(password, u.passwordHash));
+  if (!ok) {
+    const f = getMeta<Fails | null>(failsKey(username), null) ?? { count: 0 };
+    const count = f.count + 1;
+    await setMeta(failsKey(username), { count, until: count >= MAX_FAILS ? Date.now() + LOCK_MINUTES * 60000 : undefined });
+    return null;
+  }
+  await setMeta(failsKey(username), null);
+  return u!;
+}
 export function lockRemaining(username: string): number {
   const f = getMeta<Fails | null>(failsKey(username), null);
   return f?.until && f.until > Date.now() ? Math.ceil((f.until - Date.now()) / 1000) : 0;
@@ -240,5 +255,6 @@ export const AUDIT_LABELS: Record<string, string> = {
   'user.password.reset': 'Réinitialisation de mot de passe', 'user.rights': 'Droits d’une personne', 'user.import': 'Importation de comptes',
   'menu.type.add': 'Type de menu ajouté', 'menu.type.edit': 'Type de menu modifié', 'menu.type.delete': 'Type de menu supprimé',
   'menu.item.add': 'Menu ajouté', 'menu.item.edit': 'Menu modifié', 'menu.item.delete': 'Menu supprimé', 'menu.sample': 'Menus d’exemple', 'daymenu.save': 'Menu du jour',
+  'sale.cancel': 'Annulation de vente', 'sale.cancel.refused': 'Annulation refusée', 'printer': 'Imprimante',
   'role.create': 'Création de rôle', 'role.edit': 'Modification de rôle', 'role.delete': 'Suppression de rôle',
 };

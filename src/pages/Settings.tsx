@@ -6,13 +6,21 @@ import { perm } from '../lib/permissions';
 import { BRAND_SWATCHES, DEFAULT_TICKET, isHex, saveCompany, shrinkImage, useCompany, type Company, type ThemeMode } from '../lib/settings';
 import { Icon } from '../ui/icons';
 import { Card, Notice, Segmented, TextInput, Toggle, toast, useAction } from '../ui/kit';
-import { printTicket, TicketPreview } from '../ui/ticket';
+import { saleTicketDoc } from '../lib/print';
+import { PrintDialog, TicketView } from '../ui/print';
+import { PrintersTab } from './Printers';
 
-type Tab = 'company' | 'look' | 'ticket' | 'security';
+const SAMPLE_SALE = {
+  number: 'C1-000001', at: new Date().toISOString(), sellerName: 'Vendeuse', total: 12000, cashGiven: 15000,
+  lines: [{ name: 'Henakisoa', qty: 2, unitPrice: 4000, total: 8000 }, { name: 'Nem', qty: 4, unitPrice: 500, total: 2000 }, { name: 'Jus naturel', qty: 1, unitPrice: 2000, total: 2000 }],
+};
+
+type Tab = 'company' | 'look' | 'ticket' | 'printers' | 'security';
 const TABS: { key: Tab; label: string; icon: string }[] = [
   { key: 'company', label: 'Entreprise', icon: 'store' },
   { key: 'look', label: 'Apparence', icon: 'palette' },
   { key: 'ticket', label: 'Ticket et impression', icon: 'receipt' },
+  { key: 'printers', label: 'Imprimantes', icon: 'printer' },
   { key: 'security', label: 'Sécurité', icon: 'shield' },
 ];
 
@@ -62,8 +70,9 @@ export function SettingsPage() {
         {tab === 'ticket' && <TicketTab d={d} />}
         {tab === 'security' && <SecurityTab d={d} />}
       </fieldset>
+      {tab === 'printers' && <PrintersTab />}
 
-      {editable ? (
+      {editable && tab !== 'printers' ? (
         <div className={`savebar ${d.dirty ? 'show' : ''}`}>
           {a.error && <span className="field-error">{a.error}</span>}
           <span className="muted">{d.dirty ? 'Modifications non enregistrées' : 'Tout est enregistré'}</span>
@@ -166,11 +175,20 @@ function TicketTab({ d }: { d: D }) {
           <button type="button" className="link" onClick={() => d.setTicket(DEFAULT_TICKET)}>Revenir aux réglages d'origine</button>
         </div>
       </Card>
-      <Card title="Aperçu" icon="printer" actions={<button type="button" className="btn btn-ghost" onClick={() => printTicket(c)}><Icon name="printer" /> Imprimer un ticket d'essai</button>}>
-        <TicketPreview company={c} />
-        <p className="field-hint">L'essai passe par le menu d'impression de l'appareil. L'impression directe sur l'imprimante thermique (comme dans TSENA-1) sera branchée avec les ventes, à la phase 5.</p>
-      </Card>
+      <TicketSample c={c} />
     </div>
+  );
+}
+
+function TicketSample({ c }: { c: Company }) {
+  const [open, setOpen] = useState(false);
+  const doc = saleTicketDoc(SAMPLE_SALE, c);
+  return (
+    <Card title="Aperçu" icon="printer" actions={<button type="button" className="btn btn-ghost" onClick={() => setOpen(true)}><Icon name="printer" /> Imprimer un ticket d'essai</button>}>
+      <TicketView doc={doc} paper={c.ticket.paper === 58 ? '58' : '80'} />
+      <p className="field-hint">Imprimez sur une imprimante à tickets Bluetooth ou USB (onglet « Imprimantes »), ou par la fenêtre d’impression de l’appareil.</p>
+      {open && <PrintDialog docs={[{ key: 't', label: 'Ticket', build: () => saleTicketDoc(SAMPLE_SALE, c) }]} onClose={() => setOpen(false)} />}
+    </Card>
   );
 }
 

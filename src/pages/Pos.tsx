@@ -1,0 +1,159 @@
+// Caisse tactile : les menus du jour en gros boutons, le panier, le montant reçu et la monnaie à rendre.
+// Paiement en espèces uniquement. Le ticket peut sortir automatiquement après chaque vente.
+import { useMemo, useState } from 'react';
+import { useCan } from '../lib/auth';
+import { getMeta, useMeta, useTable } from '../lib/db';
+import { frDate, money, ymd } from '../lib/format';
+import { sellable, type DayMenu, type MenuItem, type MenuType } from '../lib/menus';
+import { perm } from '../lib/permissions';
+import { defaultTarget, printTo, saleTicketDoc } from '../lib/print';
+import { addToCart, cartTotal, createSale, deviceCode, isDayClosed, type CartLine, type Sale } from '../lib/sales';
+import { useCompany } from '../lib/settings';
+import { Icon } from '../ui/icons';
+import { Notice, Sheet, toast, useAction } from '../ui/kit';
+import { PrintDialog, TicketView } from '../ui/print';
+import { MoneyField } from './Menus';
+
+const QUICK = [1000, 2000, 5000, 10000, 20000];
+
+export function PosPage() {
+  const c = useCompany();
+  const can = useCan();
+  const date = ymd();
+  const types = useTable<MenuType>('menuTypes');
+  const items = useTable<MenuItem>('menuItems');
+  const dayMenus = useTable<DayMenu>('dayMenus');
+  useTable('closings');
+  useMeta('deviceCode', '');
+  const groups = useMemo(() => sellable(date, dayMenus.find((d) => d.date === date), items.slice().sort((a, b) => a.order - b.order), types.slice().sort((a, b) => a.order - b.order)), [date, dayMenus, items, types]);
+  const [typeId, setTypeId] = useState<string>('all');
+  const [cart, setCart] = useState<CartLine[]>([]);
+  const [cash, setCash] = useState<number | null>(null);
+  const [cashKey, setCashKey] = useState(0);
+  const [showCart, setShowCart] = useState(false);
+  const [done, setDone] = useState<Sale | null>(null);
+  const a = useAction();
+  const total = cartTotal(cart);
+  const count = cart.reduce((s, l) => s + l.qty, 0);
+  const closed = isDayClosed(date);
+  const shown = typeId === 'all' ? groups : groups.filter((g) => g.type.id === typeId);
+  const qtyOf = (itemId: string) => cart.filter((l) => l.itemId === itemId).reduce((s, l) => s + l.qty, 0);
+  const setCashTo = (v: number | null) => { setCash(v); setCashKey((k) => k + 1); };
+
+  const pay = () => a.run(async () => {
+    const s = await createSale(cart, cash);
+    setCart([]); setCashTo(null); setShowCart(false); setDone(s);
+    if (getMeta<boolean>('printAuto', false)) {
+      printTo(defaultTarget(), saleTicketDoc(s, c), Math.max(1, c.ticket.copies || 1)).then((m) => toast(m), (e) => { if (e?.name !== 'NotFoundError') toast('Ticket non imprimé : ' + (e?.message ?? e), 'error'); });
+    }
+  });
+
+  const cartView = (
+    <div className="pos-cart-body" data-testid="cart">
+      {cart.length === 0 ? <div className="empty">Touchez un menu pour l’ajouter.</div> : (
+        <div className="cart-lines">
+          {cart.map((l) => (
+            <div key={l.itemId + l.unitPrice} className="cart-line">
+              <div className="cl-name"><strong>{l.name}</strong><span className="small muted">{money(l.unitPrice, c.currency)}</span></div>
+              <div className="cl-qty">
+                <button type="button" className="icon-btn" aria-label={`Retirer un ${l.name}`} onClick={() => setCart(addToCart(cart, l, -1))}>−</button>
+                <strong className="num" aria-label={`Quantité de ${l.name}`}>{l.qty}</strong>
+                <button type="button" className="icon-btn" aria-label={`Ajouter un ${l.name}`} onClick={() => setCart(addToCart(cart, l, 1))}>+</button>
+              </div>
+              <strong className="cl-total num">{money(l.qty * l.unitPrice, c.currency)}</strong>
+            </div>
+          ))}
+        </div>
+      )}
+      <div className="cart-total"><span>Total</span><strong data-testid="cart-total">{money(total, c.currency)}</strong></div>
+      {cart.length > 0 && <>
+        <MoneyField key={cashKey} label="Montant reçu (facultatif)" value={cash} onChange={setCash} placeholder="Ex. : 10 000" />
+        <div className="chips">
+          <button type="button" className="chip" onClick={() => setCashTo(total)}>Compte juste</button>
+          {QUICK.filter((q) => q > total).slice(0, 3).map((q) => <button key={q} type="button" className="chip" onClick={() => setCashTo(q)}>{money(q, c.currency)}</button>)}
+        </div>
+        {cash != null && cash > 0 && (cash >= total
+          ? <div className="cart-change"><span>À rendre</span><strong data-testid="change">{money(cash - total, c.currency)}</strong></div>
+          : <div className="field-error">Il manque {money(total - cash, c.currency)}.</div>)}
+      </>}
+      {a.error && <div className="field-error" role="alert">{a.error}</div>}
+      <div className="row-end">
+        {cart.length > 0 && <button type="button" className="btn btn-ghost" onClick={() => { setCart([]); setCashTo(null); }}>Vider</button>}
+        <button type="button" className="btn btn-primary btn-lg" disabled={!cart.length || a.busy || (cash != null && cash > 0 && cash < total)} onClick={pay}><Icon name="check" /> Encaisser {cart.length ? money(total, c.currency) : ''}</button>
+      </div>
+    </div>
+  );
+
+  return (
+    <div className="page pos">
+      <header className="page-head row-between">
+        <div><h1>Caisse</h1><p className="muted">{frDate(date + 'T12:00:00')} · tickets {deviceCode()}-…</p></div>
+        {can(perm('sales', 'view')) && <a className="btn btn-ghost" href="#/ventes"><Icon name="receipt" /> Ventes du jour</a>}
+      </header>
+      {closed && <Notice kind="warn">La caisse d’aujourd’hui est clôturée : aucune vente ne peut être ajoutée tant qu’un responsable ne l’a pas rouverte.</Notice>}
+      {!groups.length ? (
+        <Notice kind="warn">Le menu du jour n’est pas encore composé : rien à vendre pour l’instant.{' '}
+          {can(perm('dayMenu', 'add')) ? <a className="link inline" href="#/menu-du-jour">Composer le menu du jour</a> : 'Demandez à la gérante de le composer.'}</Notice>
+      ) : (
+        <div className="pos-grid">
+          <section className="pos-menu">
+            <nav className="tabs" aria-label="Types de menus">
+              <button className={typeId === 'all' ? 'on' : ''} onClick={() => setTypeId('all')}>Tout</button>
+              {groups.map((g) => <button key={g.type.id} className={typeId === g.type.id ? 'on' : ''} onClick={() => setTypeId(g.type.id)}>{g.type.name}</button>)}
+            </nav>
+            {shown.map((g) => (
+              <div key={g.type.id} className="stack-s">
+                <h2 className="pos-type">{g.type.name}</h2>
+                <div className="pos-items">
+                  {g.items.map(({ item, price }) => {
+                    const q = qtyOf(item.id);
+                    return (
+                      <button key={item.id} type="button" className={`pos-item ${q ? 'in' : ''}`} disabled={closed} aria-label={`${item.name}, ${money(price, c.currency)}`}
+                        onClick={() => setCart(addToCart(cart, { itemId: item.id, typeId: g.type.id, name: item.name, typeName: g.type.name, unitPrice: price }))}>
+                        <span className="pi-name">{item.name}</span>
+                        <span className="pi-price">{money(price, c.currency)}</span>
+                        {q > 0 && <span className="pi-qty">{q}</span>}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            ))}
+          </section>
+          <aside className="card pos-cart"><h2 className="card-title"><Icon name="receipt" /> Vente en cours</h2>{cartView}</aside>
+        </div>
+      )}
+      {groups.length > 0 && (
+        <div className="pos-bar">
+          <span><strong>{count}</strong> article{count > 1 ? 's' : ''} · <strong>{money(total, c.currency)}</strong></span>
+          <button type="button" className="btn btn-primary" disabled={!cart.length} onClick={() => setShowCart(true)}>Panier et encaissement</button>
+        </div>
+      )}
+      {showCart && <Sheet title="Vente en cours" onClose={() => setShowCart(false)}>{cartView}</Sheet>}
+      {done && <SaleDone sale={done} onClose={() => setDone(null)} />}
+    </div>
+  );
+}
+
+function SaleDone({ sale, onClose }: { sale: Sale; onClose: () => void }) {
+  const c = useCompany();
+  const can = useCan();
+  const [print, setPrint] = useState(false);
+  const doc = useMemo(() => saleTicketDoc(sale, c), [sale, c]);
+  return (
+    <Sheet title="Vente enregistrée" onClose={onClose}>
+      <div className="sale-done" data-testid="sale-done">
+        <div className="sd-big"><Icon name="check" size={28} /> Ticket n° <strong>{sale.number}</strong></div>
+        <div className="sd-row"><span>Total</span><strong>{money(sale.total, c.currency)}</strong></div>
+        {sale.cashGiven != null && <div className="sd-row sd-change"><span>À rendre</span><strong>{money(sale.cashGiven - sale.total, c.currency)}</strong></div>}
+      </div>
+      <TicketView doc={doc} paper={c.ticket.paper === 58 ? '58' : '80'} />
+      <div className="row-end">
+        {can(perm('sales', 'print')) && <button className="btn btn-ghost" onClick={() => setPrint(true)}><Icon name="printer" /> Imprimer le ticket</button>}
+        <button className="btn btn-primary" onClick={onClose} autoFocus>Nouvelle vente</button>
+      </div>
+      {print && <PrintDialog title="Imprimer le ticket" docs={[{ key: 't', label: 'Ticket', build: () => doc }]} onClose={() => setPrint(false)} />}
+    </Sheet>
+  );
+}
+

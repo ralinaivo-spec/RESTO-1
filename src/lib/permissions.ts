@@ -74,7 +74,7 @@ export const DEFAULT_ROLES: RoleSeed[] = [
     id: MANAGER_ROLE, name: 'Gérante',
     description: 'Ventes, menu du jour, achats et dépenses, caisse journalière, versements.',
     permissions: [
-      ...some('sales', 'view', 'add', 'print'), ...some('dayMenu', 'view', 'add', 'edit'), ...some('menus', 'view'),
+      ...some('sales', 'view', 'add', 'validate', 'print'), ...some('dayMenu', 'view', 'add', 'edit'), ...some('menus', 'view'),
       ...some('expenses', 'view', 'add', 'print'), ...some('cash', 'view', 'add', 'validate', 'print'),
       ...some('payouts', 'view', 'add', 'print'), ...some('reports', 'view', 'print'), ...some('dashboard', 'view'),
       ...some('company', 'view'), ...some('sync', 'view'), 'sales.all',

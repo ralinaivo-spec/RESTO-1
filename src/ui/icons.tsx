@@ -28,6 +28,8 @@ const P: Record<string, string> = {
   upload: 'M12 20V9M7 14l5-5 5 5M5 4h14',
   users: 'M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM2 21a7 7 0 0 1 14 0M16 3.5a4 4 0 0 1 0 7.5M18 14a7 7 0 0 1 4 7',
   journal: 'M6 3h11a2 2 0 0 1 2 2v16H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2ZM8 8h7M8 12h7M8 16h4',
+  cash: 'M3 7h18v10H3zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM6 10v.01M18 14v.01',
+  list: 'M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01',
   trash: 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13',
 };
 export function Icon({ name, size = 20 }: { name: keyof typeof P | string; size?: number }) {

@@ -15,7 +15,7 @@ Construit sur les bonnes pratiques de [TSENA-1](https://github.com/ralinaivo-spe
 | 2 | Interface, installation, premier lancement, connexion, paramètres de l'entreprise | ✅ validée |
 | 3 | Utilisateurs, rôles et permissions, importation CSV / Excel, journaux | ✅ en ligne |
 | 4 | Menus et menu du jour | ✅ en ligne |
-| 5 | Ventes et tickets de caisse | |
+| 5 | Ventes et tickets de caisse (caisse tactile, tickets 58/80 mm, annulation autorisée) | ✅ en ligne |
 | 6 | Achats et dépenses | |
 | 7 | Caisse journalière et versements hebdomadaires (lundi → dimanche) | |
 | 8 | Rapports financiers et tableaux de bord | |

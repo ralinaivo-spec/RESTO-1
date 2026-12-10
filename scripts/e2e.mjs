@@ -94,10 +94,10 @@ try {
   await p.getByLabel('Message de remerciement').fill('Misaotra betsaka !');
   await p.getByRole('button', { name: 'Enregistrer' }).click();
   await p.getByText('Tout est enregistré').waitFor();
-  const tk = N(await p.locator('.tk').innerText());
+  const tk = N(await p.locator('.ticket').innerText());
   ok(tk.includes('Chez Fara') && tk.includes('ESPÈCES') && tk.includes('Misaotra betsaka !') && tk.includes('Analakely'), 'aperçu du ticket : nom, adresse, paiement en espèces, remerciement');
   ok(tk.includes('TOTAL') && tk.includes('12 000 Ar'), 'aperçu du ticket : total calculé (2×4 000 + 4×500 + 2 000 = 12 000 Ar)');
-  ok(await p.locator('.tk-80').count() === 1, 'largeur 80 mm appliquée');
+  ok(await p.locator('.ticket.paper-80').count() === 1, 'largeur 80 mm appliquée');
   await shot(p, '07-ticket');
   await p.getByRole('tab', { name: 'Sécurité' }).click();
   await p.getByRole('radio', { name: '5 min', exact: true }).click();
@@ -369,12 +369,100 @@ try {
   ok(await p.getByRole('button', { name: /Ajouter un menu/ }).count() === 0, 'vendeuse : ne peut pas ajouter ni modifier les menus');
   await ctx.close();
 
-  // ---------- 11. Téléphone (écran étroit) ----------
+  // ---------- 11. Phase 5 : caisse, tickets, annulation autorisée, récapitulatif ----------
+  ({ ctx, p } = await open());
+  await p.goto(URL_ + '#/caisse');
+  await p.getByRole('heading', { name: 'Caisse' }).waitFor();
+  const posTxt = await text(p);
+  ok(posTxt.includes('Henakisoa') && posTxt.includes('4 500 Ar') && posTxt.includes('Mofo gasy') && !posTxt.includes('Ravitoto'), 'caisse : seuls les menus du jour, au prix du jour');
+  const tap = (n) => p.locator('.pos-item', { hasText: n }).click();
+  await tap('Henakisoa'); await tap('Henakisoa'); await tap('Nem'); await tap('Nem'); await tap('Nem');
+  ok(N(await p.getByTestId('cart-total').innerText()) === '10 500 Ar', 'panier : 2 × 4 500 + 3 × 500 = 10 500 Ar');
+  await p.getByLabel('Montant reçu (facultatif)').fill('20 000');
+  ok(N(await p.getByTestId('change').innerText()) === '9 500 Ar', 'monnaie à rendre : 9 500 Ar');
+  await shot(p, '18-caisse');
+  await p.getByRole('button', { name: /^Encaisser/ }).click();
+  await p.getByTestId('sale-done').waitFor();
+  const sales1 = await p.evaluate(() => window.__resto1.all('sales'));
+  const s1 = sales1[0];
+  ok(sales1.length === 1 && s1.total === 10500 && s1.cashGiven === 20000 && s1.lines.length === 2 && /^C[A-Z0-9]+-000001$/.test(s1.number) && s1.sellerName.startsWith('Soa'), `vente enregistrée : ticket ${s1?.number}, 10 500 Ar, reçu 20 000 Ar, vendeuse Soa`);
+  ok((await text(p)).includes(s1.number) && N(await p.locator('.ticket').innerText()).includes('Rendu'), 'après la vente : numéro du ticket et aperçu avec la monnaie rendue');
+  await shot(p, '19-vente-enregistree');
+  // Impression par la fenêtre du système (window.print remplacé pour le test)
+  await p.evaluate(() => { window.__printed = 0; window.print = () => { window.__printed++; }; });
+  await p.getByRole('button', { name: 'Imprimer le ticket' }).click();
+  await p.getByRole('radio', { name: /Fenêtre d’impression/ }).check();
+  await p.getByRole('dialog', { name: 'Imprimer le ticket' }).getByRole('button', { name: /^Imprimer/ }).click();
+  await p.waitForFunction(() => window.__printed === 1, null, { timeout: 5000 }).then(() => ok(true, 'ticket envoyé à la fenêtre d’impression'), () => ok(false, 'ticket envoyé à la fenêtre d’impression'));
+  await p.getByRole('button', { name: 'Nouvelle vente' }).click();
+  await tap('Tilapia');
+  await p.getByRole('button', { name: 'Compte juste' }).click();
+  await p.getByRole('button', { name: /^Encaisser/ }).click();
+  await p.getByTestId('sale-done').waitFor();
+  await p.getByRole('button', { name: 'Nouvelle vente' }).click();
+  const s2 = (await p.evaluate(() => window.__resto1.all('sales'))).find((s) => s.total === 6000);
+  ok(s2 && s2.number.endsWith('000002'), 'deuxième vente : numéro suivant ' + s2?.number);
+  // Historique et annulation avec autorisation
+  await p.goto(URL_ + '#/ventes');
+  await p.getByTestId('sales-list').waitFor();
+  ok(N(await p.getByTestId('kpi-total').innerText()) === '16 500 Ar', 'ventes du jour : 16 500 Ar');
+  await p.getByTestId('sales-list').getByRole('button', { name: new RegExp(s2.number) }).click();
+  await p.getByRole('button', { name: 'Annuler la vente' }).click();
+  const cd = p.getByRole('dialog', { name: /Annuler le ticket/ });
+  await cd.getByLabel('Motif de l’annulation').fill('Erreur de saisie');
+  await cd.getByLabel('Identifiant de la personne qui autorise').fill('patron');
+  await cd.getByLabel('Son mot de passe').fill('mauvais-mot');
+  await cd.getByRole('button', { name: 'Confirmer l’annulation' }).click();
+  await cd.getByText('Autorisation refusée').waitFor();
+  ok(true, 'annulation refusée sans le bon mot de passe');
+  await cd.getByLabel('Son mot de passe').fill('Nouveau2026');
+  await cd.getByRole('button', { name: 'Confirmer l’annulation' }).click();
+  await p.getByText('Vente annulée').first().waitFor();
+  await p.getByRole('dialog').first().waitFor({ state: 'detached' }).catch(() => {});
+  await p.keyboard.press('Escape').catch(() => {});
+  ok(N(await p.getByTestId('kpi-total').innerText()) === '10 500 Ar', 'après annulation : chiffre du jour 10 500 Ar');
+  const all3 = await p.evaluate(() => window.__resto1.all('sales'));
+  const cancel = all3.find((s) => s.kind === 'cancel');
+  ok(all3.length === 3 && cancel?.total === -6000 && cancel.reason === 'Erreur de saisie' && cancel.authorizedByName?.startsWith('Rado') && cancel.cancelOf === s2.id, 'annulation : contre-écriture de −6 000 Ar, motif et responsable enregistrés, vente d’origine conservée');
+  ok((await text(p)).includes('Annulée'), 'historique : vente marquée « Annulée »');
+  await shot(p, '20-ventes');
+  await p.getByRole('tab', { name: 'Récapitulatif' }).click();
+  const rc = N(await p.getByTestId('recap-items').innerText());
+  ok(/Henakisoa\s+Vary sy laoka\s+2\s+9 000 Ar/.test(rc) && /Nem\s+Snack\s+3\s+1 500 Ar/.test(rc) && !rc.includes('Tilapia'), 'récapitulatif par menu, sans la vente annulée');
+  await shot(p, '21-recapitulatif');
+  await ctx.close();
+  // Responsable : voit toutes les ventes ; journal ; imprimantes ; persistance
+  ({ ctx, p } = await open());
+  await p.goto(URL_);
+  await p.getByRole('heading', { name: 'Bonjour Soa' }).waitFor();
+  ok((await p.evaluate(() => window.__resto1.all('sales'))).length === 3, 'après fermeture du navigateur : les 3 enregistrements de vente sont conservés');
+  await loginAs('patron', 'Nouveau2026');
+  await p.getByRole('heading', { name: 'Bonjour Rado' }).waitFor();
+  await p.goto(URL_ + '#/ventes');
+  await p.getByTestId('sales-list').waitFor();
+  ok((await text(p)).includes(s1.number) && await p.getByLabel('Vendeur').count() === 1, 'responsable : voit les ventes de la vendeuse et peut filtrer par vendeur');
+  await p.goto(URL_ + '#/journal');
+  await p.getByTestId('audit-table').waitFor();
+  const jt = await text(p);
+  ok(jt.includes('Annulation de vente') && jt.includes('Annulation refusée'), 'journal : annulation et tentative refusée enregistrées');
+  await p.goto(URL_ + '#/parametres');
+  await p.getByRole('tab', { name: 'Imprimantes' }).click();
+  ok((await text(p)).includes('Fenêtre d’impression de l’appareil') && (await text(p)).includes('Imprimer le ticket automatiquement'), 'paramètres : onglet Imprimantes');
+  await shot(p, '22-imprimantes');
+  await p.evaluate(async () => { const t = window.__resto1; await t.setMeta('session', { userId: 'u-vendeuse', since: new Date().toISOString() }); await t.setMeta('lastActivity', Date.now()); await t.setMeta('locked', false); });
+  await ctx.close();
+
+  // ---------- 12. Téléphone (écran étroit) ----------
   ({ ctx, p } = await open({ width: 390, height: 844 }));
   await p.goto(URL_);
   await p.getByRole('heading', { name: 'Bonjour Soa' }).waitFor();
   ok(await p.locator('.bottomnav').isVisible(), 'téléphone : menu en bas de l’écran');
   await shot(p, '11-telephone-accueil');
+  await p.goto(URL_ + '#/caisse');
+  await p.locator('.pos-item', { hasText: 'Nem' }).click();
+  await p.getByRole('button', { name: 'Panier et encaissement' }).click();
+  ok(N(await p.getByRole('dialog').getByTestId('cart-total').innerText()) === '500 Ar', 'téléphone : panier dans une fenêtre, total 500 Ar');
+  await shot(p, '23-telephone-caisse');
   await ctx.close();
 } catch (e) {
   console.log('FAIL ' + (e?.message ?? e)); fail++;
