@@ -7,7 +7,7 @@ const subs = new Set<() => void>();
 const emit = () => subs.forEach((f) => f());
 let installed = false;
 let snap = { canPrompt: false, update: false, installed: false };
-const refresh = () => { snap = { canPrompt: !!prompt, update: !!updateReady, installed: installed || isStandalone() }; emit(); };
+const refresh = () => { snap = { canPrompt: !!prompt, update: !!updateReady || pendingReload, installed: installed || isStandalone() }; emit(); };
 
 export function useInstallState() {
   return useSyncExternalStore((cb) => { subs.add(cb); return () => subs.delete(cb); }, () => snap);
@@ -34,6 +34,7 @@ export async function promptInstall(): Promise<boolean> {
 }
 
 let updating = false;
+let pendingReload = false;
 export function applyUpdate() {
   if (!updateReady) { location.reload(); return; }
   updating = true;
@@ -71,8 +72,18 @@ export function initPwa() {
   if (!('serviceWorker' in navigator)) return;
   // Rechargement seulement quand la personne a demandé la mise à jour (jamais à la toute première installation,
   // ce qui ferait perdre une saisie en cours).
+  // La nouvelle version prend la main d'elle-même : on recharge la page dès que rien n'est en cours,
+  // sinon dès que l'application passe en arrière-plan (le bouton « Mettre à jour » reste visible en attendant).
   let reloading = false;
-  navigator.serviceWorker.addEventListener('controllerchange', () => { if (updating && !reloading) { reloading = true; location.reload(); } });
+  const hadController = !!navigator.serviceWorker.controller;
+  const reload = () => { if (!reloading) { reloading = true; location.reload(); } };
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!hadController && !updating) return; // toute première installation : rien à recharger
+    if (updating || document.visibilityState === 'hidden' || safeToReload()) return reload();
+    updateReady = null; pendingReload = true; refresh();
+    const t = setInterval(() => { if (safeToReload()) { clearInterval(t); reload(); } }, 5000);
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') reload(); });
+  });
   navigator.serviceWorker.register('./sw.js').then((reg) => {
     const watch = (w: ServiceWorker | null) => {
       if (!w) return;

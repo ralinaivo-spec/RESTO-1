@@ -1,6 +1,6 @@
 // Écrans hors session : premier lancement, connexion, mot de passe oublié, code de récupération,
 // verrouillage après inactivité, changement de mot de passe imposé.
-import { useState, type FormEvent } from 'react';
+import { useState, type FormEvent, type ReactNode } from 'react';
 import { checkPasswordStrength, checkUsername, changeOwnPassword, firstLaunchSetup, login, logout, recoverWithCode, unlock, type User } from '../lib/auth';
 import { shrinkImage, useCompany } from '../lib/settings';
 import { useMeta, useTable } from '../lib/db';
@@ -14,19 +14,6 @@ import { Notice, Sheet, PasswordInput, TextInput, useAction } from '../ui/kit';
 import { CloudJoinForm } from './Cloud';
 import { countsText, readBackup, restoreOnNewDevice, type BackupFile } from '../lib/backup';
 import { frDateTime } from '../lib/format';
-
-function Brand({ sub }: { sub?: string }) {
-  const c = useCompany();
-  return (
-    <div className="auth-brand">
-      {c.logo ? <img src={c.logo} alt="" className="auth-logo" /> : <div className="auth-logo auth-logo-icon"><Icon name="plate" size={34} /></div>}
-      <div>
-        <div className="auth-title">{c.name && c.name !== 'Mon restaurant' ? c.name : 'RESTO-1'}</div>
-        {sub && <div className="muted">{sub}</div>}
-      </div>
-    </div>
-  );
-}
 
 // ---------- Nouvel appareil : installation depuis un fichier de sauvegarde ----------
 function InstallFromFile({ onBack }: { onBack: () => void }) {
@@ -72,9 +59,9 @@ export function SetupWizard({ onCreated }: { onCreated: (code: string) => void }
   };
 
   return (
-    <div className="auth-page">
-      <div className="auth-card">
-        <Brand sub="Premier lancement" />
+    <EntryLayout cloud={false}>
+      <div className="auth-card login-card">
+        <h2>Premier lancement</h2>
         <ol className="steps" aria-label="Étapes">
           {steps.map((s, i) => <li key={s} className={i === step ? 'on' : i < step ? 'done' : ''}>{i < step ? <Icon name="check" size={16} /> : i + 1}<span>{s}</span></li>)}
         </ol>
@@ -85,7 +72,8 @@ export function SetupWizard({ onCreated }: { onCreated: (code: string) => void }
             <p>Nous allons préparer le logiciel en deux étapes : le nom de votre restaurant, puis votre compte <b>Super Administrateur</b>, qui a tous les droits.</p>
             <Notice>Il n'existe aucun mot de passe par défaut : vous choisissez le vôtre maintenant. Vous recevrez ensuite un <b>code de récupération</b> à garder en lieu sûr.</Notice>
             <button className="btn btn-primary btn-lg" onClick={() => setStep(1)}>Commencer</button>
-            <button className="link" onClick={() => setStep(-1)}>Ce restaurant utilise déjà RESTO-1 sur un autre appareil ? Relier cet appareil</button>
+            <button className="btn btn-outline-brand" onClick={() => setStep(-1)}><Icon name="cloud" /> Relier cet appareil au cloud</button>
+            <p className="small muted center">Pour un restaurant qui utilise déjà RESTO-1 sur un autre appareil.</p>
             <button className="link" onClick={() => setStep(-2)}>Installer depuis un fichier de sauvegarde</button>
           </div>
         )}
@@ -142,7 +130,7 @@ export function SetupWizard({ onCreated }: { onCreated: (code: string) => void }
           </form>
         )}
       </div>
-    </div>
+    </EntryLayout>
   );
 }
 
@@ -151,10 +139,9 @@ export function RecoveryCodeScreen({ code, onDone, title = 'Votre code de récup
   const [ok, setOk] = useState(false);
   const [copied, setCopied] = useState(false);
   return (
-    <div className="auth-page">
-      <div className="auth-card stack">
-        <Brand />
-        <h1>{title}</h1>
+    <EntryLayout cloud={false}>
+      <div className="auth-card login-card stack">
+        <h2>{title}</h2>
         <p>Si vous oubliez votre mot de passe, ce code permet de le remplacer. <b>Il ne sera plus jamais affiché.</b> Notez-le sur papier et rangez-le en lieu sûr, loin du restaurant si possible.</p>
         <div className="recovery-code" data-testid="recovery-code">{code}</div>
         <div className="row-wrap">
@@ -164,7 +151,7 @@ export function RecoveryCodeScreen({ code, onDone, title = 'Votre code de récup
         <label className="check"><input type="checkbox" checked={ok} onChange={(e) => setOk(e.target.checked)} /> J'ai noté ce code en lieu sûr</label>
         <button className="btn btn-primary btn-lg" disabled={!ok} onClick={onDone}>Terminer</button>
       </div>
-    </div>
+    </EntryLayout>
   );
 }
 
@@ -179,12 +166,12 @@ export function LoginScreen({ onRecovered }: { onRecovered: (code: string) => vo
 
   if (mode === 'forgot') {
     return (
-      <div className="auth-page">
-        <form className="auth-card stack" onSubmit={(e) => { e.preventDefault(); a.run(async () => {
+      <EntryLayout>
+        <form className="auth-card login-card stack" onSubmit={(e) => { e.preventDefault(); a.run(async () => {
           if (password !== pwd2) throw new Error('Les deux mots de passe ne sont pas identiques.');
           onRecovered(await recoverWithCode(username, code, password));
         }); }}>
-          <Brand sub="Mot de passe oublié" />
+          <h2>Mot de passe oublié</h2>
           <Notice>
             <b>Vendeurs, gérante, responsables :</b> demandez à un administrateur de réinitialiser votre mot de passe.<br />
             <b>Super Administrateur :</b> utilisez le code de récupération reçu au premier lancement.
@@ -199,16 +186,12 @@ export function LoginScreen({ onRecovered }: { onRecovered: (code: string) => vo
             <button className="btn btn-primary" disabled={a.busy}>Remplacer le mot de passe</button>
           </div>
         </form>
-      </div>
+      </EntryLayout>
     );
   }
 
   return (
-    <div className="auth-page login-page">
-      <div className="login-wrap" data-testid="login-banner">
-        <LoginArt />
-        <div className="lg-panel motif">
-          <LoginHead />
+    <EntryLayout>
           <form className="auth-card login-card stack" onSubmit={(e) => { e.preventDefault(); a.run(async () => { await login(username, password); }); }}>
             <h2>Connexion</h2>
             <TextInput label="Nom d'utilisateur" value={username} onChange={(e) => setUsername(e.target.value)} required autoFocus autoCapitalize="off" autoCorrect="off" autoComplete="username" />
@@ -217,10 +200,7 @@ export function LoginScreen({ onRecovered }: { onRecovered: (code: string) => vo
             <button className="btn btn-primary btn-lg" disabled={a.busy}>{a.busy ? 'Connexion…' : 'Se connecter'}</button>
             <button type="button" className="link" onClick={() => { setMode('forgot'); a.setError(null); setPassword(''); }}>Mot de passe oublié ?</button>
           </form>
-          <LoginFoot />
-        </div>
-      </div>
-    </div>
+    </EntryLayout>
   );
 }
 
@@ -274,11 +254,9 @@ function Leaf({ className }: { className: string }) {
   );
 }
 
-/** Partie droite, en haut : logo et nom du restaurant, pastille « Menu » et 4 à 5 plats. */
+/** Partie droite, en haut : logo et nom du restaurant en police manuscrite. */
 function LoginHead() {
   const c = useCompany();
-  const { todays, actives } = useLoginMenu();
-  const menu = (todays.length ? todays : actives).slice(0, 5);
   const named = c.name && c.name !== 'Mon restaurant' ? c.name : 'RESTO-1';
   return (
     <div className="lg-head">
@@ -286,11 +264,41 @@ function LoginHead() {
         {c.logo && <img className="lb-logo" src={c.logo} alt="" />}
         <h1 className="lb-name">{named}</h1>
       </div>
-      {menu.length > 0 && <div className="lg-menu">
-        <span className="lb-pill">{todays.length ? 'Menu du jour' : 'Menu'}</span>
-        <ul className="lb-menu" data-testid="login-menu">{menu.map((i) => <li key={i.id}>{i.name}</li>)}</ul>
-      </div>}
     </div>
+  );
+}
+
+/** Mise en page commune des écrans d'entrée (premier lancement, connexion, écran verrouillé, mot de passe oublié…),
+ *  sur le modèle : composition photo bordeaux à gauche, panneau crème à droite, toujours aux couleurs bordeaux. */
+function EntryLayout({ children, cloud = true }: { children: ReactNode; cloud?: boolean }) {
+  return (
+    <div className="auth-page login-page">
+      <div className="login-wrap" data-testid="login-banner">
+        <LoginArt />
+        <div className="lg-panel motif">
+          <LoginHead />
+          {children}
+          {cloud && <CloudJoinButton />}
+          <LoginFoot />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** Bouton « Relier cet appareil au cloud », visible tant que l'appareil n'est pas relié. */
+function CloudJoinButton() {
+  const linked = useMeta('cloud', null);
+  const [open, setOpen] = useState(false);
+  if (linked) return null;
+  return (
+    <>
+      <button type="button" className="btn btn-outline-brand lg-cloud" data-testid="login-cloud" onClick={() => setOpen(true)}><Icon name="cloud" /> Relier cet appareil au cloud</button>
+      {open && <Sheet title="Relier cet appareil au cloud" onClose={() => setOpen(false)}>
+        <p className="small muted">Saisissez le compte cloud du restaurant (le même sur tous les appareils). Les comptes et les données arrivent sur cet appareil, puis chacun se connecte avec son identifiant habituel.</p>
+        <CloudJoinForm onDone={() => setOpen(false)} />
+      </Sheet>}
+    </>
   );
 }
 
@@ -298,8 +306,6 @@ function LoginHead() {
 function LoginFoot() {
   const c = useCompany();
   const [credits, setCredits] = useState(false);
-  const [join, setJoin] = useState(false);
-  const cloud = useMeta('cloud', null);
   return (
     <div className="lg-foot">
       {(c.phone || c.address) && (
@@ -309,14 +315,10 @@ function LoginFoot() {
         </div>
       )}
       <div className="lg-links">
-        {!cloud && <button type="button" className="link small" data-testid="login-cloud" onClick={() => setJoin(true)}>Relier cet appareil</button>}
         <button type="button" className="link small lg-credits" onClick={() => setCredits(true)}>Crédits photos</button>
       </div>
       {credits && <Sheet title="Crédits photos" onClose={() => setCredits(false)}><CreditsList /></Sheet>}
-      {join && <Sheet title="Relier cet appareil au cloud" onClose={() => setJoin(false)}>
-        <p className="small muted">Saisissez le compte cloud du restaurant. Les comptes et les données arrivent sur cet appareil, puis chacun se connecte avec son identifiant habituel.</p>
-        <CloudJoinForm onDone={() => setJoin(false)} />
-      </Sheet>}
+
     </div>
   );
 }
@@ -326,16 +328,16 @@ export function LockScreen({ user }: { user: User }) {
   const [password, setPassword] = useState('');
   const a = useAction();
   return (
-    <div className="auth-page">
-      <form className="auth-card stack" onSubmit={(e) => { e.preventDefault(); a.run(async () => { await unlock(password); }); }}>
-        <Brand sub="Écran verrouillé après inactivité" />
-        <p>Session de <b>{user.fullName}</b>. Saisissez votre mot de passe pour continuer.</p>
+    <EntryLayout>
+      <form className="auth-card login-card stack" data-testid="lock-screen" onSubmit={(e) => { e.preventDefault(); a.run(async () => { await unlock(password); }); }}>
+        <h2>Écran verrouillé</h2>
+        <div className="lock-user"><span className="lock-avatar"><Icon name="user" /></span><div><b>{user.fullName}</b><div className="small muted">{user.username} · verrouillé après inactivité</div></div></div>
         <PasswordInput label="Mot de passe" value={password} onChange={(e) => setPassword(e.target.value)} required autoFocus autoComplete="current-password" />
         {a.error && <Notice kind="error">{a.error}</Notice>}
         <button className="btn btn-primary btn-lg" disabled={a.busy}>Déverrouiller</button>
         <button type="button" className="link" onClick={() => logout()}>Changer d'utilisateur</button>
       </form>
-    </div>
+    </EntryLayout>
   );
 }
 
@@ -363,13 +365,13 @@ export function ChangePasswordForm({ onDone, submitLabel = 'Changer le mot de pa
 
 export function ForcedPasswordChange({ user }: { user: User }) {
   return (
-    <div className="auth-page">
-      <div className="auth-card stack">
-        <Brand sub="Nouveau mot de passe obligatoire" />
+    <EntryLayout cloud={false}>
+      <div className="auth-card login-card stack">
+        <h2>Nouveau mot de passe obligatoire</h2>
         <p>Bonjour <b>{user.fullName}</b>. Votre mot de passe est provisoire : choisissez votre mot de passe personnel pour continuer.</p>
         <ChangePasswordForm submitLabel="Enregistrer mon mot de passe" />
         <button type="button" className="link" onClick={() => logout()}>Se déconnecter</button>
       </div>
-    </div>
+    </EntryLayout>
   );
 }

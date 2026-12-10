@@ -555,3 +555,16 @@ ol.small { padding-left: 20px; margin: 0; }
 [data-theme="dark"] .cloud-banner .cb-text b { color: #F0B8BF; }
 .lg-links { display: flex; flex-wrap: wrap; gap: 6px 18px; }
 .side-foot a { color: inherit; text-decoration: underline; }
+
+/* Écrans d'entrée : toujours aux couleurs du modèle (bordeaux et crème), quel que soit le réglage de couleur. */
+.login-page { --brand: #8E1B2B; --brand-deep: #6E1421; --brand-ink: #fff; --brand-soft: #F4E1DF; --focus: rgba(142, 27, 43, .25); }
+.login-page .login-card h1 { font-size: 1.25rem; }
+.login-page .steps { margin-bottom: 14px; }
+.btn-outline-brand { background: transparent; color: var(--brand); border: 2px solid var(--brand); font-weight: 700; min-height: 48px; }
+.btn-outline-brand:hover { background: var(--brand-soft); }
+[data-theme="dark"] .btn-outline-brand { color: #F0B8BF; border-color: #F0B8BF; }
+.lg-cloud { width: 100%; max-width: 440px; justify-content: center; }
+.lock-user { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 14px; background: var(--brand-soft); }
+.lock-avatar { display: grid; place-items: center; width: 42px; height: 42px; border-radius: 50%; background: var(--brand); color: #fff; flex: none; }
+[data-theme="dark"] .lock-user { background: rgba(240, 184, 191, .12); }
+.center { text-align: center; }

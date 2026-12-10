@@ -13,15 +13,25 @@ self.addEventListener('install', (event) => {
     if (!res.ok) throw new Error(u + ' : HTTP ' + res.status);
     await c.put(u, res.clone());
     if (u === './') await c.put('./index.html', res);
-  }))));
+  }))).then(() => self.skipWaiting()));
 });
 
+// Activation : la nouvelle version remplace aussitôt l'ancienne (skipWaiting ci-dessus).
+// Les pages ouvertes avec une ancienne version (avant 1.2.1, qui ne savaient pas se recharger seules)
+// sont rechargées par le service worker lui-même ; les versions récentes se rechargent dès que rien n'est en cours.
+const LEGACY = /^resto1-app-(0\.|1\.0\.|1\.1\.|1\.2\.0-)/;
 self.addEventListener('activate', (event) => {
-  event.waitUntil(
-    caches.keys().then((keys) =>
-      Promise.all(keys.filter((k) => k.startsWith('resto1-app-') && k !== APP_CACHE).map((k) => caches.delete(k)))
-    ).then(() => self.clients.claim())
-  );
+  event.waitUntil((async () => {
+    const keys = await caches.keys();
+    const old = keys.filter((k) => k.startsWith('resto1-app-') && k !== APP_CACHE);
+    const legacy = old.some((k) => LEGACY.test(k));
+    await Promise.all(old.map((k) => caches.delete(k)));
+    await self.clients.claim();
+    if (legacy) {
+      const wins = await self.clients.matchAll({ type: 'window' });
+      await Promise.all(wins.map((w) => w.navigate(w.url).catch(() => {})));
+    }
+  })());
 });
 
 self.addEventListener('message', (event) => {
