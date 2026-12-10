@@ -554,3 +554,4 @@ ol.small { padding-left: 20px; margin: 0; }
 .cloud-banner .cb-text b { display: block; color: var(--brand); }
 [data-theme="dark"] .cloud-banner .cb-text b { color: #F0B8BF; }
 .lg-links { display: flex; flex-wrap: wrap; gap: 6px 18px; }
+.side-foot a { color: inherit; text-decoration: underline; }
