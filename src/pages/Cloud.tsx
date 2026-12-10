@@ -86,3 +86,24 @@ export function CloudTab() {
     </div>
   );
 }
+
+/** Bandeau d'accueil « Relier cet appareil au cloud », tant que l'appareil n'est pas relié. */
+export function CloudBanner() {
+  const can = useCan();
+  const cloud = useMeta<{ url: string; email: string } | null>('cloud', null);
+  const [open, setOpen] = useState(false);
+  if (cloud) return null;
+  const manage = can(perm('sync', 'edit')) || can(perm('company', 'edit'));
+  return (
+    <div className="cloud-banner" data-testid="cloud-banner">
+      <Icon name="cloud" size={28} />
+      <div className="cb-text"><b>Relier cet appareil au cloud</b>
+        <span className="small">{manage ? 'Pour partager ventes, dépenses et caisse avec les autres appareils et les mettre à l’abri.' : 'Cet appareil n’est pas encore relié : demandez à un responsable de le relier.'}</span></div>
+      {manage && <button className="btn btn-primary" onClick={() => setOpen(true)}><Icon name="cloud" /> Relier cet appareil</button>}
+      {open && <Sheet title="Relier cet appareil au cloud" onClose={() => setOpen(false)}>
+        <p className="small muted">Saisissez le compte cloud du restaurant (le même sur tous les appareils). Le mot de passe n’est jamais affiché ni enregistré en clair.</p>
+        <CloudJoinForm onDone={() => { audit('sync.connect', 'Appareil relié au cloud', 'medium'); setOpen(false); }} />
+      </Sheet>}
+    </div>
+  );
+}

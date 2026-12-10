@@ -19,10 +19,10 @@ const SAMPLE_SALE = {
 type Tab = 'company' | 'look' | 'ticket' | 'printers' | 'sync' | 'security';
 const TABS: { key: Tab; label: string; icon: string }[] = [
   { key: 'company', label: 'Entreprise', icon: 'store' },
+  { key: 'sync', label: 'Synchronisation', icon: 'cloud' },
   { key: 'look', label: 'Apparence', icon: 'palette' },
   { key: 'ticket', label: 'Ticket et impression', icon: 'receipt' },
   { key: 'printers', label: 'Imprimantes', icon: 'printer' },
-  { key: 'sync', label: 'Synchronisation', icon: 'cloud' },
   { key: 'security', label: 'Sécurité', icon: 'shield' },
 ];
 

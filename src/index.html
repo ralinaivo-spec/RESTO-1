@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>RESTO-1</title>
   <meta name="description" content="Gestion de restaurant : ventes, dépenses, caisse, versements et rapports, en ligne et hors ligne.">
-  <meta name="theme-color" content="#B5402A">
+  <meta name="theme-color" content="#8E1B2B">
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="./icons/icon.svg" type="image/svg+xml">
   <link rel="icon" href="./icons/icon-192.png" type="image/png">
@@ -26,7 +26,7 @@
         if (!box) { box = document.createElement('div'); box.style.cssText = 'position:fixed;inset:0;z-index:99999;background:#FBF7F4;overflow:auto'; document.body.appendChild(box); }
         box.innerHTML = '<div style="font-family:system-ui,sans-serif;max-width:460px;margin:12vh auto;padding:24px;text-align:center;color:#1d1b19">' +
           '<h2>Démarrage plus long que d’habitude…</h2><p>L’application s’ouvrira dès qu’elle est prête. Si rien ne change, touchez le bouton : vos données ne sont pas effacées.</p>' +
-          '<button id="r1fix" style="min-height:48px;padding:0 22px;border:0;border-radius:12px;background:#B5402A;color:#fff;font-weight:700;font-size:16px">Réparer et recharger</button>' +
+          '<button id="r1fix" style="min-height:48px;padding:0 22px;border:0;border-radius:12px;background:#8E1B2B;color:#fff;font-weight:700;font-size:16px">Réparer et recharger</button>' +
           '<p style="font-size:12px;color:#857a73">Étape : ' + esc(window.__resto1Stage || 'chargement') + (errs.length ? ' · ' + esc(errs.slice(0, 3).join(' | ')) : '') + '</p></div>';
         document.getElementById('r1fix').onclick = function () {
           var done = function () { location.reload(); };

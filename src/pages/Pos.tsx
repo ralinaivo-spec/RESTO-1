@@ -1,6 +1,6 @@
 // Caisse tactile : les menus du jour en gros boutons, le panier, le montant reçu et la monnaie à rendre.
 // Paiement en espèces uniquement. Le ticket peut sortir automatiquement après chaque vente.
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useCan } from '../lib/auth';
 import { getMeta, useMeta, useTable } from '../lib/db';
 import { frDate, money, ymd } from '../lib/format';
@@ -11,6 +11,7 @@ import { addToCart, cartTotal, createSale, deviceCode, isDayClosed, type CartLin
 import { useCompany } from '../lib/settings';
 import { Icon } from '../ui/icons';
 import { DishPhoto } from '../ui/dish';
+import { holdUpdate } from '../lib/install';
 import { Notice, Sheet, toast, useAction } from '../ui/kit';
 import { PrintDialog, TicketView } from '../ui/print';
 import { MoneyField } from './Menus';
@@ -29,6 +30,7 @@ export function PosPage() {
   const groups = useMemo(() => sellable(date, dayMenus.find((d) => d.date === date), items.slice().sort((a, b) => a.order - b.order), types.slice().sort((a, b) => a.order - b.order)), [date, dayMenus, items, types]);
   const [typeId, setTypeId] = useState<string>('all');
   const [cart, setCart] = useState<CartLine[]>([]);
+  useEffect(() => { holdUpdate('caisse', cart.length > 0); return () => holdUpdate('caisse', false); }, [cart.length]);
   const [cash, setCash] = useState<number | null>(null);
   const [cashKey, setCashKey] = useState(0);
   const [showCart, setShowCart] = useState(false);

@@ -13,7 +13,7 @@ const SHOTS = process.env.SHOTS;
 if (SHOTS) mkdirSync(SHOTS, { recursive: true });
 
 // Petit serveur local pour dist/ (localhost : le service worker y est autorisé).
-const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.svg': 'image/svg+xml' };
+const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.svg': 'image/svg+xml', '.webp': 'image/webp', '.woff2': 'font/woff2' };
 const server = createServer((req, res) => {
   let p = decodeURIComponent(req.url.split('?')[0]);
   if (p.endsWith('/')) p += 'index.html';
@@ -980,14 +980,74 @@ try {
   const nemPhoto = await p.evaluate(() => window.__resto1.all('menuItems').find((i) => i.name === 'Nem')?.photo || '');
   ok(/^data:image\/(webp|jpeg)/.test(nemPhoto) && nemPhoto.length < 60000, `photo du plat : réduite et enregistrée avec le menu (${Math.round(nemPhoto.length / 1024)} Ko)`);
   ok(await p.getByTestId('type-Snack').locator('.list-item', { hasText: 'Nem' }).locator('img.dish').count() === 1, 'Menus et prix : le plat affiche sa photo');
+  // Photos fournies : reconnues au nom du plat, sinon photo par défaut du type.
+  const imgOf = (type, name) => p.getByTestId('type-' + type).locator('.list-item', { hasText: name }).first().locator('img.dish').getAttribute('src');
+  ok((await imgOf('Vary sy laoka', 'Ravitoto'))?.endsWith('photos/ravitoto.webp'), 'Menus et prix : Ravitoto reçoit la photo fournie « ravitoto »');
+  ok((await imgOf('Vary sy laoka', 'Tilapia'))?.endsWith('photos/trondro-voanio.webp'), 'Menus et prix : Tilapia reçoit la photo « trondro sy voanio »');
+  ok((await imgOf('Boissons', 'Eau'))?.endsWith('photos/jus-naturel.webp'), 'Menus et prix : plat non reconnu (Eau) → photo par défaut de son type (Boissons)');
+  ok((await imgOf('Snack', 'Croquettes'))?.endsWith('photos/sambos.webp'), 'Menus et prix : Croquettes → photo des snacks');
+  await p.goto(URL_ + '#/caisse');
+  await p.locator('.page-head').first().waitFor(); await p.waitForTimeout(800);
+  const tiles = await p.locator('.pos-item').count();
+  if (tiles) ok(await p.locator('.pos-item img.dish').count() === tiles, `caisse : chaque plat a une photo (${tiles} tuiles)`);
+  await p.goto(URL_ + '#/');
+  await p.getByTestId('home-dishes').locator('img.dish').first().waitFor();
+  ok(await p.getByTestId('home-dishes').locator('img.dish').count() >= 3, 'accueil : bandeau de photos des plats');
+  const loaded = await p.evaluate(async () => { const r = await Promise.all(['ravitoto', 'bandeau-akoho-voanio', 'sambos'].map((s) => fetch('./photos/' + s + '.webp').then((x) => x.ok && x.headers.get('content-type')?.includes('webp') ? x.blob() : null))); return r.map((b) => b?.size ?? 0); });
+  ok(loaded.every((n) => n > 3000 && n < 60000), `photos WebP légères servies (${loaded.map((n) => Math.round(n / 1024) + ' Ko').join(', ')})`);
+  await p.goto(URL_ + '#/compte');
+  await p.getByTestId('credits-link').click();
+  await p.getByTestId('photo-credits').waitFor();
+  const cred = N(await p.getByTestId('photo-credits').innerText());
+  ok(await p.getByTestId('photo-credits').locator('li').count() === 10 && cred.includes('lovarakotomalala') && cred.includes('CC BY-SA 4.0') && cred.includes('Ayshamarjana'), 'À propos : page « Crédits photos » avec les 10 photos, auteurs et licences');
   await p.goto(URL_ + '#/compte');
   await p.getByRole('button', { name: 'Se déconnecter' }).click();
   await p.getByTestId('login-banner').waitFor();
   const ban = N(await p.getByTestId('login-banner').innerText());
   ok(ban.includes('Chez Fara') && ban.includes('034 12 345 67') && /Analakely/i.test(ban), 'écran de connexion : nom, téléphone et adresse du restaurant (tirés des paramètres)');
-  ok(await p.locator('.lb-collage img.dish').count() >= 1, 'écran de connexion : photos des plats (photo du restaurant utilisée)');
+  ok(await p.locator('.lg-art .lg-hero img.dish').count() === 1 && await p.locator('.lg-art .lg-plate img.dish').count() === 3, 'écran de connexion : grand bandeau photo et 3 assiettes en cercles');
+  ok((await p.locator('.lg-plate.p1 img.dish').getAttribute('src'))?.startsWith('data:image/'), 'écran de connexion : la photo prise par le restaurant passe en premier');
+  const lm = await p.getByTestId('login-menu').locator('li').allInnerTexts();
+  ok(lm.length >= 4 && lm.length <= 5 && !lm.some((x) => /^autres?$/i.test(x.trim())), `écran de connexion : 4 à 5 plats dans « Menu » (${lm.join(', ')})`);
+  ok(await p.locator('.lg-leaf').count() === 3, 'écran de connexion : feuilles décoratives (dessin, pas de photo)');
+  await p.getByRole('button', { name: 'Crédits photos' }).click();
+  ok(await p.getByRole('dialog').getByTestId('photo-credits').locator('li').count() === 10, 'écran de connexion : lien « Crédits photos »');
+  await p.getByRole('button', { name: 'Fermer' }).click();
   await shot(p, '38-connexion-restaurant');
+
+  // ---------- 21. Installation proposée dès l'ouverture, appareil à relier au cloud ----------
+  const linked = await p.evaluate(() => !!window.__resto1.getMeta('cloud', null));
+  ok(linked || await p.getByTestId('login-cloud').count() === 1, 'écran de connexion : lien « Relier cet appareil » tant que l’appareil n’est pas relié');
+  if (!linked) {
+    await p.getByTestId('login-cloud').click();
+    ok(await p.getByRole('dialog').getByLabel('E-mail du compte cloud du restaurant').count() === 1, 'écran de connexion : « Relier cet appareil » ouvre le formulaire du cloud');
+    await p.getByRole('button', { name: 'Fermer' }).click();
+  }
+  await p.evaluate(() => { const e = new Event('beforeinstallprompt', { cancelable: true }); window.__prompted = 0; e.prompt = () => { window.__prompted++; }; e.userChoice = Promise.resolve({ outcome: 'accepted' }); window.dispatchEvent(e); });
+  await p.getByTestId('install-banner').waitFor();
+  ok(N(await p.getByTestId('install-banner').innerText()).includes('Installer RESTO-1 sur cet appareil'), 'installation (Chrome/Edge) : grande bannière dès l’ouverture');
+  await shot(p, '39-installation-proposee');
+  await p.getByTestId('install-banner').getByRole('button', { name: 'Installer' }).click();
+  await p.getByTestId('install-banner').waitFor({ state: 'detached' });
+  ok(await p.evaluate(() => window.__prompted) === 1, 'installation : un clic ouvre la fenêtre d’installation du navigateur, puis la bannière disparaît');
+  await loginAs('patron', 'Nouveau2026');
+  await p.getByRole('heading', { name: 'Bonjour Rado' }).waitFor();
+  ok(linked || await p.getByTestId('cloud-banner').count() === 1, 'accueil : bandeau « Relier cet appareil au cloud » tant que l’appareil n’est pas relié');
+  await p.goto(URL_ + '#/parametres');
+  ok(await p.getByRole('tab', { name: 'Synchronisation' }).isVisible(), 'Super Administrateur : onglet Paramètres → Synchronisation visible');
   await ctx.close();
+  // iPhone (Safari) : fenêtre illustrée « Partager → Sur l'écran d'accueil ».
+  {
+    const b = await chromium.launch({ executablePath: CHROME });
+    const ic = await b.newContext({ viewport: { width: 390, height: 844 }, userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1', locale: 'fr-FR' });
+    const ip = await ic.newPage();
+    await ip.goto(URL_);
+    await ip.getByTestId('install-banner').waitFor();
+    await ip.getByRole('button', { name: 'Comment faire' }).click();
+    ok(await ip.getByTestId('ios-help').locator('li').count() === 3 && N(await ip.getByTestId('ios-help').innerText()).includes('Sur l’écran d’accueil'), 'installation (iPhone/iPad) : fenêtre illustrée Partager → Sur l’écran d’accueil');
+    await shot(ip, '40-installation-iphone');
+    await b.close();
+  }
 } catch (e) {
   console.log('FAIL ' + (e?.message ?? e)); fail++;
 } finally {

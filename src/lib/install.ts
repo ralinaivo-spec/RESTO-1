@@ -5,14 +5,18 @@ let prompt: any = null;
 let updateReady: ServiceWorker | null = null;
 const subs = new Set<() => void>();
 const emit = () => subs.forEach((f) => f());
-let snap = { canPrompt: false, update: false };
-const refresh = () => { snap = { canPrompt: !!prompt, update: !!updateReady }; emit(); };
+let installed = false;
+let snap = { canPrompt: false, update: false, installed: false };
+const refresh = () => { snap = { canPrompt: !!prompt, update: !!updateReady, installed: installed || isStandalone() }; emit(); };
 
 export function useInstallState() {
   return useSyncExternalStore((cb) => { subs.add(cb); return () => subs.delete(cb); }, () => snap);
 }
 
 export const isStandalone = () => window.matchMedia?.('(display-mode: standalone)').matches || (navigator as any).standalone === true;
+
+/** Safari sur iPhone/iPad (seul navigateur iOS qui sait ajouter une application à l'écran d'accueil de façon sûre). */
+export const isIosSafari = () => platform() === 'ios' && !/CriOS|FxiOS|EdgiOS|OPiOS/.test(navigator.userAgent);
 
 export function platform(): 'ios' | 'android' | 'desktop' {
   const ua = navigator.userAgent;
@@ -36,10 +40,34 @@ export function applyUpdate() {
   updateReady.postMessage('skipWaiting');
 }
 
+// Mise à jour automatique : la nouvelle version s'installe d'elle-même dès que rien n'est en cours
+// (pas de panier en caisse, pas de fenêtre ouverte, pas de saisie, pas de modification non enregistrée),
+// sinon dès que l'application passe en arrière-plan. Le bouton « Mettre à jour » reste visible en attendant.
+const holds = new Set<string>();
+/** Signale un travail en cours qui ne doit pas être interrompu par une mise à jour (ex. panier de la caisse). */
+export function holdUpdate(key: string, on: boolean) { if (on) holds.add(key); else holds.delete(key); }
+export function safeToReload() {
+  if (holds.size) return false;
+  if (document.querySelector('.sheet-back, .savebar')) return false;
+  const a = document.activeElement as HTMLElement | null;
+  if (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) && (a as HTMLInputElement).value) return false;
+  return true;
+}
+let autoTimer: ReturnType<typeof setInterval> | null = null;
+function autoApply() {
+  if (!updateReady || updating) return;
+  if (document.visibilityState === 'hidden' || safeToReload()) { applyUpdate(); return; }
+  if (!autoTimer) {
+    autoTimer = setInterval(() => { if (!updateReady || updating) { clearInterval(autoTimer!); autoTimer = null; } else if (safeToReload()) applyUpdate(); }, 5000);
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') autoApply(); });
+  }
+}
+
 /** Enregistre le service worker (fonctionnement hors ligne) et surveille les nouvelles versions. */
 export function initPwa() {
+  refresh();
   window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); prompt = e; refresh(); });
-  window.addEventListener('appinstalled', () => { prompt = null; refresh(); });
+  window.addEventListener('appinstalled', () => { prompt = null; installed = true; refresh(); });
   if (!('serviceWorker' in navigator)) return;
   // Rechargement seulement quand la personne a demandé la mise à jour (jamais à la toute première installation,
   // ce qui ferait perdre une saisie en cours).
@@ -48,12 +76,17 @@ export function initPwa() {
   navigator.serviceWorker.register('./sw.js').then((reg) => {
     const watch = (w: ServiceWorker | null) => {
       if (!w) return;
-      w.addEventListener('statechange', () => { if (w.state === 'installed' && navigator.serviceWorker.controller) { updateReady = w; refresh(); } });
+      w.addEventListener('statechange', () => { if (w.state === 'installed' && navigator.serviceWorker.controller) { updateReady = w; refresh(); autoApply(); } });
     };
-    if (reg.waiting && navigator.serviceWorker.controller) { updateReady = reg.waiting; refresh(); }
+    if (reg.waiting && navigator.serviceWorker.controller) { updateReady = reg.waiting; refresh(); autoApply(); }
     watch(reg.installing);
     reg.addEventListener('updatefound', () => watch(reg.installing));
-    setInterval(() => reg.update().catch(() => {}), 30 * 60000);
+    // Recherche d'une nouvelle version : à l'ouverture, au retour sur l'application, puis toutes les 30 minutes.
+    const check = () => reg.update().catch(() => {});
+    check();
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') check(); });
+    window.addEventListener('online', check);
+    setInterval(check, 30 * 60000);
   }).catch(() => { /* hors ligne au premier chargement, ou navigation privée */ });
 }
 

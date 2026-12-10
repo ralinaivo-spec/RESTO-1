@@ -112,7 +112,7 @@ function ItemSheet({ item, typeId, types, onClose }: { item: MenuItem | null; ty
         <MoneyField label="Prix de vente (Ar)" value={price} onChange={setPrice} required placeholder="Ex. : 4 000" />
         <div className="field"><label>Photo du plat</label>
           <div className="photo-pick">
-            <DishPhoto item={{ name: name || 'plat', photo }} round />
+            <DishPhoto item={{ name: name || 'plat', photo, typeId: type }} round />
             <div className="stack-sm">
               <label className="btn btn-ghost btn-sm">
                 <Icon name="upload" /> {photo ? 'Changer la photo' : 'Prendre ou choisir une photo'}
@@ -121,7 +121,7 @@ function ItemSheet({ item, typeId, types, onClose }: { item: MenuItem | null; ty
               {photo && <button type="button" className="link small" onClick={() => setPhoto('')}>Retirer la photo</button>}
             </div>
           </div>
-          <div className="field-hint">{photo ? 'Photo réduite automatiquement (légère), partagée avec les autres appareils.' : bundledFor(name) ? 'Sans photo à vous, une photo d’illustration fournie avec l’application est utilisée.' : 'Sans photo, une illustration est affichée.'}</div>
+          <div className="field-hint">{photo ? 'Photo réduite automatiquement (légère), partagée avec les autres appareils.' : bundledFor(name, types.find((t) => t.id === type)?.name) ? 'Sans photo à vous, une photo d’illustration fournie avec l’application est utilisée (selon le nom du plat ou son type).' : 'Sans photo, une illustration est affichée.'}</div>
           {pick.error && <div className="field-error">{pick.error}</div>}
         </div>
         <div className="field"><label htmlFor="type-sel">Type</label>

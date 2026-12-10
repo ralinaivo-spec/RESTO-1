@@ -55,4 +55,21 @@ Les tests navigateur utilisent Playwright et Chromium (`PLAYWRIGHT` et `CHROME` 
 
 ### Crédits des photos
 
-_Aucune photo d'illustration pour l'instant : en attente des photos libres de droits._
+Photos de plats malgaches provenant de Wikimedia Commons, recadrées, réduites et converties en WebP pour RESTO-1 (dossier `public/photos/`). Le bandeau de l'écran de connexion (`bandeau-akoho-voanio.webp`) est tiré de la photo « Akoho sy voanio ». Les photos sous licence CC BY-SA sont redistribuées sous la même licence. Les mêmes crédits sont affichés dans l'application : **Mon compte → À propos → Crédits photos** (et lien « Crédits photos » sur l'écran de connexion).
+
+| Fichier | Auteur | Licence | Source |
+|---|---|---|---|
+| ravitoto.webp | lovarakotomalala | CC BY 2.0 | [File:Ravitoto.jpg](https://commons.wikimedia.org/wiki/File:Ravitoto.jpg) |
+| tsaramaso-henakisoa.webp | Andriaherinosy Mendrika | CC BY-SA 4.0 | [File:Tsaramaso_sy_henakisoa.jpg](https://commons.wikimedia.org/wiki/File:Tsaramaso_sy_henakisoa.jpg) |
+| trondro-voanio.webp | Chirocca77 | CC0 | [File:Poisson_au_coco,_accompagné_du_riz_à_Majunga.jpg](https://commons.wikimedia.org/wiki/File:Poisson_au_coco,_accompagné_du_riz_à_Majunga.jpg) |
+| mokary.webp | Andria2 | CC BY-SA 4.0 | [File:Mokary_vary.jpg](https://commons.wikimedia.org/wiki/File:Mokary_vary.jpg) |
+| nem.webp | Mammysou17 | CC0 | [File:Plat_de_nems.jpg](https://commons.wikimedia.org/wiki/File:Plat_de_nems.jpg) |
+| jus-naturel.webp | Bluerose25 | CC BY-SA 4.0 | [File:Jus_de_fruit-bluerose25-Mada.jpg](https://commons.wikimedia.org/wiki/File:Jus_de_fruit-bluerose25-Mada.jpg) |
+| voanjobory-henakisoa.webp | Lemurbaby (English Wikipedia) | CC BY 3.0 | [File:Voanjobory_Bambara_Groundnut_Madagascar.jpg](https://commons.wikimedia.org/wiki/File:Voanjobory_Bambara_Groundnut_Madagascar.jpg) |
+| akoho-voanio.webp, bandeau-akoho-voanio.webp | Chirocca77 | CC0 | [File:Poulet_au_coco.jpg](https://commons.wikimedia.org/wiki/File:Poulet_au_coco.jpg) |
+| vary-sy-henakisoa.webp | Bienvenue Fidèle | CC BY-SA 4.0 | [File:Sakafo_Malagasy_Vary_sy_Laoka.jpg](https://commons.wikimedia.org/wiki/File:Sakafo_Malagasy_Vary_sy_Laoka.jpg) |
+| sambos.webp | Ayshamarjana | CC BY-SA 4.0 | [File:Samoosa.jpg](https://commons.wikimedia.org/wiki/File:Samoosa.jpg) |
+
+Choix de la photo d'un plat : la photo prise par le restaurant (Menus et prix) ; sinon la photo fournie reconnue d'après le nom du plat (ravitoto, tsaramaso, voanjobory, akoho/poulet, trondro/poisson/tilapia, mokary/mofo, nem, sambos/samosa, jus, henakisoa/porc/côtelette…) ; sinon la photo par défaut du type (Boissons → jus, Snack → sambos, Vary sy laoka → vary sy henakisoa, Dessert/Goûter → mokary).
+
+Police manuscrite : Dancing Script (Impallari Type), SIL Open Font License 1.1.

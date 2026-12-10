@@ -7,6 +7,7 @@ import { perm } from './lib/permissions';
 import { useApplyAppearance, useCompany } from './lib/settings';
 import { AccountPage } from './pages/Account';
 import { BackupPage } from './pages/Backup';
+import { CreditsPage } from './pages/Credits';
 import { ForcedPasswordChange, LockScreen, LoginScreen, RecoveryCodeScreen, SetupWizard } from './pages/Auth';
 import { HomePage } from './pages/Home';
 import { SettingsPage } from './pages/Settings';
@@ -20,6 +21,7 @@ import { ExpensesPage } from './pages/Expenses';
 import { DayCashPage, PayoutsPage } from './pages/Cash';
 import { ReportsPage } from './pages/Reports';
 import { Icon } from './ui/icons';
+import { InstallBanner } from './ui/installBanner';
 import { Sheet, Toasts, useOnline } from './ui/kit';
 
 function useRoute() {
@@ -79,7 +81,7 @@ export function App() {
   else if (locked) screen = <LockScreen user={user} />;
   else if (user.mustChangePassword) screen = <ForcedPasswordChange user={user} />;
   else screen = <Shell user={user} onRecoveryCode={(k) => setCode({ code: k, title: 'Votre nouveau code de récupération' })} />;
-  return <>{screen}<UpdateBanner /><Toasts /></>;
+  return <>{screen}<UpdateBanner /><InstallBanner /><Toasts /></>;
 }
 
 function UpdateBanner() {
@@ -93,13 +95,15 @@ function Shell({ user, onRecoveryCode }: { user: User; onRecoveryCode: (code: st
   const c = useCompany();
   const online = useOnline();
   const items = NAV.filter((n) => n.show(user));
-  const current = items.find((n) => n.path === route) ?? items[0];
+  const credits = route === '/credits';
+  const current = items.find((n) => n.path === (credits ? '/compte' : route)) ?? items[0];
   // Téléphone : 4 raccourcis en bas, le reste dans « Plus ».
   const [showMore, setShowMore] = useState(false);
   const bottom = items.length <= 5 ? items : items.slice(0, 4);
   const more = items.length <= 5 ? [] : items.slice(4);
   let page;
-  if (current.path === '/parametres') page = <SettingsPage />;
+  if (credits) page = <CreditsPage />;
+  else if (current.path === '/parametres') page = <SettingsPage />;
   else if (current.path === '/utilisateurs') page = <UsersPage />;
   else if (current.path === '/menus') page = <MenusPage />;
   else if (current.path === '/caisse') page = <PosPage />;
@@ -123,7 +127,7 @@ function Shell({ user, onRecoveryCode }: { user: User; onRecoveryCode: (code: st
         <nav aria-label="Menu principal">
           {items.map((n) => <a key={n.path} href={'#' + n.path} className={n === current ? 'on' : ''} aria-current={n === current ? 'page' : undefined}><Icon name={n.icon} /> {n.label}</a>)}
         </nav>
-        <div className="side-foot muted small">RESTO-1 · version {__APP_VERSION__}</div>
+        <div className="side-foot muted small">RESTO-1 · version {__APP_VERSION__} · <a href="#/credits">Crédits photos</a></div>
       </aside>
       <div className="main">
         <header className="topbar">

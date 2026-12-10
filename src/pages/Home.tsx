@@ -8,6 +8,31 @@ import { useCompany } from '../lib/settings';
 import { isStandalone, persistStorage, storageInfo } from '../lib/install';
 import { Icon } from '../ui/icons';
 import { Card, Notice, useOnline } from '../ui/kit';
+import { useTable } from '../lib/db';
+import { type MenuItem, type MenuType } from '../lib/menus';
+import { bundledUrl, photoOf } from '../lib/photos';
+import { PHOTO_CREDITS } from '../lib/photoCredits';
+import { DishPhoto } from '../ui/dish';
+import { CloudBanner } from './Cloud';
+
+/** Bandeau des plats de la carte (avec leur photo ; à défaut, les plats malgaches fournis). */
+function HomeDishes() {
+  const items = useTable<MenuItem>('menuItems');
+  const types = useTable<MenuType>('menuTypes');
+  const tOrder = new Map(types.map((t) => [t.id, t.active ? t.order : 1e6]));
+  const seen = new Set<string>();
+  let list: { key: string; name: string; photo?: string }[] = items
+    .filter((i) => i.active && !/^autres?$/i.test(i.name.trim()) && (tOrder.get(i.typeId) ?? 1e6) < 1e6)
+    .sort((a, b) => (tOrder.get(a.typeId)! - tOrder.get(b.typeId)!) || a.order - b.order)
+    .map((i) => ({ key: i.id, name: i.name, photo: photoOf(i) }))
+    .filter((x) => x.photo && !seen.has(x.photo) && !!seen.add(x.photo));
+  if (list.length < 3) list = PHOTO_CREDITS.map((p) => ({ key: p.slug, name: p.dish, photo: bundledUrl(p.slug) }));
+  return (
+    <div className="home-dishes" data-testid="home-dishes" aria-label="Nos plats">
+      {list.slice(0, 12).map((x) => <figure key={x.key}><DishPhoto item={x} round /><figcaption>{x.name}</figcaption></figure>)}
+    </div>
+  );
+}
 
 const PHASES = [
   ['Analyse et architecture', true], ['Interface et paramètres généraux', true], ['Utilisateurs et permissions', true],
@@ -49,6 +74,8 @@ export function HomePage() {
         <h1>Bonjour {u.fullName.split(' ')[0]}</h1>
         <div className="muted">{role?.name ?? 'Rôle inconnu'} · {c.name}</div>
       </header>
+      <CloudBanner />
+      <HomeDishes />
       <Dashboard />
       <div className="grid2">
         <DeviceCard />

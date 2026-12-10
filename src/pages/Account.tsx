@@ -55,6 +55,10 @@ export function AccountPage({ onRecoveryCode }: { onRecoveryCode: (code: string)
           </form>
         </Card>
         <InstallCard />
+        <Card title="À propos" icon="info">
+          <p>RESTO-1 · version {__APP_VERSION__}</p>
+          <div><a className="btn btn-ghost" href="#/credits" data-testid="credits-link">Crédits photos</a></div>
+        </Card>
       </div>
     </div>
   );
