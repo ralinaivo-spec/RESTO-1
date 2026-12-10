@@ -309,7 +309,67 @@ try {
   await p.getByRole('heading', { name: 'Bonjour Soa' }).waitFor();
   await ctx.close();
 
-  // ---------- 10. Téléphone (écran étroit) ----------
+  // ---------- 10. Phase 4 : menus et menu du jour ----------
+  ({ ctx, p } = await open());
+  await p.goto(URL_);
+  await p.getByRole('heading', { name: 'Bonjour Soa' }).waitFor();
+  await loginAs('patron', 'Nouveau2026');
+  await p.getByRole('heading', { name: 'Bonjour Rado' }).waitFor();
+  await p.goto(URL_ + '#/menus');
+  await p.getByRole('button', { name: "Charger l'exemple" }).click();
+  await p.getByTestId('type-Boissons').waitFor();
+  ok((await p.evaluate(() => window.__resto1.all('menuItems').length)) === 15, 'menus d’exemple : 3 types et 15 menus enregistrés');
+  // Fixer le prix de Tilapia
+  const vary = p.getByTestId('type-Vary sy laoka');
+  await vary.locator('.list-item', { hasText: 'Tilapia' }).getByRole('button', { name: 'Modifier' }).click();
+  await p.getByRole('dialog').getByLabel('Prix de vente (Ar)').fill('6 000');
+  await p.getByRole('dialog').getByRole('button', { name: 'Enregistrer' }).click();
+  await p.getByText('Menu enregistré').first().waitFor();
+  // Ajouter un menu
+  await p.getByRole('button', { name: '+ Ajouter un menu dans « Snack »' }).click();
+  await p.getByRole('dialog').getByLabel('Nom du menu').fill('Mofo gasy');
+  await p.getByRole('dialog').getByLabel('Prix de vente (Ar)').fill('300');
+  await p.getByRole('dialog').getByRole('button', { name: 'Enregistrer' }).click();
+  await p.getByTestId('type-Snack').getByText('Mofo gasy').waitFor();
+  const its = await p.evaluate(() => window.__resto1.all('menuItems'));
+  ok(its.find((i) => i.name === 'Tilapia')?.price === 6000 && its.find((i) => i.name === 'Mofo gasy')?.price === 300, 'prix modifié et nouveau menu enregistrés');
+  await shot(p, '16-menus');
+  // Menu du jour d'hier (pour « reprendre ») puis menu d'aujourd'hui
+  const ids = Object.fromEntries(its.map((i) => [i.name, i.id]));
+  const d = new Date(); d.setDate(d.getDate() - 1);
+  const hier = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  await p.evaluate(async ([hier, a, b]) => { await window.__resto1.save('dayMenus', { id: 'dm-' + hier, date: hier, lines: [{ itemId: a, price: 4000 }, { itemId: b, price: 500 }] }); }, [hier, ids['Henakisoa'], ids['Nem']]);
+  await p.goto(URL_ + '#/menu-du-jour');
+  await p.getByRole('button', { name: /Reprendre le menu du/ }).click();
+  ok(await p.getByLabel('Henakisoa', { exact: true }).isChecked() && await p.getByLabel('Nem', { exact: true }).isChecked(), 'reprendre le menu d’hier : menus cochés');
+  await p.getByLabel('Tilapia', { exact: true }).check();
+  await p.getByLabel('Prix du jour de Henakisoa').fill('4 500');
+  await p.getByLabel('Mofo gasy', { exact: true }).check();
+  await p.getByRole('button', { name: 'Enregistrer le menu du jour' }).click();
+  await p.getByText('Menu du jour enregistré').first().waitFor();
+  await shot(p, '17-menu-du-jour');
+  // Refus d'un menu sans prix
+  await p.getByLabel('Ravitoto', { exact: true }).check();
+  await p.getByRole('button', { name: 'Enregistrer le menu du jour' }).click();
+  await p.getByText('Indiquez un prix pour « Ravitoto »').first().waitFor();
+  ok(true, 'menu du jour sans prix refusé avec un message clair');
+  await ctx.close();
+  ({ ctx, p } = await open());
+  await p.goto(URL_);
+  await p.waitForFunction(() => !!window.__resto1);
+  const dm = await p.evaluate(() => { const t = window.__resto1; return t.all('dayMenus').filter((m) => m.date !== undefined).sort((a, b) => b.date.localeCompare(a.date))[0]; });
+  const priceOf = (n) => dm.lines.find((l) => l.itemId === ids[n])?.price;
+  ok(dm.lines.length === 4 && priceOf('Henakisoa') === 4500 && priceOf('Tilapia') === 6000 && priceOf('Mofo gasy') === 300 && priceOf('Nem') === 500 && !priceOf('Ravitoto'), 'après fermeture du navigateur : menu du jour et prix du jour conservés');
+  // La vendeuse voit le menu du jour mais ne peut pas modifier les menus
+  await p.evaluate(async () => { const t = window.__resto1; await t.setMeta('session', { userId: 'u-vendeuse', since: new Date().toISOString() }); await t.setMeta('lastActivity', Date.now()); await t.setMeta('locked', false); });
+  await p.reload();
+  await p.getByRole('heading', { name: 'Bonjour Soa' }).waitFor();
+  await p.goto(URL_ + '#/menus');
+  await p.waitForTimeout(300);
+  ok(await p.getByRole('button', { name: /Ajouter un menu/ }).count() === 0, 'vendeuse : ne peut pas ajouter ni modifier les menus');
+  await ctx.close();
+
+  // ---------- 11. Téléphone (écran étroit) ----------
   ({ ctx, p } = await open({ width: 390, height: 844 }));
   await p.goto(URL_);
   await p.getByRole('heading', { name: 'Bonjour Soa' }).waitFor();

@@ -218,3 +218,13 @@ table.t tr.bad td { background: var(--err-soft); }
 @media (min-width: 1000px) { .grid-roles { grid-template-columns: 260px 1fr; } }
 .check.diff { background: var(--warn-soft); border-radius: 8px; padding: 0 6px; }
 .perm-grid .mod .link { color: var(--text); text-decoration: none; font-weight: 600; text-align: left; }
+.type-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.type-head h2 { display: flex; align-items: center; gap: 8px; }
+.list-item.static { cursor: default; }
+.list-item.static:hover { background: none; }
+.price { font-weight: 700; white-space: nowrap; }
+.icon-btn:disabled { opacity: .3; cursor: default; }
+.day-grid { display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); }
+.day-item { border: 1px solid var(--line); border-radius: 12px; padding: 8px 12px 12px; display: flex; flex-direction: column; gap: 6px; }
+.day-item.on { border-color: var(--brand); background: var(--brand-soft); }
+.day-item .field > label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
