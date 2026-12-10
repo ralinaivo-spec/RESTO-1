@@ -4,10 +4,8 @@ import { useState, type FormEvent, type ReactNode } from 'react';
 import { checkPasswordStrength, checkUsername, changeOwnPassword, firstLaunchSetup, login, logout, recoverWithCode, unlock, type User } from '../lib/auth';
 import { shrinkImage, useCompany } from '../lib/settings';
 import { useMeta, useTable } from '../lib/db';
-import { dayMenuOf, sellable, type MenuItem, type MenuType } from '../lib/menus';
-import { BUNDLED, DISH_PHOTOS, bundledUrl } from '../lib/photos';
+import { BUNDLED, bundledUrl } from '../lib/photos';
 import { CreditsList } from './Credits';
-import { ymd } from '../lib/format';
 import { DishPhoto } from '../ui/dish';
 import { Icon } from '../ui/icons';
 import { Notice, Sheet, PasswordInput, TextInput, useAction } from '../ui/kit';
@@ -192,7 +190,7 @@ export function LoginScreen({ onRecovered }: { onRecovered: (code: string) => vo
 
   return (
     <EntryLayout>
-          <form className="auth-card login-card stack" onSubmit={(e) => { e.preventDefault(); a.run(async () => { await login(username, password); }); }}>
+          <form className="auth-card login-card lg-login stack" onSubmit={(e) => { e.preventDefault(); a.run(async () => { await login(username, password); }); }}>
             <h2>Connexion</h2>
             <TextInput label="Nom d'utilisateur" value={username} onChange={(e) => setUsername(e.target.value)} required autoFocus autoCapitalize="off" autoCorrect="off" autoComplete="username" />
             <PasswordInput label="Mot de passe" value={password} onChange={(e) => setPassword(e.target.value)} required autoComplete="current-password" />
@@ -204,42 +202,25 @@ export function LoginScreen({ onRecovered }: { onRecovered: (code: string) => vo
   );
 }
 
-/** Plats montrés sur l'écran de connexion : menu du jour s'il existe, sinon la carte (sans les lignes « Autres »). */
-function useLoginMenu() {
-  useTable('dayMenus');
-  const menuItems = useTable<MenuItem>('menuItems');
-  useTable<MenuType>('menuTypes');
-  const today = ymd();
-  const todays = dayMenuOf(today) ? sellable(today).flatMap((g) => g.items.map((x) => x.item)) : [];
-  const actives = menuItems.filter((i) => i.active).sort((a, b) => a.order - b.order);
-  const real = (l: MenuItem[]) => l.filter((i) => !/^autres?$/i.test(i.name.trim()));
-  return { todays: real(todays), actives: real(actives) };
-}
-
-/** Partie gauche : fond bordeaux, bandes crème en diagonale, grande photo en bandeau, assiettes en cercles, feuilles. */
+/** Partie gauche, sur la composition du modèle : fond bordeaux limité par une diagonale, large bande de photos
+ *  en haut, filet crème parallèle, assiettes vues de dessus en cercles, grande pilule avec le plat vedette, feuilles. */
 function LoginArt() {
-  const { todays, actives } = useLoginMenu();
-  // Les photos prises par le restaurant passent d'abord, puis les photos fournies (ravitoto, trondro sy voanio, tsaramaso…).
-  const urls: string[] = [];
-  for (const it of [...todays, ...actives]) if (it.photo && !urls.includes(it.photo)) urls.push(it.photo);
-  for (const slug of ['ravitoto', 'trondro-voanio', 'tsaramaso-henakisoa', ...DISH_PHOTOS]) {
-    const u = BUNDLED.includes(slug) ? bundledUrl(slug) : '';
-    if (u && !urls.includes(u)) urls.push(u);
-  }
-  const plate = (k: number) => <DishPhoto item={{ name: ['Ravitoto', 'Trondro', 'Tsaramaso'][k], photo: urls[k] }} round />;
-  const hero = BUNDLED.includes('bandeau-akoho-voanio') ? bundledUrl('bandeau-akoho-voanio') : urls[3];
+  const url = (slug: string) => (BUNDLED.includes(slug) ? bundledUrl(slug) : undefined);
+  const plate = (slug: string, name: string) => <DishPhoto item={{ name, photo: url(slug) }} round />;
   return (
     <div className="lg-art" aria-hidden="true">
-      <span className="lg-stripe s1" />
-      <span className="lg-stripe s2" />
-      <span className="lg-stripe s3" />
-      <div className="lg-hero"><DishPhoto item={{ name: 'Akoho sy voanio', photo: hero }} /></div>
-      <div className="lg-plate p1">{plate(0)}</div>
-      <div className="lg-plate p2">{plate(1)}</div>
-      <div className="lg-plate p3">{plate(2)}</div>
-      <Leaf className="lg-leaf l1" />
-      <Leaf className="lg-leaf l2" />
-      <Leaf className="lg-leaf l3" />
+      <div className="lg-bg" />
+      <div className="lg-el lg-strip">
+        {['tsaramaso-henakisoa', 'nem', 'voanjobory-henakisoa', 'sambos'].map((s) => <DishPhoto key={s} item={{ name: s, photo: url(s) }} />)}
+      </div>
+      <span className="lg-el lg-line" />
+      <div className="lg-el lg-pill" />
+      <div className="lg-el lg-c c1">{plate('ravitoto', 'Ravitoto')}</div>
+      <div className="lg-el lg-c c2">{plate('trondro-voanio', 'Trondro sy voanio')}</div>
+      <div className="lg-el lg-c c4">{plate('vary-sy-henakisoa', 'Vary sy henakisoa')}</div>
+      <div className="lg-el lg-c cbig">{plate('akoho-voanio', 'Akoho sy voanio')}</div>
+      <Leaf className="lg-el lg-leaf l1" />
+      <Leaf className="lg-el lg-leaf l2" />
     </div>
   );
 }
@@ -262,7 +243,7 @@ function LoginHead() {
     <div className="lg-head">
       <div className="lb-head">
         {c.logo && <img className="lb-logo" src={c.logo} alt="" />}
-        <h1 className="lb-name">{named}</h1>
+        <h1 className="lb-name" style={{ ['--nf' as string]: Math.min(1, 11 / Math.max(named.length, 1)) }}>{named}</h1>
       </div>
     </div>
   );

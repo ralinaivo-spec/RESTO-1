@@ -183,7 +183,7 @@ try {
   await p.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
   await p.getByTestId('lock-screen').waitFor();
   ok(N(await p.getByTestId('lock-screen').innerText()).includes('verrouillé après inactivité'), 'écran verrouillé après 5 min d’inactivité');
-  ok(await p.locator('.lg-art .lg-plate img.dish').count() === 3 && await p.getByRole('button', { name: 'Changer d\'utilisateur' }).count() === 1, 'écran verrouillé : même modèle que la connexion (photos, nom, « Changer d’utilisateur »)');
+  ok(await p.locator('.lg-art .lg-c img.dish').count() === 4 && await p.getByRole('button', { name: 'Changer d\'utilisateur' }).count() === 1, 'écran verrouillé : même modèle que la connexion (photos, nom, « Changer d’utilisateur »)');
   await shot(p, '09-verrouille');
   await p.getByLabel('Mot de passe', { exact: true }).fill('Fara2026!');
   await p.getByRole('button', { name: 'Déverrouiller' }).click();
@@ -1006,11 +1006,12 @@ try {
   await p.getByTestId('login-banner').waitFor();
   const ban = N(await p.getByTestId('login-banner').innerText());
   ok(ban.includes('Chez Fara') && ban.includes('034 12 345 67') && /Analakely/i.test(ban), 'écran de connexion : nom, téléphone et adresse du restaurant (tirés des paramètres)');
-  ok(await p.locator('.lg-art .lg-hero img.dish').count() === 1 && await p.locator('.lg-art .lg-plate img.dish').count() === 3, 'écran de connexion : grand bandeau photo et 3 assiettes en cercles');
-  ok((await p.locator('.lg-plate.p1 img.dish').getAttribute('src'))?.startsWith('data:image/'), 'écran de connexion : la photo prise par le restaurant passe en premier');
+  ok(await p.locator('.lg-art .lg-strip img.dish').count() === 4 && await p.locator('.lg-art .lg-c img.dish').count() === 4 && await p.locator('.lg-art .lg-pill').count() === 1, 'écran de connexion : composition du modèle (bande de 4 photos, 4 assiettes en cercles, pilule du plat vedette)');
+  const bg = await p.evaluate(() => getComputedStyle(document.querySelector('.lg-bg')).clipPath);
+  ok(/polygon/.test(bg), 'écran de connexion (ordinateur) : limite en diagonale entre les photos et le panneau crème');
   ok(await p.getByTestId('login-menu').count() === 0 && await p.locator('.login-card').getByRole('button', { name: 'Se connecter' }).count() === 1, 'écran de connexion : le formulaire à la place des lignes « Menu » du modèle');
   ok(await p.evaluate(() => getComputedStyle(document.querySelector('.login-page')).getPropertyValue('--brand').trim().toUpperCase()) === '#8E1B2B', 'écrans d’entrée : toujours bordeaux, quelle que soit la couleur choisie');
-  ok(await p.locator('.lg-leaf').count() === 3, 'écran de connexion : feuilles décoratives (dessin, pas de photo)');
+  ok(await p.locator('.lg-leaf').count() === 2, 'écran de connexion : 2 feuilles décoratives (dessin, pas de photo)');
   await p.getByRole('button', { name: 'Crédits photos' }).click();
   ok(await p.getByRole('dialog').getByTestId('photo-credits').locator('li').count() === 10, 'écran de connexion : lien « Crédits photos »');
   await p.getByRole('button', { name: 'Fermer' }).click();
