@@ -19,7 +19,7 @@ Construit sur les bonnes pratiques de [TSENA-1](https://github.com/ralinaivo-spe
 | 6 | Achats, dépenses, recettes diverses, catégories personnalisables | ✅ en ligne |
 | 7 | Caisse journalière (clôture, réouverture) et versements hebdomadaires (lundi → dimanche) | ✅ en ligne |
 | 8 | Rapports jour / semaine / mois / année (PDF, CSV) et tableaux de bord par rôle | ✅ en ligne |
-| 9 | Synchronisation en ligne (Supabase) | |
+| 9 | Synchronisation en ligne (Supabase) : plusieurs appareils, hors ligne puis envoi automatique | ✅ en ligne |
 | 10 | Sauvegarde, restauration et sécurité | |
 | 11 | Tests complets et mise en service | |
 
@@ -30,7 +30,8 @@ Il n'existe **aucun mot de passe par défaut**. À la première ouverture, un as
 ## Technique
 
 - React 19 + TypeScript, construit avec esbuild (`npm run build` → `dist/`).
-- Données locales dans IndexedDB, écriture durable (`src/lib/db.ts`), boîte d'envoi pour la future synchronisation, fusion champ par champ (`src/lib/merge.ts`, repris de TSENA-1).
+- Données locales dans IndexedDB, écriture durable (`src/lib/db.ts`), boîte d'envoi, fusion champ par champ (`src/lib/merge.ts`, repris de TSENA-1).
+- Synchronisation (`src/lib/sync.ts`) avec un projet Supabase : table `records` (la version la plus récente gagne), accès réservé aux comptes listés dans `members` (schéma : `supabase/schema.sql`).
 - Service worker (`src/sw.js`) : fonctionnement hors ligne.
 - Mots de passe et codes hachés (PBKDF2-SHA256, `src/lib/crypto.ts`), jamais stockés en clair.
 - Droits : 13 modules × 7 actions (consulter, ajouter, modifier, supprimer, valider, imprimer, exporter), 4 rôles de départ (`src/lib/permissions.ts`).

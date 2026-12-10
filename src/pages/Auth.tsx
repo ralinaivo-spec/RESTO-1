@@ -5,6 +5,7 @@ import { checkPasswordStrength, checkUsername, changeOwnPassword, firstLaunchSet
 import { shrinkImage, useCompany } from '../lib/settings';
 import { Icon } from '../ui/icons';
 import { Notice, PasswordInput, TextInput, useAction } from '../ui/kit';
+import { CloudJoinForm } from './Cloud';
 
 function Brand({ sub }: { sub?: string }) {
   const c = useCompany();
@@ -54,6 +55,16 @@ export function SetupWizard({ onCreated }: { onCreated: (code: string) => void }
             <p>Nous allons préparer le logiciel en deux étapes : le nom de votre restaurant, puis votre compte <b>Super Administrateur</b>, qui a tous les droits.</p>
             <Notice>Il n'existe aucun mot de passe par défaut : vous choisissez le vôtre maintenant. Vous recevrez ensuite un <b>code de récupération</b> à garder en lieu sûr.</Notice>
             <button className="btn btn-primary btn-lg" onClick={() => setStep(1)}>Commencer</button>
+            <button className="link" onClick={() => setStep(-1)}>Ce restaurant utilise déjà RESTO-1 sur un autre appareil ? Relier cet appareil</button>
+          </div>
+        )}
+
+        {step === -1 && (
+          <div className="stack">
+            <h1>Relier cet appareil</h1>
+            <p>Saisissez le compte cloud du restaurant. Les comptes et les données arrivent sur cet appareil, puis chacun se connecte avec son identifiant habituel.</p>
+            <CloudJoinForm />
+            <button className="link" onClick={() => setStep(0)}>Retour</button>
           </div>
         )}
 

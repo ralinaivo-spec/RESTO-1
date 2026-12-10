@@ -28,14 +28,61 @@ const ok = (c, m) => { console.log((c ? 'OK   ' : 'FAIL ') + m); if (!c) fail++;
 const N = (t) => t.replace(/[  ]/g, ' ');
 const shot = async (p, name) => { if (SHOTS) await p.screenshot({ path: join(SHOTS, name + '.png'), timeout: 15000 }).catch((e) => console.log('(capture ' + name + ' impossible : ' + e.message.split('\n')[0] + ')')); };
 const profile = mkdtempSync(join(tmpdir(), 'resto1-e2e-'));
-const open = async (viewport = { width: 1280, height: 860 }) => {
-  const ctx = await chromium.launchPersistentContext(profile, { executablePath: CHROME, viewport, timezoneId: 'Indian/Antananarivo', locale: 'fr-FR' });
+const open = async (viewport = { width: 1280, height: 860 }, dir = profile) => {
+  const ctx = await chromium.launchPersistentContext(dir, { executablePath: CHROME, viewport, timezoneId: 'Indian/Antananarivo', locale: 'fr-FR' });
   const p = ctx.pages()[0] ?? (await ctx.newPage());
   p.on('pageerror', (e) => { console.log('ERREUR PAGE', e.message); fail++; });
   if (process.env.DEBUG) p.on('console', (m) => console.log('console', m.type(), m.text().slice(0, 300)));
   return { ctx, p };
 };
 const text = async (p) => N(await p.locator('body').innerText());
+
+// ---------- Cloud de test (imite Supabase : connexion, table records avec « la version la plus récente gagne », comptes autorisés) ----------
+const CLOUD = 'https://cloud-test.example';
+const cloud = { rows: new Map(), rev: 0, users: { 'resto@test.mg': 'Cloud-2026!' }, members: new Set(['resto@test.mg']), tokens: new Map() };
+async function mockCloud(ctx) {
+  await ctx.route(CLOUD + '/**', async (route) => {
+    const req = route.request();
+    const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*', 'Access-Control-Allow-Methods': 'GET,POST,PATCH,DELETE,OPTIONS', 'Access-Control-Expose-Headers': '*' };
+    const json = (status, body) => route.fulfill({ status, headers: { ...cors, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
+    const u = new URL(req.url());
+    if (u.pathname === '/auth/v1/token') {
+      const b = JSON.parse(req.postData() || '{}');
+      let email = b.email;
+      if (u.searchParams.get('grant_type') === 'refresh_token') email = cloud.tokens.get(b.refresh_token);
+      else if (cloud.users[b.email] !== b.password) return json(400, { error_description: 'Invalid login credentials' });
+      if (!email) return json(400, { error_description: 'Invalid refresh token' });
+      const t = 'tok-' + Math.random().toString(36).slice(2);
+      cloud.tokens.set(t, email);
+      return json(200, { access_token: t, refresh_token: t, expires_in: 3600 });
+    }
+    const email = cloud.tokens.get((req.headers()['authorization'] || '').replace('Bearer ', ''));
+    if (!email) return json(401, { message: 'JWT invalide' });
+    const member = cloud.members.has(email);
+    if (u.pathname === '/rest/v1/members') return json(200, member ? [{ user_id: email }] : []);
+    if (u.pathname !== '/rest/v1/records') return json(404, {});
+    if (!member) return json(200, []);
+    if (req.method() === 'POST') {
+      const out = [];
+      for (const r of JSON.parse(req.postData() || '[]')) {
+        const k = r.tbl + '|' + r.id, old = cloud.rows.get(k);
+        if (old && r.updated_at < old.updated_at) continue; // la version du cloud est plus récente : gardée
+        cloud.rows.set(k, { ...r, rev: ++cloud.rev });
+        out.push({ tbl: r.tbl, id: r.id, updated_at: r.updated_at });
+      }
+      return json(201, out);
+    }
+    let list = [...cloud.rows.values()];
+    const gt = u.searchParams.get('rev'); if (gt?.startsWith('gt.')) list = list.filter((r) => r.rev > Number(gt.slice(3)));
+    const ids = u.searchParams.get('id'); if (ids?.startsWith('in.(')) { const set = new Set(ids.slice(4, -1).split(',')); list = list.filter((r) => set.has(r.id)); }
+    const tbl = u.searchParams.get('tbl'); if (tbl?.startsWith('eq.')) list = list.filter((r) => r.tbl === tbl.slice(3));
+    list.sort((a, b) => (u.searchParams.get('order') === 'rev.desc' ? b.rev - a.rev : a.rev - b.rev));
+    list = list.slice(0, Number(u.searchParams.get('limit') || 1000));
+    const sel = (u.searchParams.get('select') || '').split(',');
+    return json(200, list.map((r) => Object.fromEntries(sel.map((k) => [k, k === 'id' && sel.length === 1 ? r.id : r[k]]))));
+  });
+}
 
 try {
   // ---------- 1. Premier lancement ----------
@@ -645,6 +692,89 @@ try {
   ok(N(await p.getByRole('dialog').getByTestId('cart-total').innerText()) === '500 Ar', 'téléphone : panier dans une fenêtre, total 500 Ar');
   await shot(p, '23-telephone-caisse');
   await ctx.close();
+
+  // ---------- 16. Phase 9 : synchronisation entre deux appareils (cloud de test) ----------
+  const A = await open();
+  await mockCloud(A.ctx);
+  p = A.p;
+  await p.goto(URL_);
+  await loginAs('patron', 'Nouveau2026');
+  await p.getByRole('heading', { name: 'Bonjour Rado' }).waitFor();
+  await p.goto(URL_ + '#/parametres');
+  await p.getByRole('tab', { name: 'Synchronisation' }).click();
+  ok((await text(p)).includes('Non relié'), 'appareil A : « Non relié » avant la connexion');
+  await p.getByRole('button', { name: 'Réglages avancés (autre projet)' }).click();
+  await p.getByLabel('Adresse du projet').fill(CLOUD);
+  await p.getByLabel('E-mail du compte cloud du restaurant').fill('resto@test.mg');
+  await p.getByLabel('Mot de passe du compte cloud').fill('mauvais');
+  await p.getByRole('button', { name: 'Relier cet appareil' }).click();
+  await p.getByText('E-mail ou mot de passe du compte cloud incorrect.').waitFor();
+  ok(true, 'mauvais mot de passe cloud : message clair, appareil non relié');
+  cloud.users['autre@test.mg'] = 'Autre-2026!';
+  await p.getByLabel('E-mail du compte cloud du restaurant').fill('autre@test.mg');
+  await p.getByLabel('Mot de passe du compte cloud').fill('Autre-2026!');
+  await p.getByRole('button', { name: 'Relier cet appareil' }).click();
+  await p.getByText('n\'est pas autorisé à accéder aux données du restaurant').waitFor();
+  ok(true, 'compte cloud non autorisé : refusé avec un message clair');
+  await p.getByLabel('E-mail du compte cloud du restaurant').fill('resto@test.mg');
+  await p.getByLabel('Mot de passe du compte cloud').fill('Cloud-2026!');
+  await p.getByRole('button', { name: 'Relier cet appareil' }).click();
+  await p.getByText('Toutes les modifications de cet appareil sont envoyées.').waitFor({ timeout: 20000 });
+  const sentA = await p.evaluate(() => window.__resto1.all('sales'));
+  ok(cloud.rows.size > 20 && [...cloud.rows.values()].filter((r) => r.tbl === 'sales').length === sentA.length, `appareil A relié : ${cloud.rows.size} fiches envoyées au cloud, dont toutes les ventes`);
+  ok(![...cloud.rows.values()].some((r) => JSON.stringify(r.data).includes('Nouveau2026')), 'aucun mot de passe en clair envoyé au cloud');
+  await shot(p, '31-synchro-reliee');
+
+  // Appareil B : premier lancement, « Relier cet appareil »
+  const B = await open(undefined, mkdtempSync(join(tmpdir(), 'resto1-e2e-b-')));
+  await mockCloud(B.ctx);
+  p = B.p;
+  await p.goto(URL_);
+  await p.getByRole('heading', { name: 'Bienvenue dans RESTO-1' }).waitFor();
+  await p.getByRole('button', { name: /Relier cet appareil/ }).click();
+  await p.getByRole('button', { name: 'Réglages avancés (autre projet)' }).click();
+  await p.getByLabel('Adresse du projet').fill(CLOUD);
+  await p.getByLabel('E-mail du compte cloud du restaurant').fill('resto@test.mg');
+  await p.getByLabel('Mot de passe du compte cloud').fill('Cloud-2026!');
+  await shot(p, '32-relier-nouvel-appareil');
+  await p.getByRole('button', { name: 'Relier cet appareil' }).click();
+  await p.getByRole('button', { name: 'Se connecter' }).waitFor({ timeout: 20000 });
+  ok(true, 'appareil B : les comptes arrivent, l’écran de connexion remplace l’assistant');
+  await loginAs('patron', 'Nouveau2026');
+  await p.getByRole('heading', { name: 'Bonjour Rado' }).waitFor();
+  ok(await p.evaluate(() => window.__resto1.all('sales').length) === sentA.length, 'appareil B : toutes les ventes de A sont là, sans doublon');
+  await p.goto(URL_ + '#/menus');
+  await p.getByTestId('type-Snack').getByText('Mofo gasy').waitFor();
+  ok(true, 'appareil B : menus et prix reçus');
+  // B ajoute un menu : il arrive sur A
+  await p.getByRole('button', { name: '+ Ajouter un menu dans « Snack »' }).click();
+  await p.getByRole('dialog').getByLabel('Nom du menu').fill('Koba');
+  await p.getByRole('dialog').getByLabel('Prix de vente (Ar)').fill('1000');
+  await p.getByRole('dialog').getByRole('button', { name: 'Enregistrer' }).click();
+  await p.getByTestId('type-Snack').getByText('Koba').waitFor();
+  p = A.p;
+  await p.goto(URL_ + '#/parametres');
+  await p.getByRole('tab', { name: 'Synchronisation' }).click();
+  await p.getByRole('button', { name: 'Synchroniser maintenant' }).click({ timeout: 5000 }).catch(() => {});
+  ok(await p.waitForFunction(() => window.__resto1.all('menuItems').some((i) => i.name === 'Koba' && i.price === 1000), null, { timeout: 20000 }).then(() => true, () => false), 'menu ajouté sur B reçu sur A');
+  // Hors connexion : A modifie un prix, la modification attend puis part au retour d'Internet
+  await A.ctx.setOffline(true);
+  await p.goto(URL_ + '#/menus');
+  await p.getByTestId('type-Snack').locator('.list-item', { hasText: 'Koba' }).getByRole('button', { name: 'Modifier' }).click();
+  await p.getByRole('dialog').getByLabel('Prix de vente (Ar)').fill('1200');
+  await p.getByRole('dialog').getByRole('button', { name: 'Enregistrer' }).click();
+  await p.getByText('Menu enregistré').first().waitFor();
+  await p.goto(URL_ + '#/parametres');
+  await p.getByRole('tab', { name: 'Synchronisation' }).click();
+  await p.getByText(/modification\(s\) en attente d’envoi/).waitFor({ timeout: 10000 });
+  ok(await p.getByText('Hors connexion', { exact: true }).waitFor({ timeout: 10000 }).then(() => true, () => false), 'hors connexion : modification gardée en attente, rien n’est perdu');
+  await shot(p, '33-synchro-hors-connexion');
+  await A.ctx.setOffline(false);
+  await p.getByText('Toutes les modifications de cet appareil sont envoyées.').waitFor({ timeout: 20000 });
+  p = B.p;
+  ok(await p.waitForFunction(() => window.__resto1.all('menuItems').some((i) => i.name === 'Koba' && i.price === 1200), null, { timeout: 25000 }).then(() => true, () => false), 'retour d’Internet : la modification part et arrive sur B');
+  await A.ctx.close();
+  await B.ctx.close();
 } catch (e) {
   console.log('FAIL ' + (e?.message ?? e)); fail++;
 } finally {

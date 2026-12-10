@@ -12,7 +12,7 @@ import { Card, Notice, useOnline } from '../ui/kit';
 const PHASES = [
   ['Analyse et architecture', true], ['Interface et paramètres généraux', true], ['Utilisateurs et permissions', true],
   ['Menus et menu du jour', true], ['Ventes et tickets de caisse', true], ['Achats et dépenses', true],
-  ['Caisse et versements hebdomadaires', true], ['Rapports et tableaux de bord', true], ['Synchronisation en ligne', false],
+  ['Caisse et versements hebdomadaires', true], ['Rapports et tableaux de bord', true], ['Synchronisation en ligne', true],
   ['Sauvegarde, restauration et sécurité', false], ['Tests complets et mise en service', false],
 ] as const;
 

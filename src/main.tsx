@@ -38,6 +38,7 @@ async function boot() {
     await (await import('./lib/expenses')).seedCategories();
     persistStorage();
     initPwa();
+    (await import('./lib/sync')).startSync();
     if (location.hostname === 'localhost') {
       const db = await import('./lib/db');
       const cr = await import('./lib/crypto');

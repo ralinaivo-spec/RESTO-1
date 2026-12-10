@@ -9,18 +9,20 @@ import { Card, Notice, Segmented, TextInput, Toggle, toast, useAction } from '..
 import { saleTicketDoc } from '../lib/print';
 import { PrintDialog, TicketView } from '../ui/print';
 import { PrintersTab } from './Printers';
+import { CloudTab } from './Cloud';
 
 const SAMPLE_SALE = {
   number: 'C1-000001', at: new Date().toISOString(), sellerName: 'Vendeuse', total: 12000, cashGiven: 15000,
   lines: [{ name: 'Henakisoa', qty: 2, unitPrice: 4000, total: 8000 }, { name: 'Nem', qty: 4, unitPrice: 500, total: 2000 }, { name: 'Jus naturel', qty: 1, unitPrice: 2000, total: 2000 }],
 };
 
-type Tab = 'company' | 'look' | 'ticket' | 'printers' | 'security';
+type Tab = 'company' | 'look' | 'ticket' | 'printers' | 'sync' | 'security';
 const TABS: { key: Tab; label: string; icon: string }[] = [
   { key: 'company', label: 'Entreprise', icon: 'store' },
   { key: 'look', label: 'Apparence', icon: 'palette' },
   { key: 'ticket', label: 'Ticket et impression', icon: 'receipt' },
   { key: 'printers', label: 'Imprimantes', icon: 'printer' },
+  { key: 'sync', label: 'Synchronisation', icon: 'cloud' },
   { key: 'security', label: 'Sécurité', icon: 'shield' },
 ];
 
@@ -71,8 +73,9 @@ export function SettingsPage() {
         {tab === 'security' && <SecurityTab d={d} />}
       </fieldset>
       {tab === 'printers' && <PrintersTab />}
+      {tab === 'sync' && <CloudTab />}
 
-      {editable && tab !== 'printers' ? (
+      {editable && tab !== 'printers' && tab !== 'sync' ? (
         <div className={`savebar ${d.dirty ? 'show' : ''}`}>
           {a.error && <span className="field-error">{a.error}</span>}
           <span className="muted">{d.dirty ? 'Modifications non enregistrées' : 'Tout est enregistré'}</span>
