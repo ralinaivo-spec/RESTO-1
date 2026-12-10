@@ -1,0 +1,71 @@
+// Mon compte : profil, mot de passe, code de récupération, cet appareil, installation, déconnexion.
+import { useState } from 'react';
+import { logout, regenerateRecoveryCode, roleOf, useCurrentUser } from '../lib/auth';
+import { setMeta, useMeta } from '../lib/db';
+import { SUPERADMIN_ROLE } from '../lib/permissions';
+import { isStandalone, platform, promptInstall, useInstallState } from '../lib/install';
+import { Icon } from '../ui/icons';
+import { Card, Notice, PasswordInput, TextInput, toast, useAction } from '../ui/kit';
+import { ChangePasswordForm } from './Auth';
+
+export function AccountPage({ onRecoveryCode }: { onRecoveryCode: (code: string) => void }) {
+  const u = useCurrentUser()!;
+  const deviceName = useMeta<string>('deviceName', '');
+  const [name, setName] = useState(deviceName);
+  const [pwd, setPwd] = useState('');
+  const a = useAction();
+  return (
+    <div className="page">
+      <header className="page-head"><h1>Mon compte</h1></header>
+      <div className="grid2">
+        <Card title="Profil" icon="user" actions={<button className="btn btn-ghost" onClick={() => logout()}><Icon name="logout" /> Se déconnecter</button>}>
+          <dl className="kv">
+            <dt>Nom</dt><dd>{u.fullName}</dd>
+            <dt>Nom d'utilisateur</dt><dd>{u.username}</dd>
+            <dt>Rôle</dt><dd>{roleOf(u)?.name}</dd>
+          </dl>
+        </Card>
+        <Card title="Changer mon mot de passe" icon="key">
+          <ChangePasswordForm onDone={() => toast('Mot de passe changé')} />
+        </Card>
+        {u.roleId === SUPERADMIN_ROLE && (
+          <Card title="Code de récupération" icon="shield">
+            <p className="muted">Un nouveau code remplace l'ancien, qui ne fonctionnera plus. Utile si vous l'avez perdu ou s'il a été vu par quelqu'un.</p>
+            <form className="stack" onSubmit={(e) => { e.preventDefault(); a.run(async () => { const code = await regenerateRecoveryCode(pwd); setPwd(''); onRecoveryCode(code); }); }}>
+              <PasswordInput label="Votre mot de passe" value={pwd} onChange={(e) => setPwd(e.target.value)} required autoComplete="current-password" />
+              {a.error && <Notice kind="error">{a.error}</Notice>}
+              <div><button className="btn btn-ghost" disabled={a.busy}>Créer un nouveau code</button></div>
+            </form>
+          </Card>
+        )}
+        <Card title="Cet appareil" icon="phone">
+          <form className="stack" onSubmit={async (e) => { e.preventDefault(); await setMeta('deviceName', name.trim() || deviceName); toast('Nom de l’appareil enregistré'); }}>
+            <TextInput label="Nom de l'appareil" value={name} onChange={(e) => setName(e.target.value)} hint="Apparaît dans le journal des connexions. Ex. : Caisse comptoir, Tablette gérante." />
+            <div><button className="btn btn-ghost">Enregistrer le nom</button></div>
+          </form>
+        </Card>
+        <InstallCard />
+      </div>
+    </div>
+  );
+}
+
+export function InstallCard() {
+  const st = useInstallState();
+  if (isStandalone()) return <Card title="Application installée" icon="download"><Notice kind="ok">RESTO-1 est installé sur cet appareil.</Notice></Card>;
+  const p = platform();
+  return (
+    <Card title="Installer RESTO-1 sur cet appareil" icon="download">
+      <p className="muted">Une fois installé, RESTO-1 s'ouvre depuis l'écran d'accueil ou le bureau, comme une application, même sans Internet.</p>
+      {st.canPrompt ? (
+        <button className="btn btn-primary" onClick={() => promptInstall()}><Icon name="download" /> Installer maintenant</button>
+      ) : p === 'ios' ? (
+        <ol className="bullets"><li>Ouvrez cette page dans <b>Safari</b>.</li><li>Touchez le bouton <b>Partager</b> (carré avec une flèche vers le haut).</li><li>Choisissez <b>Sur l'écran d'accueil</b>, puis <b>Ajouter</b>.</li></ol>
+      ) : p === 'android' ? (
+        <ol className="bullets"><li>Ouvrez cette page dans <b>Chrome</b>.</li><li>Touchez le menu <b>⋮</b> en haut à droite.</li><li>Choisissez <b>Installer l'application</b> (ou <b>Ajouter à l'écran d'accueil</b>).</li></ol>
+      ) : (
+        <ol className="bullets"><li>Ouvrez cette page dans <b>Chrome</b> ou <b>Edge</b>.</li><li>Cliquez l'icône d'installation à droite de la barre d'adresse (écran avec une flèche).</li><li>Confirmez avec <b>Installer</b>.</li></ol>
+      )}
+    </Card>
+  );
+}

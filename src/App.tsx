@@ -1,0 +1,107 @@
+// Structure de l'application : écrans de connexion, puis menu + pages selon les droits.
+import { useEffect, useState, useSyncExternalStore } from 'react';
+import { can, setLocked, useCurrentUser, useLocked, useNeedsSetup, type User } from './lib/auth';
+import { getMeta, setMeta } from './lib/db';
+import { applyUpdate, useInstallState } from './lib/install';
+import { perm } from './lib/permissions';
+import { useApplyAppearance, useCompany } from './lib/settings';
+import { AccountPage } from './pages/Account';
+import { ForcedPasswordChange, LockScreen, LoginScreen, RecoveryCodeScreen, SetupWizard } from './pages/Auth';
+import { HomePage } from './pages/Home';
+import { SettingsPage } from './pages/Settings';
+import { Icon } from './ui/icons';
+import { Toasts, useOnline } from './ui/kit';
+
+function useRoute() {
+  return useSyncExternalStore((cb) => { window.addEventListener('hashchange', cb); return () => window.removeEventListener('hashchange', cb); }, () => location.hash.replace(/^#/, '') || '/');
+}
+
+interface NavItem { path: string; label: string; icon: string; show: (u: User) => boolean }
+const NAV: NavItem[] = [
+  { path: '/', label: 'Accueil', icon: 'home', show: () => true },
+  { path: '/parametres', label: 'Paramètres', icon: 'settings', show: (u) => can(u, perm('company', 'view')) },
+  { path: '/compte', label: 'Mon compte', icon: 'user', show: () => true },
+];
+
+/** Verrouille l'écran après la durée d'inactivité choisie dans les paramètres. */
+function useAutoLock(user: User | undefined, minutes: number) {
+  useEffect(() => {
+    if (!user || !minutes) return;
+    let last = 0;
+    const touch = () => { if (Date.now() - last > 15000) { last = Date.now(); setMeta('lastActivity', Date.now()); } };
+    const events = ['pointerdown', 'keydown', 'scroll', 'touchstart'];
+    events.forEach((e) => window.addEventListener(e, touch, { passive: true }));
+    const check = () => {
+      if (getMeta<boolean>('locked', false)) return;
+      if (Date.now() - getMeta<number>('lastActivity', Date.now()) > minutes * 60000) setLocked(true);
+    };
+    check();
+    const t = setInterval(check, 10000);
+    document.addEventListener('visibilitychange', check);
+    return () => { events.forEach((e) => window.removeEventListener(e, touch)); clearInterval(t); document.removeEventListener('visibilitychange', check); };
+  }, [user?.id, minutes]);
+}
+
+export function App() {
+  useApplyAppearance();
+  const setup = useNeedsSetup();
+  const user = useCurrentUser();
+  const locked = useLocked();
+  const c = useCompany();
+  const [code, setCode] = useState<{ code: string; title?: string } | null>(null);
+  useAutoLock(user, c.autoLockMinutes);
+
+  let screen;
+  if (code) screen = <RecoveryCodeScreen code={code.code} title={code.title} onDone={() => { setCode(null); location.hash = '/'; }} />;
+  else if (setup) screen = <SetupWizard onCreated={(k) => setCode({ code: k })} />;
+  else if (!user) screen = <LoginScreen onRecovered={(k) => setCode({ code: k, title: 'Votre nouveau code de récupération' })} />;
+  else if (locked) screen = <LockScreen user={user} />;
+  else if (user.mustChangePassword) screen = <ForcedPasswordChange user={user} />;
+  else screen = <Shell user={user} onRecoveryCode={(k) => setCode({ code: k, title: 'Votre nouveau code de récupération' })} />;
+  return <>{screen}<UpdateBanner /><Toasts /></>;
+}
+
+function UpdateBanner() {
+  const st = useInstallState();
+  if (!st.update) return null;
+  return <div className="update-banner"><Icon name="download" /> Une nouvelle version de RESTO-1 est prête. <button className="btn btn-primary btn-sm" onClick={applyUpdate}>Mettre à jour</button></div>;
+}
+
+function Shell({ user, onRecoveryCode }: { user: User; onRecoveryCode: (code: string) => void }) {
+  const route = useRoute();
+  const c = useCompany();
+  const online = useOnline();
+  const items = NAV.filter((n) => n.show(user));
+  const current = items.find((n) => n.path === route) ?? items[0];
+  let page;
+  if (current.path === '/parametres') page = <SettingsPage />;
+  else if (current.path === '/compte') page = <AccountPage onRecoveryCode={onRecoveryCode} />;
+  else page = <HomePage />;
+  return (
+    <div className="shell">
+      <aside className="sidebar">
+        <a href="#/" className="side-brand">
+          {c.logo ? <img src={c.logo} alt="" /> : <span className="side-logo"><Icon name="plate" /></span>}
+          <span className="side-name">{c.name}</span>
+        </a>
+        <nav aria-label="Menu principal">
+          {items.map((n) => <a key={n.path} href={'#' + n.path} className={n === current ? 'on' : ''} aria-current={n === current ? 'page' : undefined}><Icon name={n.icon} /> {n.label}</a>)}
+        </nav>
+        <div className="side-foot muted small">RESTO-1 · version {__APP_VERSION__}</div>
+      </aside>
+      <div className="main">
+        <header className="topbar">
+          <a href="#/" className="top-brand">{c.logo ? <img src={c.logo} alt="" /> : <Icon name="plate" />} <span>{c.name}</span></a>
+          <span className={`pill ${online ? 'pill-ok' : 'pill-warn'}`} title={online ? 'Connecté à Internet' : 'Hors connexion : les données restent enregistrées sur l’appareil'}>
+            <span className={`dot ${online ? 'ok' : 'warn'}`} /> {online ? 'En ligne' : 'Hors ligne'}
+          </span>
+          <a href="#/compte" className="top-user" aria-label="Mon compte"><Icon name="user" /> <span>{user.fullName}</span></a>
+        </header>
+        <main>{page}</main>
+      </div>
+      <nav className="bottomnav" aria-label="Menu">
+        {items.map((n) => <a key={n.path} href={'#' + n.path} className={n === current ? 'on' : ''}><Icon name={n.icon} size={22} /><span>{n.label}</span></a>)}
+      </nav>
+    </div>
+  );
+}

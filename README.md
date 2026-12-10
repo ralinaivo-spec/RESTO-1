@@ -1,2 +1,47 @@
 # RESTO-1
-Logiciel de gestion de restaurant
+
+Logiciel de gestion de restaurant : ventes, achats et dépenses, caisse journalière, versements hebdomadaires, rapports et tableaux de bord — utilisable en ligne et hors ligne, sur téléphone, tablette et ordinateur (application web installable).
+
+Construit sur les bonnes pratiques de [TSENA-1](https://github.com/ralinaivo-spec/TSENA-1) (base locale, synchronisation, sauvegardes, impression), sans modifier TSENA-1.
+
+- **Application en ligne : https://ralinaivo-spec.github.io/RESTO-1/**
+- Architecture et plan validés : document « RESTO-1 — Phase 1 : diagnostic, architecture et plan »
+
+## Avancement
+
+| Phase | Contenu | État |
+|---|---|---|
+| 1 | Analyse de TSENA-1, architecture, plan | ✅ validée |
+| 2 | Interface, installation, premier lancement, connexion, paramètres de l'entreprise | ✅ à valider |
+| 3 | Utilisateurs, rôles et permissions | |
+| 4 | Menus et menu du jour | |
+| 5 | Ventes et tickets de caisse | |
+| 6 | Achats et dépenses | |
+| 7 | Caisse journalière et versements hebdomadaires (lundi → dimanche) | |
+| 8 | Rapports financiers et tableaux de bord | |
+| 9 | Synchronisation en ligne (Supabase) | |
+| 10 | Sauvegarde, restauration et sécurité | |
+| 11 | Tests complets et mise en service | |
+
+## Premier lancement
+
+Il n'existe **aucun mot de passe par défaut**. À la première ouverture, un assistant crée le compte Super Administrateur avec le mot de passe choisi, puis affiche un **code de récupération** à garder en lieu sûr (il permet de remplacer un mot de passe oublié).
+
+## Technique
+
+- React 19 + TypeScript, construit avec esbuild (`npm run build` → `dist/`).
+- Données locales dans IndexedDB, écriture durable (`src/lib/db.ts`), boîte d'envoi pour la future synchronisation, fusion champ par champ (`src/lib/merge.ts`, repris de TSENA-1).
+- Service worker (`src/sw.js`) : fonctionnement hors ligne.
+- Mots de passe et codes hachés (PBKDF2-SHA256, `src/lib/crypto.ts`), jamais stockés en clair.
+- Droits : 13 modules × 7 actions (consulter, ajouter, modifier, supprimer, valider, imprimer, exporter), 4 rôles de départ (`src/lib/permissions.ts`).
+- Montants en nombres entiers d'Ariary (`src/lib/format.ts`).
+- Mise en ligne automatique sur GitHub Pages à chaque modification de `main` (`.github/workflows/deploy.yml`).
+
+## Tests
+
+```
+npm install
+npm test          # vérification des types + tests de calcul + construction + tests dans un navigateur
+```
+
+Les tests navigateur utilisent Playwright et Chromium (`PLAYWRIGHT` et `CHROME` permettent d'indiquer leur emplacement).
