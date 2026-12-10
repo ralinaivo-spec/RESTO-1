@@ -15,6 +15,7 @@ import { MenusPage } from './pages/Menus';
 import { DayMenuPage } from './pages/DayMenu';
 import { PosPage } from './pages/Pos';
 import { SalesPage } from './pages/Sales';
+import { ExpensesPage } from './pages/Expenses';
 import { Icon } from './ui/icons';
 import { Sheet, Toasts, useOnline } from './ui/kit';
 
@@ -27,6 +28,7 @@ const NAV: NavItem[] = [
   { path: '/', label: 'Accueil', icon: 'home', show: () => true },
   { path: '/caisse', label: 'Caisse', icon: 'cash', show: (u) => can(u, perm('sales', 'add')) },
   { path: '/ventes', label: 'Ventes', icon: 'receipt', show: (u) => can(u, perm('sales', 'view')) },
+  { path: '/depenses', label: 'Dépenses', icon: 'wallet', show: (u) => can(u, perm('expenses', 'view')) },
   { path: '/menu-du-jour', label: 'Menu du jour', icon: 'plate', show: (u) => can(u, perm('dayMenu', 'view')) },
   { path: '/menus', label: 'Menus et prix', icon: 'list', show: (u) => can(u, perm('menus', 'view')) },
   { path: '/utilisateurs', label: 'Utilisateurs', icon: 'users', show: (u) => can(u, perm('users', 'view')) },
@@ -95,6 +97,7 @@ function Shell({ user, onRecoveryCode }: { user: User; onRecoveryCode: (code: st
   else if (current.path === '/menus') page = <MenusPage />;
   else if (current.path === '/caisse') page = <PosPage />;
   else if (current.path === '/ventes') page = <SalesPage />;
+  else if (current.path === '/depenses') page = <ExpensesPage />;
   else if (current.path === '/menu-du-jour') page = <DayMenuPage />;
   else if (current.path === '/journal') page = <JournalPage />;
   else if (current.path === '/compte') page = <AccountPage onRecoveryCode={onRecoveryCode} />;

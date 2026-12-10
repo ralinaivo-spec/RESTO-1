@@ -35,6 +35,7 @@ async function boot() {
     }
     stage('préparation');
     await seedRoles();
+    await (await import('./lib/expenses')).seedCategories();
     persistStorage();
     initPwa();
     if (location.hostname === 'localhost') {

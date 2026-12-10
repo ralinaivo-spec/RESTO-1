@@ -452,7 +452,83 @@ try {
   await p.evaluate(async () => { const t = window.__resto1; await t.setMeta('session', { userId: 'u-vendeuse', since: new Date().toISOString() }); await t.setMeta('lastActivity', Date.now()); await t.setMeta('locked', false); });
   await ctx.close();
 
-  // ---------- 12. Téléphone (écran étroit) ----------
+  // ---------- 12. Phase 6 : achats, dépenses, recettes diverses, catégories ----------
+  ({ ctx, p } = await open());
+  await p.goto(URL_);
+  await p.getByRole('heading', { name: 'Bonjour Soa' }).waitFor();
+  ok((await p.evaluate(() => window.__resto1.all('expenseCategories').length)) === 15, 'catégories proposées créées (achats du jour, de la semaine, charges du mois, recettes)');
+  await loginAs('patron', 'Nouveau2026');
+  await p.getByRole('heading', { name: 'Bonjour Rado' }).waitFor();
+  await p.goto(URL_ + '#/depenses');
+  await p.getByRole('button', { name: 'Nouvelle dépense' }).click();
+  let dlg = p.getByRole('dialog', { name: 'Nouvelle dépense' });
+  await dlg.getByLabel('Catégorie').selectOption({ label: 'Viande et volaille' });
+  await dlg.getByLabel('Description').fill('Porc pour henakisoa');
+  await dlg.getByLabel('Quantité').fill('2,5');
+  await dlg.getByLabel('Unité').fill('kg');
+  await dlg.getByLabel('Prix unitaire (Ar)').fill('14 000');
+  ok(N(await dlg.getByTestId('expense-total').innerText()) === '35 000 Ar', 'total calculé : 2,5 kg × 14 000 = 35 000 Ar');
+  await shot(p, '24-depense');
+  await dlg.getByRole('button', { name: 'Enregistrer et saisir une autre' }).click();
+  await p.getByText('Dépense enregistrée').first().waitFor();
+  await dlg.getByLabel('Catégorie').selectOption({ label: 'Loyer' });
+  ok(await dlg.getByRole('radio', { name: 'Du mois' }).getAttribute('aria-checked') === 'true', 'loyer : imputation « du mois » proposée');
+  await dlg.getByLabel('Unité').fill('mois');
+  await dlg.getByLabel('Prix unitaire (Ar)').fill('300000');
+  await dlg.getByRole('radio', { name: 'Payé par le propriétaire' }).click();
+  await dlg.getByRole('button', { name: 'Enregistrer', exact: true }).click();
+  await dlg.waitFor({ state: 'detached' });
+  const now = new Date();
+  const dim = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
+  const mon = new Date(now); mon.setDate(now.getDate() - ((now.getDay() + 6) % 7));
+  let inMonth = 0; for (let i = 0; i < 7; i++) { const d = new Date(mon); d.setDate(mon.getDate() + i); if (d.getMonth() === now.getMonth()) inMonth++; }
+  const g = (n) => n.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ' ') + ' Ar';
+  ok(N(await p.getByTestId('kpi-expenses').innerText()) === '335 000 Ar' && N(await p.getByTestId('kpi-cash').innerText()) === '35 000 Ar', 'jour : 335 000 Ar de dépenses dont 35 000 Ar par la caisse');
+  ok(N(await p.getByTestId('kpi-imputed').innerText()) === g(35000 + Math.round(300000 / dim)), `charges imputées au jour : 35 000 + loyer / ${dim} jours`);
+  await p.getByRole('radio', { name: 'Semaine' }).click();
+  ok(N(await p.getByTestId('kpi-imputed').innerText()) === g(35000 + Math.round(300000 * inMonth / dim)), `semaine (lundi → dimanche) : 35 000 + loyer × ${inMonth}/${dim}`);
+  ok((await p.getByTestId('period-label').innerText()).startsWith('semaine du lundi'), 'libellé : semaine du lundi au dimanche');
+  await p.getByRole('radio', { name: 'Jour' }).click();
+  // Recette diverse
+  await p.getByRole('button', { name: '+ Recette diverse' }).click();
+  dlg = p.getByRole('dialog', { name: 'Nouvelle recette diverse' });
+  await dlg.getByLabel('Catégorie').selectOption({ label: 'Autres recettes' });
+  await dlg.getByLabel('Description').fill('Sacs vides');
+  await dlg.getByLabel('Quantité').fill('3');
+  await dlg.getByLabel('Prix unitaire (Ar)').fill('1000');
+  await dlg.getByRole('button', { name: 'Enregistrer', exact: true }).click();
+  await dlg.waitFor({ state: 'detached' });
+  ok((await text(p)).includes('Sacs vides') && (await text(p)).includes('+3 000 Ar'), 'recette diverse enregistrée : +3 000 Ar');
+  await shot(p, '25-depenses');
+  // Annulation
+  await p.getByTestId('expense-list').getByRole('button', { name: /Porc pour henakisoa/ }).click();
+  await p.getByRole('button', { name: 'Annuler cette opération' }).click();
+  await p.getByLabel('Motif de l’annulation').fill('Saisie en double');
+  await p.getByRole('button', { name: 'Confirmer l’annulation' }).click();
+  await p.getByText('Opération annulée').first().waitFor();
+  ok(N(await p.getByTestId('kpi-cash').innerText()) === '0 Ar' && (await text(p)).includes('Annulée'), 'annulation : dépense retirée des totaux, gardée dans la liste « Annulée »');
+  const ex = await p.evaluate(() => window.__resto1.all('expenses'));
+  ok(ex.length === 4 && ex.some((e) => e.cancelOf && e.total === -35000 && e.reason === 'Saisie en double'), 'annulation : contre-écriture de −35 000 Ar avec le motif');
+  // Catégories personnalisées
+  await p.getByRole('tab', { name: 'Catégories' }).click();
+  await p.getByRole('button', { name: '+ Ajouter une catégorie' }).click();
+  await p.getByLabel('Nom de la catégorie').fill('Fruits pour les jus');
+  await p.getByRole('dialog').getByRole('button', { name: 'Enregistrer' }).click();
+  await p.getByText('Catégorie enregistrée').first().waitFor();
+  ok((await text(p)).includes('Fruits pour les jus'), 'nouvelle catégorie ajoutée');
+  await shot(p, '26-categories');
+  await p.goto(URL_ + '#/journal');
+  await p.getByTestId('audit-table').waitFor();
+  ok((await text(p)).includes('Opération annulée'), 'journal : annulation de dépense');
+  await p.evaluate(async () => { const t = window.__resto1; await t.setMeta('session', { userId: 'u-vendeuse', since: new Date().toISOString() }); await t.setMeta('lastActivity', Date.now()); await t.setMeta('locked', false); });
+  await ctx.close();
+  ({ ctx, p } = await open());
+  await p.goto(URL_);
+  await p.waitForFunction(() => !!window.__resto1);
+  ok((await p.evaluate(() => window.__resto1.all('expenses').length)) === 4, 'après fermeture du navigateur : dépenses conservées');
+  await ctx.close();
+
+  // ---------- 13. Téléphone (écran étroit) ----------
   ({ ctx, p } = await open({ width: 390, height: 844 }));
   await p.goto(URL_);
   await p.getByRole('heading', { name: 'Bonjour Soa' }).waitFor();
