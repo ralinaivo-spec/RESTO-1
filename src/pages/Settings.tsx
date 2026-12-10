@@ -10,6 +10,7 @@ import { saleTicketDoc } from '../lib/print';
 import { PrintDialog, TicketView } from '../ui/print';
 import { PrintersTab } from './Printers';
 import { CloudTab } from './Cloud';
+import { InstallButton } from '../ui/installBanner';
 
 const SAMPLE_SALE = {
   number: 'C1-000001', at: new Date().toISOString(), sellerName: 'Vendeuse', total: 12000, cashGiven: 15000,
@@ -59,7 +60,7 @@ export function SettingsPage() {
   return (
     <div className="page">
       <header className="page-head">
-        <h1>Paramètres</h1>
+        <div className="row-between"><h1>Paramètres</h1><InstallButton /></div>
         {!editable && <Notice>Consultation seulement : vous n'avez pas le droit de modifier ces paramètres.</Notice>}
       </header>
       <nav className="tabs" role="tablist">

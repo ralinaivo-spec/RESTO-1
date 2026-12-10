@@ -81,7 +81,7 @@ export function App() {
   else if (locked) screen = <LockScreen user={user} />;
   else if (user.mustChangePassword) screen = <ForcedPasswordChange user={user} />;
   else screen = <Shell user={user} onRecoveryCode={(k) => setCode({ code: k, title: 'Votre nouveau code de récupération' })} />;
-  return <>{screen}<UpdateBanner /><InstallBanner /><Toasts /></>;
+  return <>{screen}<UpdateBanner /><Toasts /></>;
 }
 
 function UpdateBanner() {
@@ -137,7 +137,7 @@ function Shell({ user, onRecoveryCode }: { user: User; onRecoveryCode: (code: st
           </span>
           <a href="#/compte" className="top-user" aria-label="Mon compte"><Icon name="user" /> <span>{user.fullName}</span></a>
         </header>
-        <main>{page}</main>
+        <main><InstallBanner />{page}</main>
       </div>
       <nav className="bottomnav" aria-label="Menu">
         {bottom.map((n) => <a key={n.path} href={'#' + n.path} className={n === current ? 'on' : ''}><Icon name={n.icon} size={22} /><span>{n.label}</span></a>)}

@@ -15,6 +15,17 @@ export function useInstallState() {
 
 export const isStandalone = () => window.matchMedia?.('(display-mode: standalone)').matches || (navigator as any).standalone === true;
 
+/** Aide à afficher selon l'appareil quand le navigateur n'ouvre pas lui-même sa fenêtre d'installation. */
+export type InstallHelpKind = 'ios' | 'ios-other' | 'android' | 'desktop' | 'mac-safari' | 'firefox';
+export function installHelpKind(): InstallHelpKind {
+  const ua = navigator.userAgent;
+  if (platform() === 'ios') return isIosSafari() ? 'ios' : 'ios-other';
+  if (/Firefox\//.test(ua) && !/Android/.test(ua)) return 'firefox';
+  if (platform() === 'android') return 'android';
+  if (/Macintosh/.test(ua) && /Safari\//.test(ua) && !/Chrome\/|Chromium\/|Edg\//.test(ua)) return 'mac-safari';
+  return 'desktop';
+}
+
 /** Safari sur iPhone/iPad (seul navigateur iOS qui sait ajouter une application à l'écran d'accueil de façon sûre). */
 export const isIosSafari = () => platform() === 'ios' && !/CriOS|FxiOS|EdgiOS|OPiOS/.test(navigator.userAgent);
 
@@ -66,8 +77,10 @@ function autoApply() {
 
 /** Enregistre le service worker (fonctionnement hors ligne) et surveille les nouvelles versions. */
 export function initPwa() {
+  if ((window as any).__resto1Bip) prompt = (window as any).__resto1Bip;
   refresh();
   window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); prompt = e; refresh(); });
+  window.matchMedia?.('(display-mode: standalone)').addEventListener?.('change', refresh);
   window.addEventListener('appinstalled', () => { prompt = null; installed = true; refresh(); });
   if (!('serviceWorker' in navigator)) return;
   // Rechargement seulement quand la personne a demandé la mise à jour (jamais à la toute première installation,

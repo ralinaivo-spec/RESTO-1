@@ -524,7 +524,9 @@ ol.small { padding-left: 20px; margin: 0; }
 .home-dishes figcaption { font-size: .78rem; font-weight: 600; line-height: 1.2; }
 
 /* Proposition d'installation */
-.install-banner { position: fixed; z-index: 1000; left: 50%; transform: translateX(-50%); top: max(10px, env(safe-area-inset-top)); width: min(640px, calc(100% - 20px)); display: flex; flex-wrap: wrap; align-items: center; gap: 12px 14px; padding: 14px 16px; border-radius: 18px; background: var(--brand-deep); color: #fff; box-shadow: 0 14px 40px rgba(40, 0, 8, .4); animation: lg-fade .4s ease both; }
+.install-banner { position: relative; z-index: 5; margin: 0 auto 14px; width: min(760px, 100%); display: flex; flex-wrap: wrap; align-items: center; gap: 12px 14px; padding: 14px 16px; border-radius: 18px; background: var(--brand-deep); color: #fff; box-shadow: 0 14px 40px rgba(40, 0, 8, .3); animation: lg-fade .4s ease both; }
+.login-page > .install-banner { margin: 0; border-radius: 0; width: 100%; }
+.lg-install { margin-top: 2px; }
 .ib-icon { width: 52px; height: 52px; border-radius: 13px; flex: none; box-shadow: 0 0 0 2px rgba(255, 255, 255, .25); }
 .ib-text { flex: 1 1 220px; display: flex; flex-direction: column; gap: 2px; }
 .ib-text b { font-size: 1.08rem; }
@@ -569,3 +571,7 @@ ol.small { padding-left: 20px; margin: 0; }
 
 .lb-empty { font-style: normal; font-weight: 500; color: var(--muted); }
 .lg-head { padding-top: 6px; }
+@media (min-width: 900px) {
+  .auth-page.login-page { align-content: center; gap: 16px; }
+  .login-page > .install-banner { width: min(1240px, 100%); border-radius: 14px; }
+}

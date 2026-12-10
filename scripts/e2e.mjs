@@ -1032,18 +1032,35 @@ try {
     ok(N(await p.getByRole('dialog').innerText()).includes('Adresse e-mail invalide'), 'relier au cloud : un identifiant local à la place de l’e-mail est refusé avec un message clair');
     await p.getByRole('button', { name: 'Fermer' }).click();
   }
+  // Installation : bannière + bouton permanent ; sans proposition du navigateur → aide illustrée adaptée.
+  await p.evaluate(() => localStorage.removeItem('installSkip'));
+  await p.reload(); await p.getByTestId('login-banner').waitFor();
+  ok(await p.getByTestId('install-banner').isVisible() && await p.getByTestId('install-button').isVisible(), 'installation : bannière à l’ouverture et bouton permanent « Installer l’application » sur l’écran de connexion');
+  if (!(await p.evaluate(() => !!window.__resto1Bip))) {
+    await p.getByTestId('install-button').click();
+    ok(await p.getByTestId('install-help').getAttribute('data-kind') === 'desktop' && N(await p.getByTestId('install-help').innerText()).includes('Installer la page en tant qu’application'), 'installation (ordinateur, sans proposition de Chrome) : aide illustrée barre d’adresse / ⋮ → Caster, enregistrer et partager');
+    await shot(p, '41-aide-installation-ordinateur');
+    await p.getByRole('button', { name: 'J’ai compris' }).click();
+  }
+  await p.getByTestId('install-banner').getByRole('button', { name: 'Plus tard' }).click();
+  const skip = await p.evaluate(() => Number(localStorage.getItem('installSkip')));
+  ok(await p.getByTestId('install-banner').count() === 0 && Date.now() - skip < 60000 && await p.getByTestId('install-button').isVisible(), '« Plus tard » : bannière cachée, bouton toujours là');
+  await p.evaluate(() => localStorage.setItem('installSkip', String(Date.now() - 25 * 3600 * 1000)));
+  await p.reload(); await p.getByTestId('login-banner').waitFor();
+  ok(await p.getByTestId('install-banner').isVisible(), '« Plus tard » ne dure qu’un jour : la bannière revient le lendemain');
   await p.evaluate(() => { const e = new Event('beforeinstallprompt', { cancelable: true }); window.__prompted = 0; e.prompt = () => { window.__prompted++; }; e.userChoice = Promise.resolve({ outcome: 'accepted' }); window.dispatchEvent(e); });
-  await p.getByTestId('install-banner').waitFor();
+  await p.getByTestId('install-banner').getByRole('button', { name: 'Installer', exact: true }).waitFor();
   ok(N(await p.getByTestId('install-banner').innerText()).includes('Installer RESTO-1 sur cet appareil'), 'installation (Chrome/Edge) : grande bannière dès l’ouverture');
   await shot(p, '39-installation-proposee');
-  await p.getByTestId('install-banner').getByRole('button', { name: 'Installer' }).click();
-  await p.getByTestId('install-banner').waitFor({ state: 'detached' });
-  ok(await p.evaluate(() => window.__prompted) === 1, 'installation : un clic ouvre la fenêtre d’installation du navigateur, puis la bannière disparaît');
+  await p.getByTestId('install-banner').getByRole('button', { name: 'Installer', exact: true }).click();
+  await p.waitForTimeout(300);
+  ok(await p.evaluate(() => window.__prompted) === 1, 'installation : un clic ouvre la fenêtre d’installation du navigateur');
   await loginAs('patron', 'Nouveau2026');
   await p.getByRole('heading', { name: 'Bonjour Rado' }).waitFor();
   ok(linked || await p.getByTestId('cloud-banner').count() === 1, 'accueil : bandeau « Relier cet appareil au cloud » tant que l’appareil n’est pas relié');
   await p.goto(URL_ + '#/parametres');
   ok(await p.getByRole('tab', { name: 'Synchronisation' }).isVisible(), 'Super Administrateur : onglet Paramètres → Synchronisation visible');
+  ok(await p.getByTestId('install-button').isVisible(), 'Paramètres : bouton « Installer l’application » tant que l’application n’est pas installée');
   await ctx.close();
   // iPhone (Safari) : fenêtre illustrée « Partager → Sur l'écran d'accueil ».
   {
@@ -1052,8 +1069,8 @@ try {
     const ip = await ic.newPage();
     await ip.goto(URL_);
     await ip.getByTestId('install-banner').waitFor();
-    await ip.getByRole('button', { name: 'Comment faire' }).click();
-    ok(await ip.getByTestId('ios-help').locator('li').count() === 3 && N(await ip.getByTestId('ios-help').innerText()).includes('Sur l’écran d’accueil'), 'installation (iPhone/iPad) : fenêtre illustrée Partager → Sur l’écran d’accueil');
+    await ip.getByRole('button', { name: 'Comment installer' }).click();
+    ok(await ip.getByTestId('install-help').getAttribute('data-kind') === 'ios' && await ip.getByTestId('install-help').locator('li').count() === 3 && N(await ip.getByTestId('install-help').innerText()).includes('Sur l’écran d’accueil'), 'installation (iPhone/iPad) : fenêtre illustrée Partager → Sur l’écran d’accueil');
     await shot(ip, '40-installation-iphone');
     await ip.getByRole('button', { name: 'J’ai compris' }).click();
     await ip.getByRole('button', { name: 'Plus tard' }).click();

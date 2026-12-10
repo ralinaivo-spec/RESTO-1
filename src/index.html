@@ -16,6 +16,11 @@
   <meta name="apple-mobile-web-app-title" content="RESTO-1">
   <!--CSS-->
   <script>
+    // Proposition d'installation de Chrome/Edge : gardée dès le tout début, avant le chargement de l'application
+    // (le navigateur ne l'envoie qu'une fois, parfois avant que RESTO-1 ait fini de démarrer).
+    window.addEventListener('beforeinstallprompt', function (e) { e.preventDefault(); window.__resto1Bip = e; });
+  </script>
+  <script>
     // Filet de sécurité (repris de TSENA-1) : si RESTO-1 ne démarre pas, expliquer et proposer de réparer sans effacer les données.
     (function () {
       var errs = [], box = null;

@@ -6,6 +6,7 @@ import { shrinkImage, useCompany } from '../lib/settings';
 import { useMeta, useTable } from '../lib/db';
 import { BUNDLED, bundledUrl } from '../lib/photos';
 import { CreditsList } from './Credits';
+import { InstallBanner, InstallButton } from '../ui/installBanner';
 import { DishPhoto } from '../ui/dish';
 import { Icon } from '../ui/icons';
 import { Notice, Sheet, PasswordInput, TextInput, useAction } from '../ui/kit';
@@ -254,6 +255,7 @@ function LoginHead() {
 function EntryLayout({ children, cloud = true }: { children: ReactNode; cloud?: boolean }) {
   return (
     <div className="auth-page login-page">
+      <InstallBanner />
       <div className="login-wrap" data-testid="login-banner">
         <LoginArt />
         <div className="lg-panel motif">
@@ -296,6 +298,7 @@ function LoginFoot() {
       <div className="lg-links">
         <button type="button" className="link small lg-credits" onClick={() => setCredits(true)}>Crédits photos</button>
       </div>
+      <InstallButton className="btn btn-ghost btn-sm lg-install" />
       {credits && <Sheet title="Crédits photos" onClose={() => setCredits(false)}><CreditsList /></Sheet>}
 
     </div>
