@@ -231,3 +231,12 @@ export async function audit(action: string, details: string, level: AuditLevel =
 // ---------- Verrouillage après inactivité ----------
 export const useLocked = () => useMeta<boolean>('locked', false);
 export const setLocked = (v: boolean) => setMeta('locked', v);
+
+/** Libellés lisibles des actions du journal. */
+export const AUDIT_LABELS: Record<string, string> = {
+  setup: 'Premier lancement', logout: 'Déconnexion', 'password.change': 'Changement de mot de passe', 'password.recover': 'Mot de passe oublié',
+  'recovery.regenerate': 'Nouveau code de récupération', 'company.edit': 'Paramètres de l’entreprise',
+  'user.create': 'Création de compte', 'user.edit': 'Modification de compte', 'user.enable': 'Réactivation de compte', 'user.disable': 'Désactivation de compte',
+  'user.password.reset': 'Réinitialisation de mot de passe', 'user.rights': 'Droits d’une personne', 'user.import': 'Importation de comptes',
+  'role.create': 'Création de rôle', 'role.edit': 'Modification de rôle', 'role.delete': 'Suppression de rôle',
+};

@@ -9,7 +9,7 @@ import { Icon } from '../ui/icons';
 import { Card, Notice, useOnline } from '../ui/kit';
 
 const PHASES = [
-  ['Analyse et architecture', true], ['Interface et paramètres généraux', true], ['Utilisateurs et permissions', false],
+  ['Analyse et architecture', true], ['Interface et paramètres généraux', true], ['Utilisateurs et permissions', true],
   ['Menus et menu du jour', false], ['Ventes et tickets de caisse', false], ['Achats et dépenses', false],
   ['Caisse et versements hebdomadaires', false], ['Rapports et tableaux de bord', false], ['Synchronisation en ligne', false],
   ['Sauvegarde, restauration et sécurité', false], ['Tests complets et mise en service', false],

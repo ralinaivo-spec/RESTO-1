@@ -1,0 +1,83 @@
+// Journal d'activité (qui a fait quoi, quand) et journal des connexions. Rien ne s'y efface.
+import { useMemo, useState } from 'react';
+import { AUDIT_LABELS, type AuditEntry, type LoginLog, type User } from '../lib/auth';
+import { useTable } from '../lib/db';
+import { frDateTime, ymd } from '../lib/format';
+import { toCsv } from '../lib/csv';
+import { perm } from '../lib/permissions';
+import { useCan } from '../lib/auth';
+import { Icon } from '../ui/icons';
+import { Badge, download, Select, TextInput } from '../ui/kit';
+
+type Tab = 'audit' | 'logins';
+const LEVEL: Record<string, { label: string; kind: 'err' | 'warn' | 'muted' }> = { high: { label: 'Important', kind: 'err' }, medium: { label: 'Moyen', kind: 'warn' }, low: { label: 'Simple', kind: 'muted' } };
+
+function inRange(at: string, from: string, to: string) {
+  const d = ymd(new Date(at));
+  return (!from || d >= from) && (!to || d <= to);
+}
+
+export function JournalPage() {
+  const [tab, setTab] = useState<Tab>('audit');
+  const can = useCan();
+  const users = useTable<User>('users');
+  const audit = useTable<AuditEntry>('audit');
+  const logins = useTable<LoginLog>('logins');
+  const [who, setWho] = useState('');
+  const [from, setFrom] = useState('');
+  const [to, setTo] = useState('');
+  const [q, setQ] = useState('');
+  const [level, setLevel] = useState('');
+  const [limit, setLimit] = useState(100);
+
+  const auditRows = useMemo(() => audit
+    .filter((a) => (!who || a.userId === who) && inRange(a.at, from, to) && (!level || a.level === level))
+    .filter((a) => !q || (a.details + ' ' + (AUDIT_LABELS[a.action] ?? a.action)).toLowerCase().includes(q.toLowerCase()))
+    .sort((a, b) => b.at.localeCompare(a.at)), [audit, who, from, to, q, level]);
+  const loginRows = useMemo(() => logins
+    .filter((l) => (!who || l.userId === who) && inRange(l.at, from, to))
+    .filter((l) => !q || (l.username + ' ' + (l.reason ?? '') + ' ' + (l.deviceName ?? '')).toLowerCase().includes(q.toLowerCase()))
+    .sort((a, b) => b.at.localeCompare(a.at)), [logins, who, from, to, q]);
+
+  const exportCsv = () => {
+    if (tab === 'audit') download(toCsv([['Date', 'Utilisateur', 'Action', 'Détail', 'Niveau'], ...auditRows.map((a) => [frDateTime(a.at), a.userName ?? '', AUDIT_LABELS[a.action] ?? a.action, a.details, LEVEL[a.level]?.label ?? ''])]), `journal-activite-${ymd()}.csv`);
+    else download(toCsv([['Date', "Nom d'utilisateur", 'Résultat', 'Motif', 'Appareil'], ...loginRows.map((l) => [frDateTime(l.at), l.username, l.ok ? 'Réussie' : 'Refusée', l.reason ?? '', l.deviceName ?? ''])]), `journal-connexions-${ymd()}.csv`);
+  };
+
+  return (
+    <div className="page">
+      <header className="page-head"><h1>Journal</h1><p className="muted">Toutes les actions et connexions sont notées automatiquement. Le journal ne peut pas être modifié.</p></header>
+      <nav className="tabs" role="tablist">
+        <button role="tab" aria-selected={tab === 'audit'} className={tab === 'audit' ? 'on' : ''} onClick={() => setTab('audit')}><Icon name="info" size={18} /> Activité</button>
+        <button role="tab" aria-selected={tab === 'logins'} className={tab === 'logins' ? 'on' : ''} onClick={() => setTab('logins')}><Icon name="key" size={18} /> Connexions</button>
+      </nav>
+      <div className="toolbar">
+        <Select label="Utilisateur" value={who} onChange={(e) => setWho(e.target.value)} options={[{ value: '', label: 'Tout le monde' }, ...users.map((u) => ({ value: u.id, label: u.fullName }))]} />
+        <TextInput label="Du" type="date" value={from} onChange={(e) => setFrom(e.target.value)} />
+        <TextInput label="Au" type="date" value={to} onChange={(e) => setTo(e.target.value)} />
+        {tab === 'audit' && <Select label="Niveau" value={level} onChange={(e) => setLevel(e.target.value)} options={[{ value: '', label: 'Tous' }, { value: 'high', label: 'Important' }, { value: 'medium', label: 'Moyen' }, { value: 'low', label: 'Simple' }]} />}
+        <TextInput label="Rechercher" value={q} onChange={(e) => setQ(e.target.value)} />
+      </div>
+      {can(perm('audit', 'export')) && <div><button className="btn btn-ghost" onClick={exportCsv}><Icon name="download" /> Exporter (CSV)</button></div>}
+
+      {tab === 'audit' ? (
+        <div className="table-wrap"><table className="t" data-testid="audit-table">
+          <thead><tr><th>Date</th><th>Utilisateur</th><th>Action</th><th>Détail</th><th>Niveau</th></tr></thead>
+          <tbody>
+            {auditRows.length === 0 && <tr><td colSpan={5} className="empty">Aucune ligne.</td></tr>}
+            {auditRows.slice(0, limit).map((a) => <tr key={a.id}><td style={{ whiteSpace: 'nowrap' }}>{frDateTime(a.at)}</td><td>{a.userName ?? '—'}</td><td>{AUDIT_LABELS[a.action] ?? a.action}</td><td>{a.details}</td><td><Badge kind={LEVEL[a.level]?.kind ?? 'muted'}>{LEVEL[a.level]?.label ?? a.level}</Badge></td></tr>)}
+          </tbody>
+        </table></div>
+      ) : (
+        <div className="table-wrap"><table className="t" data-testid="logins-table">
+          <thead><tr><th>Date</th><th>Nom d'utilisateur</th><th>Résultat</th><th>Motif</th><th>Appareil</th></tr></thead>
+          <tbody>
+            {loginRows.length === 0 && <tr><td colSpan={5} className="empty">Aucune ligne.</td></tr>}
+            {loginRows.slice(0, limit).map((l) => <tr key={l.id}><td style={{ whiteSpace: 'nowrap' }}>{frDateTime(l.at)}</td><td>{l.username}</td><td>{l.ok ? <Badge kind="ok">Réussie</Badge> : <Badge kind="err">Refusée</Badge>}</td><td>{l.reason ?? ''}</td><td>{l.deviceName ?? ''}</td></tr>)}
+          </tbody>
+        </table></div>
+      )}
+      {(tab === 'audit' ? auditRows.length : loginRows.length) > limit && <div><button className="btn btn-ghost" onClick={() => setLimit(limit + 200)}>Afficher plus</button></div>}
+    </div>
+  );
+}

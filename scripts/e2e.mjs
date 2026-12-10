@@ -1,7 +1,7 @@
 // Tests de bout en bout : pilote RESTO-1 dans un vrai navigateur (Chromium) comme le ferait un utilisateur.
 // Prérequis : npm run build. Lancer : npm run test:e2e   (captures d'écran : SHOTS=dossier npm run test:e2e)
 import { createServer } from 'node:http';
-import { readFileSync, mkdtempSync, mkdirSync } from 'node:fs';
+import { readFileSync, mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 
@@ -194,7 +194,122 @@ try {
   ok(!(await text(p)).includes('Ticket et impression'), 'vendeuse : l’adresse des paramètres ne les ouvre pas');
   await ctx.close();
 
-  // ---------- 9. Téléphone (écran étroit) ----------
+  ({ ctx, p } = await open());
+  await p.goto(URL_);
+  // ---------- 9. Phase 3 : utilisateurs, rôles, importation, journal ----------
+  const loginAs = async (u, pwd) => {
+    if (await p.getByRole('button', { name: 'Se connecter' }).count() === 0) {
+      await p.goto(URL_ + '#/compte');
+      await p.getByRole('button', { name: 'Se déconnecter' }).click();
+    }
+    await p.getByLabel("Nom d'utilisateur").fill(u);
+    await p.getByLabel('Mot de passe', { exact: true }).fill(pwd);
+    await p.getByRole('button', { name: 'Se connecter' }).click();
+  };
+  await loginAs('patron', 'Nouveau2026');
+  await p.getByRole('heading', { name: 'Bonjour Rado' }).waitFor();
+  await p.goto(URL_ + '#/utilisateurs');
+  await p.getByTestId('user-list').waitFor();
+  ok((await text(p)).includes('Soa Vendeuse') && (await text(p)).includes('Rado Rakoto (vous)'), 'liste des utilisateurs');
+  await p.getByRole('button', { name: 'Ajouter un utilisateur' }).click();
+  await p.getByRole('dialog').getByLabel('Nom complet').fill('Hery Responsable');
+  await p.getByRole('dialog').getByLabel("Nom d'utilisateur").fill('hery');
+  await p.getByRole('dialog').getByLabel('Rôle').selectOption('role-admin');
+  await p.getByRole('button', { name: 'Créer le compte' }).click();
+  const heryPwd = (await p.getByTestId('temp-password').innerText()).trim();
+  ok(/^[A-Z][a-z]{5}-\d{4}$/.test(heryPwd), 'compte créé avec un mot de passe provisoire lisible');
+  await shot(p, '12-compte-cree');
+  await p.getByRole('button', { name: 'Terminé' }).click();
+
+  // Importation CSV : 2 lignes bonnes, 1 en erreur
+  const csvPath = join(profile, 'import.csv');
+  writeFileSync(csvPath, "﻿Nom complet;Nom d'utilisateur;Rôle;E-mail (facultatif);Mot de passe provisoire (facultatif)\r\nNirina Rabe;nirina;Vendeur / Vendeuse;;\r\nTiana Rasoa;tiana;Gérante;tiana@exemple.mg;\r\nDoublon;hery;Vendeur / Vendeuse;;\r\n");
+  await p.getByRole('tab', { name: 'Importer' }).click();
+  await p.getByTestId('import-file').setInputFiles(csvPath);
+  await p.getByTestId('import-preview').waitFor();
+  const prev = await text(p);
+  ok(prev.includes('2 prête(s)') && prev.includes('1 à corriger') && prev.includes('existe déjà'), 'importation : aperçu avec 2 lignes prêtes et 1 erreur expliquée');
+  await shot(p, '13-import-apercu');
+  await p.getByRole('button', { name: 'Créer 2 compte(s)' }).click();
+  await p.getByTestId('import-done').waitFor();
+  ok((await p.locator('[data-testid=import-done] tbody tr').count()) === 2, 'importation : 2 comptes créés, mots de passe provisoires listés');
+  await p.getByRole('button', { name: 'Terminé' }).click();
+
+  // Désactiver Soa
+  await p.getByRole('tab', { name: 'Utilisateurs' }).click();
+  await p.getByRole('button', { name: /Soa Vendeuse/ }).click();
+  await p.getByRole('button', { name: 'Désactiver le compte' }).click();
+  await p.getByText('Compte désactivé', { exact: true }).waitFor();
+  await p.getByRole('button', { name: 'Fermer' }).click();
+  await p.getByLabel('Statut').selectOption('off');
+  ok((await text(p)).includes('Soa Vendeuse'), 'compte désactivé visible dans « Désactivés »');
+  // Le Super Admin ne peut pas se désactiver lui-même
+  await p.getByLabel('Statut').selectOption('active');
+  await p.getByRole('button', { name: /Rado Rakoto/ }).click();
+  ok(await p.getByRole('button', { name: 'Désactiver le compte' }).count() === 0, 'on ne peut pas désactiver son propre compte');
+  ok(await p.getByRole('dialog').getByLabel('Rôle').isDisabled(), 'on ne peut pas changer son propre rôle');
+  await p.getByRole('button', { name: 'Fermer' }).click();
+
+  await loginAs('soa', 'Vary-2026x');
+  await p.getByText('Ce compte est désactivé').waitFor();
+  ok(true, 'compte désactivé : connexion refusée');
+
+  // Le Responsable : change son mot de passe provisoire, puis limites
+  await loginAs('hery', heryPwd);
+  await p.getByText('Nouveau mot de passe obligatoire').waitFor();
+  await p.getByLabel('Mot de passe actuel').fill(heryPwd);
+  await p.getByLabel('Nouveau mot de passe', { exact: true }).fill('Admin-2026x');
+  await p.getByLabel('Confirmez le nouveau mot de passe').fill('Admin-2026x');
+  await p.getByRole('button', { name: 'Enregistrer mon mot de passe' }).click();
+  await p.getByRole('heading', { name: 'Bonjour Hery' }).waitFor();
+  let tx3 = await text(p);
+  ok(tx3.includes('Utilisateurs') && tx3.includes('Journal'), 'Responsable : menus Utilisateurs et Journal');
+  await p.goto(URL_ + '#/utilisateurs');
+  await p.getByRole('button', { name: /Rado Rakoto/ }).click();
+  ok((await text(p)).includes('Seul un Super Administrateur peut modifier ce compte') && await p.getByRole('dialog').getByLabel('Nom complet').isDisabled(), 'Responsable : ne peut pas modifier le Super Administrateur');
+  await p.getByRole('button', { name: 'Fermer' }).click();
+  await p.getByRole('button', { name: 'Ajouter un utilisateur' }).click();
+  ok(await p.getByRole('dialog').locator('option[value="role-superadmin"]').isDisabled(), 'Responsable : rôle Super Administrateur non proposé');
+  await p.getByRole('button', { name: 'Annuler' }).click();
+  // Réinitialiser le mot de passe d'une vendeuse
+  await p.getByRole('button', { name: /Nirina Rabe/ }).click();
+  await p.getByRole('button', { name: 'Réinitialiser le mot de passe' }).click();
+  await p.getByTestId('temp-password').waitFor();
+  ok(true, 'Responsable : réinitialise le mot de passe d’une vendeuse');
+  await p.getByRole('button', { name: 'Terminé' }).click();
+  await p.getByRole('button', { name: 'Fermer' }).click().catch(() => {});
+
+  // Rôles
+  await p.getByRole('tab', { name: 'Rôles et permissions' }).click();
+  await p.getByRole('button', { name: /Responsable \/ Administrateur/ }).click();
+  ok((await text(p)).includes('Vous ne pouvez pas modifier votre propre rôle'), 'Responsable : ne modifie pas son propre rôle');
+  await p.getByRole('button', { name: /Vendeur \/ Vendeuse/ }).click();
+  ok(await p.getByLabel('Réinitialiser le logiciel (Super Administrateur)').isDisabled(), 'Responsable : ne peut pas donner « réinitialiser le logiciel »');
+  await p.getByLabel('Achats et dépenses : Consulter').check();
+  await p.getByRole('button', { name: 'Enregistrer le rôle' }).click();
+  await p.getByText('Rôle enregistré').waitFor();
+  const vend = await p.evaluate(() => window.__resto1.get('roles', 'role-vendeur'));
+  ok(vend.permissions.includes('expenses.view'), 'droit ajouté au rôle Vendeur et enregistré');
+  await shot(p, '14-roles');
+
+  // Journal
+  await p.goto(URL_ + '#/journal');
+  await p.getByTestId('audit-table').waitFor();
+  const j = await text(p);
+  ok(j.includes('Création de compte') && j.includes('Importation de comptes') && j.includes('Désactivation de compte') && j.includes('Modification de rôle'), 'journal d’activité : créations, importation, désactivation, rôles');
+  await shot(p, '15-journal');
+  await p.getByRole('tab', { name: 'Connexions' }).click();
+  ok((await text(p)).includes('compte désactivé'), 'journal des connexions : refus du compte désactivé');
+  await ctx.close();
+  ({ ctx, p } = await open());
+  await p.goto(URL_);
+  await p.waitForFunction(() => !!window.__resto1);
+  await p.evaluate(async () => { const t = window.__resto1; await t.save('users', { id: 'u-vendeuse', active: true }); await t.setMeta('session', { userId: 'u-vendeuse', since: new Date().toISOString() }); await t.setMeta('lastActivity', Date.now()); await t.setMeta('locked', false); });
+  await p.reload();
+  await p.getByRole('heading', { name: 'Bonjour Soa' }).waitFor();
+  await ctx.close();
+
+  // ---------- 10. Téléphone (écran étroit) ----------
   ({ ctx, p } = await open({ width: 390, height: 844 }));
   await p.goto(URL_);
   await p.getByRole('heading', { name: 'Bonjour Soa' }).waitFor();

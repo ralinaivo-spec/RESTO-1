@@ -1,5 +1,5 @@
 // Petits composants d'interface réutilisés partout.
-import { useEffect, useId, useState, useSyncExternalStore, type ReactNode, type InputHTMLAttributes } from 'react';
+import React, { useEffect, useId, useState, useSyncExternalStore, type ReactNode, type InputHTMLAttributes } from 'react';
 import { Icon } from './icons';
 
 export function Field({ label, hint, error, children }: { label: string; hint?: ReactNode; error?: string | null; children: (id: string) => ReactNode }) {
@@ -107,4 +107,40 @@ export function useOnline() {
     return () => { window.removeEventListener('online', a); window.removeEventListener('offline', b); };
   }, []);
   return on;
+}
+
+/** Fenêtre par-dessus la page (formulaire, détail). Se ferme avec Échap ou le bouton ×. */
+export function Sheet({ title, onClose, children, wide }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean }) {
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+    window.addEventListener('keydown', k);
+    document.body.classList.add('noscroll');
+    return () => { window.removeEventListener('keydown', k); document.body.classList.remove('noscroll'); };
+  }, [onClose]);
+  return (
+    <div className="sheet-back" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <div className={`sheet ${wide ? 'sheet-wide' : ''}`} role="dialog" aria-modal="true" aria-label={title}>
+        <header className="sheet-head"><h2>{title}</h2><button className="icon-btn" onClick={onClose} aria-label="Fermer"><Icon name="close" /></button></header>
+        <div className="sheet-body">{children}</div>
+      </div>
+    </div>
+  );
+}
+
+export function Select({ label, hint, error, options, ...rest }: { label: string; hint?: ReactNode; error?: string | null; options: { value: string; label: string; disabled?: boolean }[] } & React.SelectHTMLAttributes<HTMLSelectElement>) {
+  return <Field label={label} hint={hint} error={error}>{(id) => <select id={id} className="input" {...rest}>{options.map((o) => <option key={o.value} value={o.value} disabled={o.disabled}>{o.label}</option>)}</select>}</Field>;
+}
+
+export function Badge({ kind = 'muted', children }: { kind?: 'ok' | 'warn' | 'err' | 'muted' | 'brand'; children: ReactNode }) {
+  return <span className={`badge badge-${kind}`}>{children}</span>;
+}
+
+/** Téléchargement d'un fichier créé dans le navigateur. */
+export function download(content: Blob | string, filename: string, type = 'text/csv;charset=utf-8') {
+  const blob = typeof content === 'string' ? new Blob([content], { type }) : content;
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = filename;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 3000);
 }

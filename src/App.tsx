@@ -9,6 +9,8 @@ import { AccountPage } from './pages/Account';
 import { ForcedPasswordChange, LockScreen, LoginScreen, RecoveryCodeScreen, SetupWizard } from './pages/Auth';
 import { HomePage } from './pages/Home';
 import { SettingsPage } from './pages/Settings';
+import { UsersPage } from './pages/Users';
+import { JournalPage } from './pages/Journal';
 import { Icon } from './ui/icons';
 import { Toasts, useOnline } from './ui/kit';
 
@@ -19,6 +21,8 @@ function useRoute() {
 interface NavItem { path: string; label: string; icon: string; show: (u: User) => boolean }
 const NAV: NavItem[] = [
   { path: '/', label: 'Accueil', icon: 'home', show: () => true },
+  { path: '/utilisateurs', label: 'Utilisateurs', icon: 'users', show: (u) => can(u, perm('users', 'view')) },
+  { path: '/journal', label: 'Journal', icon: 'journal', show: (u) => can(u, perm('audit', 'view')) },
   { path: '/parametres', label: 'Paramètres', icon: 'settings', show: (u) => can(u, perm('company', 'view')) },
   { path: '/compte', label: 'Mon compte', icon: 'user', show: () => true },
 ];
@@ -75,6 +79,8 @@ function Shell({ user, onRecoveryCode }: { user: User; onRecoveryCode: (code: st
   const current = items.find((n) => n.path === route) ?? items[0];
   let page;
   if (current.path === '/parametres') page = <SettingsPage />;
+  else if (current.path === '/utilisateurs') page = <UsersPage />;
+  else if (current.path === '/journal') page = <JournalPage />;
   else if (current.path === '/compte') page = <AccountPage onRecoveryCode={onRecoveryCode} />;
   else page = <HomePage />;
   return (
