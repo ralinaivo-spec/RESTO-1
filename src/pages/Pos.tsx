@@ -10,6 +10,7 @@ import { defaultTarget, printTo, saleTicketDoc } from '../lib/print';
 import { addToCart, cartTotal, createSale, deviceCode, isDayClosed, type CartLine, type Sale } from '../lib/sales';
 import { useCompany } from '../lib/settings';
 import { Icon } from '../ui/icons';
+import { DishPhoto } from '../ui/dish';
 import { Notice, Sheet, toast, useAction } from '../ui/kit';
 import { PrintDialog, TicketView } from '../ui/print';
 import { MoneyField } from './Menus';
@@ -110,8 +111,9 @@ export function PosPage() {
                     return (
                       <button key={item.id} type="button" className={`pos-item ${q ? 'in' : ''}`} disabled={closed} aria-label={`${item.name}, ${money(price, c.currency)}`}
                         onClick={() => setCart(addToCart(cart, { itemId: item.id, typeId: g.type.id, name: item.name, typeName: g.type.name, unitPrice: price }))}>
-                        <span className="pi-name">{item.name}</span>
-                        <span className="pi-price">{money(price, c.currency)}</span>
+                        <DishPhoto item={item} />
+                        <span className="pi-text"><span className="pi-name">{item.name}</span>
+                        <span className="pi-price">{money(price, c.currency)}</span></span>
                         {q > 0 && <span className="pi-qty">{q}</span>}
                       </button>
                     );

@@ -25,8 +25,11 @@ const result = await esbuild.build({
   entryNames: 'app',
   assetNames: '[name]-[hash]',
   metafile: true,
+  loader: { '.woff2': 'file' },
   define: {
     'process.env.NODE_ENV': '"production"',
+    // Photos de plats fournies avec l'application (public/photos/*.webp), disponibles hors ligne.
+    __PHOTOS__: JSON.stringify(readdirSync(join(root, 'public/photos')).filter((f) => f.endsWith('.webp')).map((f) => f.slice(0, -5)).sort()),
     __APP_VERSION__: JSON.stringify(pkg.version),
     __BUILD_DATE__: JSON.stringify(BUILT),
   },

@@ -30,11 +30,12 @@ export interface Company extends BaseRecord {
 const SEED_TIME = '2000-01-01T00:00:00.000Z';
 export const DEFAULT_TICKET: TicketSettings = { paper: 58, showLogo: true, header: '', footer: 'Misaotra tompoko ! Merci de votre visite.', copies: 1, showSeller: true };
 export const DEFAULT_COMPANY: Company = {
-  id: 'company', name: 'Mon restaurant', currency: 'Ar', brandColor: '#B5402A', autoLockMinutes: 15, ticket: DEFAULT_TICKET,
+  id: 'company', name: 'Mon restaurant', currency: 'Ar', brandColor: '#8E1B2B', autoLockMinutes: 15, ticket: DEFAULT_TICKET,
   createdAt: SEED_TIME, updatedAt: SEED_TIME,
 };
 
 export const BRAND_SWATCHES = [
+  { name: 'Bordeaux', hex: '#8E1B2B' },
   { name: 'Latérite', hex: '#B5402A' },
   { name: 'Safran', hex: '#B87A0E' },
   { name: 'Ravinala', hex: '#17695A' },
@@ -95,8 +96,11 @@ export function useApplyAppearance() {
       const accent = dark ? mix(brand, '#ffffff', 0.35) : brand;
       root.style.setProperty('--brand', accent);
       root.style.setProperty('--brand-ink', contrast(accent, '#ffffff') >= 4.5 ? '#ffffff' : '#14110f');
-      root.style.setProperty('--brand-soft', dark ? mix(brand, '#16181b', 0.72) : mix(brand, '#ffffff', 0.88));
-      document.querySelector('meta[name=theme-color]')?.setAttribute('content', dark ? '#16181b' : brand);
+      root.style.setProperty('--brand-soft', dark ? mix(brand, '#171012', 0.72) : mix(brand, '#ffffff', 0.88));
+      // Fond de la navigation et de l'écran de connexion : la couleur du restaurant, assombrie.
+      const deep = dark ? mix(brand, '#0d0a0b', 0.55) : mix(brand, '#000000', 0.22);
+      root.style.setProperty('--brand-deep', deep);
+      document.querySelector('meta[name=theme-color]')?.setAttribute('content', deep);
     };
     apply();
     mq.addEventListener?.('change', apply);

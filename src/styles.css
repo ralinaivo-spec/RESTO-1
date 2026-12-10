@@ -1,19 +1,23 @@
 /* RESTO-1 — styles. Couleur principale réglable (--brand), thèmes clair et sombre. */
 :root {
-  --brand: #B5402A; --brand-ink: #fff; --brand-soft: #F6E6E1;
-  --bg: #FBF7F4; --surface: #FFFFFF; --surface-2: #F4EFEB; --line: #E7DED8;
-  --text: #1D1B19; --muted: #6E655F; --ok: #1F7A4D; --warn: #B26A00; --err: #B3261E;
-  --ok-soft: #E3F3EA; --warn-soft: #FFF1DB; --err-soft: #FDE7E5; --info-soft: #E8EEF8; --info: #2B5C9E;
-  --radius: 14px; --shadow: 0 1px 2px rgba(40, 25, 15, .06), 0 4px 16px rgba(40, 25, 15, .05);
+  --brand: #8E1B2B; --brand-ink: #fff; --brand-soft: #F4E1DF; --brand-deep: #6E1421;
+  --bg: #F6EDE2; --surface: #FFFBF6; --surface-2: #F3E7DA; --line: #E8D7C5;
+  --cream: #F6EBDD; --cream-ink: #2B1B18; --pattern: rgba(142, 27, 43, .07);
+  --text: #2B1B18; --muted: #77625A; --ok: #1F7A4D; --warn: #A86200; --err: #B3261E;
+  --ok-soft: #E3F3EA; --warn-soft: #FFF1DB; --err-soft: #FDE7E5; --info-soft: #F1E8F0; --info: #6B3A6A;
+  --radius: 18px; --shadow: 0 1px 2px rgba(60, 20, 20, .06), 0 6px 18px rgba(60, 20, 20, .06);
   --font: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --script: "Resto Script", "Dancing Script", "Segoe Script", "Snell Roundhand", "Brush Script MT", cursive;
   color-scheme: light;
 }
 [data-theme="dark"] {
-  --bg: #121315; --surface: #1C1E21; --surface-2: #25282C; --line: #33373C;
-  --text: #ECE8E4; --muted: #A49C96; --ok: #5CC28E; --warn: #E8A33C; --err: #F2827A;
-  --ok-soft: #173326; --warn-soft: #3A2B12; --err-soft: #3D1C1A; --info-soft: #1B2638; --info: #8AB4F0;
-  --shadow: 0 1px 2px rgba(0, 0, 0, .3); color-scheme: dark;
+  --bg: #171012; --surface: #221719; --surface-2: #2C1F22; --line: #3D2C2F;
+  --cream: #2A1C1F; --cream-ink: #F3E7DA; --pattern: rgba(246, 235, 221, .05);
+  --text: #F3E7DA; --muted: #BFA9A0; --ok: #5CC28E; --warn: #E8A33C; --err: #F2827A;
+  --ok-soft: #173326; --warn-soft: #3A2B12; --err-soft: #3D1C1A; --info-soft: #2E2030; --info: #D7A8D4;
+  --shadow: 0 1px 2px rgba(0, 0, 0, .35); color-scheme: dark;
 }
+@font-face { font-family: "Resto Script"; src: url("./fonts/dancing-script-700.woff2") format("woff2"); font-weight: 700; font-display: swap; }
 * { box-sizing: border-box; }
 html, body { margin: 0; background: var(--bg); color: var(--text); font-family: var(--font); font-size: 16px; line-height: 1.45; -webkit-text-size-adjust: 100%; }
 h1 { font-size: 1.6rem; margin: 0; line-height: 1.2; }
@@ -397,3 +401,91 @@ ul.plain { list-style: none; margin: 0; padding: 0; display: flex; flex-directio
 ul.plain li { display: flex; gap: 8px; align-items: flex-start; line-height: 1.45; }
 ul.plain li svg { flex: none; margin-top: 3px; }
 ol.small { padding-left: 20px; margin: 0; }
+
+
+/* ---------- Style « bordeaux et crème » : titres manuscrits, motif discret, photos de plats ---------- */
+.script { font-family: var(--script); font-weight: 700; letter-spacing: .01em; }
+.page-head h1, .page > header h1 { font-family: var(--script); font-weight: 700; font-size: 2.15rem; color: var(--brand); line-height: 1.1; }
+.motif { background-color: var(--cream); background-image: radial-gradient(circle at 50% 100%, transparent 8px, var(--pattern) 9px, var(--pattern) 10px, transparent 11px); background-size: 22px 11px; }
+
+/* Navigation bordeaux */
+@media (min-width: 900px) {
+  .sidebar { background: var(--brand-deep); border-right: 0; color: #F6EBDD; }
+  .side-brand { color: #F6EBDD; }
+  .side-name { font-family: var(--script); font-weight: 700; font-size: 1.55rem; line-height: 1.1; white-space: nowrap; }
+  .side-logo { background: #F6EBDD; color: var(--brand-deep); }
+  .side-brand img { background: #F6EBDD; }
+  .sidebar nav a { color: rgba(246, 235, 221, .86); }
+  .sidebar nav a:hover { background: rgba(246, 235, 221, .1); }
+  .sidebar nav a.on { background: #F6EBDD; color: var(--brand-deep); }
+  .side-foot { color: rgba(246, 235, 221, .6); }
+}
+.bottomnav { background: var(--brand-deep); border-top: 0; }
+.bottomnav a { color: rgba(246, 235, 221, .72); position: relative; }
+.bottomnav a.on { color: #F6EBDD; }
+.bottomnav a.on::before { content: ""; position: absolute; top: 0; left: 28%; right: 28%; height: 3px; border-radius: 0 0 3px 3px; background: #F6EBDD; }
+.top-brand span { font-family: var(--script); font-size: 1.45rem; font-weight: 700; color: var(--brand); }
+
+/* Photos de plats */
+.dish { display: block; object-fit: cover; background: var(--surface-2); }
+.dish-round { border-radius: 50%; }
+.dish-art { display: grid; place-items: center; color: rgba(255, 255, 255, .9); }
+.dish-art.tone-wine { background: radial-gradient(circle at 35% 30%, #B23A48, #6E1421); }
+.dish-art.tone-saffron { background: radial-gradient(circle at 35% 30%, #E0A43A, #9A5A0C); }
+.dish-art.tone-leaf { background: radial-gradient(circle at 35% 30%, #5E9A4B, #2F5A24); }
+.dish-art.tone-clay { background: radial-gradient(circle at 35% 30%, #D0744E, #8A3A1E); }
+.li-dish { width: 48px; height: 48px; flex: none; border-radius: 50%; border: 2px solid var(--surface); box-shadow: 0 0 0 1px var(--line); }
+.photo-pick { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.photo-pick .dish { width: 96px; height: 96px; border-radius: 50%; border: 3px solid var(--cream); box-shadow: 0 0 0 1px var(--line); }
+
+/* Caisse : tuiles avec photo */
+.pos-item { padding: 0; overflow: hidden; justify-content: flex-start; gap: 0; border-radius: 18px; }
+.pos-item .dish { width: 100%; aspect-ratio: 4 / 3; height: auto; }
+.pos-item .pi-text { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px 10px; width: 100%; }
+.pos-item .pi-qty { top: 6px; right: 6px; box-shadow: 0 0 0 3px var(--surface); }
+.pos-item.in { box-shadow: 0 0 0 2px var(--brand) inset; }
+@media (max-width: 420px) { .pos-items { grid-template-columns: repeat(2, 1fr); } }
+
+/* Écran de connexion */
+.login-page { background: var(--brand-deep); background-image: radial-gradient(900px 420px at 20% 0%, rgba(255, 255, 255, .08), transparent), radial-gradient(700px 500px at 100% 100%, rgba(0, 0, 0, .25), transparent); align-content: center; }
+.auth-page { background: var(--brand-deep); background-image: radial-gradient(900px 420px at 20% 0%, rgba(255, 255, 255, .08), transparent); }
+.login-wrap { width: 100%; max-width: 1040px; display: flex; flex-direction: column; align-items: center; }
+.login-banner { width: 100%; display: grid; grid-template-columns: 1fr; border-radius: 22px; overflow: hidden; box-shadow: 0 18px 50px rgba(0, 0, 0, .35); }
+.lb-collage { position: relative; height: 200px; background: var(--brand); overflow: hidden; }
+.lb-band { position: absolute; border-radius: 999px; overflow: hidden; border: 5px solid #F6EBDD; transform: rotate(-36deg); box-shadow: 0 6px 18px rgba(0, 0, 0, .25); }
+.lb-band .dish { position: absolute; inset: -60%; width: 220%; height: 220%; transform: rotate(36deg); }
+.lb-band.b1 { width: 95%; height: 38%; left: -28%; top: 4%; }
+.lb-band.b2 { width: 90%; height: 34%; left: 22%; top: 70%; }
+.lb-circle { position: absolute; aspect-ratio: 1; border-radius: 50%; border: 5px solid #F6EBDD; overflow: hidden; box-shadow: 0 8px 22px rgba(0, 0, 0, .3); background: #F6EBDD; }
+.lb-circle .dish { width: 100%; height: 100%; }
+.lb-circle.c1 { height: 58%; right: 6%; top: 12%; }
+.lb-circle.c2 { height: 42%; left: 30%; bottom: 5%; }
+.lb-circle.c3 { height: 36%; left: 7%; top: 7%; }
+.lb-info { position: relative; padding: 22px 22px 48px; display: flex; flex-direction: column; gap: 10px; color: var(--cream-ink); }
+.lb-head { display: flex; align-items: center; gap: 14px; }
+.lb-logo { width: 54px; height: 54px; border-radius: 14px; object-fit: contain; background: #fff; box-shadow: 0 0 0 1px var(--line); flex: none; }
+.lb-name { font-family: var(--script); font-weight: 700; font-size: 2.4rem; line-height: 1.05; color: var(--brand); margin: 0; word-break: break-word; }
+[data-theme="dark"] .lb-name { color: #F0B8BF; }
+.lb-pill { align-self: flex-start; background: var(--brand); color: var(--brand-ink); font-weight: 800; letter-spacing: .08em; text-transform: uppercase; font-size: .78rem; padding: 5px 16px; border-radius: 6px; }
+.lb-menu { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px 18px; grid-template-columns: 1fr; }
+.lb-menu li { display: flex; align-items: center; gap: 10px; font-weight: 600; font-size: .95rem; }
+.lb-menu li::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--brand); flex: none; }
+.lb-contact { display: flex; flex-wrap: wrap; gap: 4px 22px; margin-top: 4px; font-size: .82rem; font-weight: 700; text-transform: uppercase; letter-spacing: .02em; }
+.lb-contact b { color: var(--brand); }
+[data-theme="dark"] .lb-contact b { color: #F0B8BF; }
+.login-card { width: 100%; max-width: 440px; margin-top: -26px; position: relative; z-index: 1; border-radius: 20px; box-shadow: 0 14px 40px rgba(0, 0, 0, .3); }
+.login-card h2 { font-family: var(--script); font-size: 1.9rem; color: var(--brand); font-weight: 700; }
+@media (min-width: 760px) {
+  .login-banner { grid-template-columns: 44% 56%; min-height: 330px; }
+  .lb-collage { height: auto; min-height: 330px; }
+  .lb-info { padding: 34px 36px 50px; justify-content: center; }
+  .lb-name { font-size: 3.2rem; }
+  .lb-menu { grid-template-columns: 1fr 1fr; }
+  .login-card { margin-top: -34px; }
+}
+@media (min-width: 1100px) {
+  .lb-info { padding-bottom: 30px; padding-right: 70px; }
+  .login-wrap { flex-direction: row; align-items: center; gap: 0; }
+  .login-banner { flex: 1; }
+  .login-card { margin: 0 0 0 -40px; flex: none; width: 400px; }
+}

@@ -8,6 +8,8 @@ import { addItem, addType, loadSample, move, removeItem, removeType, updateItem,
 import { perm } from '../lib/permissions';
 import { useCompany } from '../lib/settings';
 import { Icon } from '../ui/icons';
+import { DishPhoto } from '../ui/dish';
+import { bundledFor, photoFromFile } from '../lib/photos';
 import { Badge, Card, Notice, Sheet, TextInput, toast, useAction } from '../ui/kit';
 
 export function MoneyField({ label, value, onChange, ...rest }: { label: string; value: number | null; onChange: (v: number | null) => void } & Omit<React.InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange'>) {
@@ -66,6 +68,7 @@ export function MenusPage() {
               {list.length === 0 && <div className="empty">Aucun menu dans ce type.</div>}
               {list.map((i, k) => (
                 <div key={i.id} className={`list-item static ${i.active ? '' : 'off'}`}>
+                  <DishPhoto item={i} round className="li-dish" />
                   <span className="li-main"><span className="li-title">{i.name}</span></span>
                   {i.price > 0 ? <span className="price">{money(i.price, c.currency)}</span> : <Badge kind="warn">Prix à définir</Badge>}
                   {!i.active && <Badge kind="err">Désactivé</Badge>}
@@ -92,11 +95,14 @@ function ItemSheet({ item, typeId, types, onClose }: { item: MenuItem | null; ty
   const [name, setName] = useState(item?.name ?? '');
   const [price, setPrice] = useState<number | null>(item?.price ?? null);
   const [type, setType] = useState(typeId);
+  const [photo, setPhoto] = useState(item?.photo ?? '');
   const a = useAction();
+  const pick = useAction();
   const submit = () => a.run(async () => {
     if (price == null) throw new Error('Indiquez le prix (0 si pas encore connu).');
-    if (item) await updateItem(item.id, { name, price, typeId: type });
-    else await addItem(type, name, price);
+    const ph = photo !== (item?.photo ?? '') ? { photo } : {};
+    if (item) await updateItem(item.id, { name, price, typeId: type, ...ph });
+    else { const n = await addItem(type, name, price); if (photo) await updateItem(n.id, { photo }); }
     toast('Menu enregistré'); onClose();
   });
   return (
@@ -104,6 +110,20 @@ function ItemSheet({ item, typeId, types, onClose }: { item: MenuItem | null; ty
       <form className="stack" onSubmit={(e) => { e.preventDefault(); submit(); }}>
         <TextInput label="Nom du menu" value={name} onChange={(e) => setName(e.target.value)} required autoFocus placeholder="Ex. : Henakisoa" />
         <MoneyField label="Prix de vente (Ar)" value={price} onChange={setPrice} required placeholder="Ex. : 4 000" />
+        <div className="field"><label>Photo du plat</label>
+          <div className="photo-pick">
+            <DishPhoto item={{ name: name || 'plat', photo }} round />
+            <div className="stack-sm">
+              <label className="btn btn-ghost btn-sm">
+                <Icon name="upload" /> {photo ? 'Changer la photo' : 'Prendre ou choisir une photo'}
+                <input type="file" accept="image/*" hidden data-testid="dish-photo" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) pick.run(async () => setPhoto(await photoFromFile(f))); }} />
+              </label>
+              {photo && <button type="button" className="link small" onClick={() => setPhoto('')}>Retirer la photo</button>}
+            </div>
+          </div>
+          <div className="field-hint">{photo ? 'Photo réduite automatiquement (légère), partagée avec les autres appareils.' : bundledFor(name) ? 'Sans photo à vous, une photo d’illustration fournie avec l’application est utilisée.' : 'Sans photo, une illustration est affichée.'}</div>
+          {pick.error && <div className="field-error">{pick.error}</div>}
+        </div>
         <div className="field"><label htmlFor="type-sel">Type</label>
           <select id="type-sel" className="input" value={type} onChange={(e) => setType(e.target.value)}>{types.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select>
         </div>

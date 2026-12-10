@@ -3,6 +3,11 @@
 import { useState, type FormEvent } from 'react';
 import { checkPasswordStrength, checkUsername, changeOwnPassword, firstLaunchSetup, login, logout, recoverWithCode, unlock, type User } from '../lib/auth';
 import { shrinkImage, useCompany } from '../lib/settings';
+import { useTable } from '../lib/db';
+import { dayMenuOf, sellable, type MenuItem, type MenuType } from '../lib/menus';
+import { BUNDLED, bundledFor, bundledUrl, photoOf } from '../lib/photos';
+import { ymd } from '../lib/format';
+import { DishPhoto } from '../ui/dish';
 import { Icon } from '../ui/icons';
 import { Notice, PasswordInput, TextInput, useAction } from '../ui/kit';
 import { CloudJoinForm } from './Cloud';
@@ -198,16 +203,69 @@ export function LoginScreen({ onRecovered }: { onRecovered: (code: string) => vo
   }
 
   return (
-    <div className="auth-page">
-      <form className="auth-card stack" onSubmit={(e) => { e.preventDefault(); a.run(async () => { await login(username, password); }); }}>
-        <Brand sub="Connexion" />
+    <div className="auth-page login-page">
+      <div className="login-wrap">
+      <LoginBanner />
+      <form className="auth-card login-card stack" onSubmit={(e) => { e.preventDefault(); a.run(async () => { await login(username, password); }); }}>
+        <h2>Connexion</h2>
         <TextInput label="Nom d'utilisateur" value={username} onChange={(e) => setUsername(e.target.value)} required autoFocus autoCapitalize="off" autoCorrect="off" autoComplete="username" />
         <PasswordInput label="Mot de passe" value={password} onChange={(e) => setPassword(e.target.value)} required autoComplete="current-password" />
         {a.error && <Notice kind="error">{a.error}</Notice>}
         <button className="btn btn-primary btn-lg" disabled={a.busy}>{a.busy ? 'Connexion…' : 'Se connecter'}</button>
         <button type="button" className="link" onClick={() => { setMode('forgot'); a.setError(null); setPassword(''); }}>Mot de passe oublié ?</button>
       </form>
+      </div>
     </div>
+  );
+}
+
+/** Bandeau d'accueil : photos des plats, nom et logo du restaurant, menu du jour (ou carte), contact et adresse. */
+function LoginBanner() {
+  const c = useCompany();
+  useTable('dayMenus');
+  const menuItems = useTable<MenuItem>('menuItems');
+  useTable<MenuType>('menuTypes');
+  const today = ymd();
+  const dm = dayMenuOf(today);
+  const todays = dm ? sellable(today).flatMap((g) => g.items.map((x) => x.item)) : [];
+  const actives = menuItems.filter((i) => i.active).sort((a, b) => a.order - b.order);
+  const menu = (todays.length ? todays : actives).slice(0, 6);
+  // Photos : d'abord les plats du menu qui en ont une, puis les photos fournies, puis des illustrations.
+  const pool: { name: string; photo?: string }[] = [];
+  const seen = new Set<string>();
+  const push = (x: { name: string; photo?: string }) => { const k = photoOf(x) || x.name; if (!seen.has(k)) { seen.add(k); pool.push(x); } };
+  [...todays, ...actives].filter((x) => photoOf(x)).forEach(push);
+  BUNDLED.forEach((slug) => push({ name: slug, photo: bundledUrl(slug) }));
+  [...todays, ...actives].forEach(push);
+  for (const n of ['Vary sy laoka', 'Romazava', 'Mofo gasy', 'Ravitoto', 'Jus']) push({ name: n, photo: bundledFor(n) });
+  const p = pool.slice(0, 5);
+  const named = c.name && c.name !== 'Mon restaurant' ? c.name : 'RESTO-1';
+  return (
+    <section className="login-banner" data-testid="login-banner">
+      <div className="lb-collage" aria-hidden="true">
+        <div className="lb-band b1"><DishPhoto item={p[0]} /></div>
+        <div className="lb-band b2"><DishPhoto item={p[1]} /></div>
+        <div className="lb-circle c1"><DishPhoto item={p[2]} round /></div>
+        <div className="lb-circle c2"><DishPhoto item={p[3]} round /></div>
+        <div className="lb-circle c3"><DishPhoto item={p[4]} round /></div>
+      </div>
+      <div className="lb-info motif">
+        <div className="lb-head">
+          {c.logo && <img className="lb-logo" src={c.logo} alt="" />}
+          <h1 className="lb-name">{named}</h1>
+        </div>
+        {menu.length > 0 && <>
+          <span className="lb-pill">{todays.length ? 'Menu du jour' : 'Menu'}</span>
+          <ul className="lb-menu" data-testid="login-menu">{menu.map((i) => <li key={i.id}>{i.name}</li>)}</ul>
+        </>}
+        {(c.phone || c.address) && (
+          <div className="lb-contact">
+            {c.phone && <span><b>Contact :</b> {c.phone}</span>}
+            {c.address && <span><b>Adresse :</b> {c.address}</span>}
+          </div>
+        )}
+      </div>
+    </section>
   );
 }
 

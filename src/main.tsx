@@ -10,6 +10,7 @@ import { App } from './App';
 declare global {
   const __APP_VERSION__: string;
   const __BUILD_DATE__: string;
+  const __PHOTOS__: string[];
 }
 
 const root = createRoot(document.getElementById('root')!);

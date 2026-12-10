@@ -965,6 +965,29 @@ try {
   const up = await p.evaluate(() => new Promise((res) => { const r = indexedDB.open('resto1'); r.onsuccess = () => { res({ v: r.result.version, copies: r.result.objectStoreNames.contains('_copies') }); r.result.close(); }; }));
   ok(up.v === 3 && up.copies && await p.evaluate(() => window.__resto1.all('sales').length) === bf.payload.sales.length, 'mise à jour d’un appareil existant : données gardées, base passée à la nouvelle version');
   await U.ctx.close();
+
+  // ---------- 20. Design : écran de connexion du restaurant, photo d'un plat ----------
+  ({ ctx, p } = await open());
+  await p.goto(URL_);
+  await loginAs('patron', 'Nouveau2026');
+  await p.getByRole('heading', { name: 'Bonjour Rado' }).waitFor();
+  await p.goto(URL_ + '#/menus');
+  await p.getByTestId('type-Snack').locator('.list-item', { hasText: 'Nem' }).getByRole('button', { name: 'Modifier' }).click();
+  await p.getByTestId('dish-photo').setInputFiles(join(root, 'tests/fixtures-plat.jpg'));
+  await p.getByRole('dialog').locator('img.dish').waitFor();
+  await p.getByRole('dialog').getByRole('button', { name: 'Enregistrer' }).click();
+  await p.getByText('Menu enregistré').first().waitFor();
+  const nemPhoto = await p.evaluate(() => window.__resto1.all('menuItems').find((i) => i.name === 'Nem')?.photo || '');
+  ok(/^data:image\/(webp|jpeg)/.test(nemPhoto) && nemPhoto.length < 60000, `photo du plat : réduite et enregistrée avec le menu (${Math.round(nemPhoto.length / 1024)} Ko)`);
+  ok(await p.getByTestId('type-Snack').locator('.list-item', { hasText: 'Nem' }).locator('img.dish').count() === 1, 'Menus et prix : le plat affiche sa photo');
+  await p.goto(URL_ + '#/compte');
+  await p.getByRole('button', { name: 'Se déconnecter' }).click();
+  await p.getByTestId('login-banner').waitFor();
+  const ban = N(await p.getByTestId('login-banner').innerText());
+  ok(ban.includes('Chez Fara') && ban.includes('034 12 345 67') && /Analakely/i.test(ban), 'écran de connexion : nom, téléphone et adresse du restaurant (tirés des paramètres)');
+  ok(await p.locator('.lb-collage img.dish').count() >= 1, 'écran de connexion : photos des plats (photo du restaurant utilisée)');
+  await shot(p, '38-connexion-restaurant');
+  await ctx.close();
 } catch (e) {
   console.log('FAIL ' + (e?.message ?? e)); fail++;
 } finally {

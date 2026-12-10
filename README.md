@@ -46,3 +46,13 @@ npm test          # vérification des types + tests de calcul + construction + t
 ```
 
 Les tests navigateur utilisent Playwright et Chromium (`PLAYWRIGHT` et `CHROME` permettent d'indiquer leur emplacement).
+
+## Design, photos et crédits
+
+- Style « bordeaux et crème » : titres manuscrits en police **Dancing Script** (licence SIL Open Font License 1.1, `src/fonts/OFL-dancing-script.txt`), incluse dans l'application pour fonctionner hors ligne.
+- Photos des plats : chaque menu peut recevoir une photo prise sur place (Menus et prix → Modifier → Photo), réduite automatiquement (WebP, environ 5 à 20 Ko) et partagée entre les appareils.
+- Photos d'illustration fournies avec l'application : `public/photos/<plat>.webp` (vary-henakisoa, ravitoto, akoho-voanio, romazava, tilapia, mofo-gasy, nem, sambos, jus), reconnues d'après le nom du menu. Uniquement des photos libres de droits ; leurs crédits sont listés ci-dessous.
+
+### Crédits des photos
+
+_Aucune photo d'illustration pour l'instant : en attente des photos libres de droits._
