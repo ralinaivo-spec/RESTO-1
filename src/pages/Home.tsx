@@ -13,7 +13,7 @@ const PHASES = [
   ['Analyse et architecture', true], ['Interface et paramètres généraux', true], ['Utilisateurs et permissions', true],
   ['Menus et menu du jour', true], ['Ventes et tickets de caisse', true], ['Achats et dépenses', true],
   ['Caisse et versements hebdomadaires', true], ['Rapports et tableaux de bord', true], ['Synchronisation en ligne', true],
-  ['Sauvegarde, restauration et sécurité', true], ['Tests complets et mise en service', false],
+  ['Sauvegarde, restauration et sécurité', true], ['Tests complets et mise en service', true],
 ] as const;
 
 export function DeviceCard() {

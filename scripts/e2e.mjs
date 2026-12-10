@@ -825,6 +825,9 @@ try {
   ok(dlSafety.suggestedFilename().startsWith('RESTO-1-sauvegarde-'), 'sauvegarde de sécurité téléchargée juste avant la restauration');
   ok(await p.evaluate((n) => !window.__resto1.get('sales', 'apres-sauvegarde') && window.__resto1.all('sales').length === n, salesBefore), 'restauration : retour exact à l’état du fichier (la vente faite après est retirée)');
   ok((await p.getByTestId('local-copies').innerText()).includes('Avant restauration'), 'copie « Avant restauration » gardée sur l’appareil');
+  await p.getByTestId('local-copies').getByRole('row', { name: /Avant restauration/ }).getByRole('button', { name: 'Restaurer' }).click();
+  ok((await p.getByTestId('restore-preview').innerText()).includes(`${salesBefore + 1} vente(s)`), 'copie de l’appareil : son contenu (avec la vente retirée) peut être restauré');
+  await p.getByRole('dialog').getByRole('button', { name: 'Annuler' }).click();
   // Fichier modifié à la main : refusé
   const tampered = JSON.parse(readFileSync(backupPath, 'utf8')); tampered.payload.sales[0].total = 1;
   const tamperedPath = join(profile, '..', 'resto1-sauvegarde-modifiee.json'); writeFileSync(tamperedPath, JSON.stringify(tampered));
@@ -886,6 +889,82 @@ try {
   await p.getByRole('heading', { name: 'Bonjour Soa' }).waitFor();
   ok(!(await text(p)).includes('Sauvegardes'), 'vendeuse : pas d’accès aux sauvegardes');
   await ctx.close();
+
+  // ---------- 18. Phase 11 : une année d'activité (volume réel) ----------
+  const L = await open(undefined, mkdtempSync(join(tmpdir(), 'resto1-e2e-l-')));
+  p = L.p;
+  await p.goto(URL_);
+  await p.getByRole('button', { name: 'Installer depuis un fichier de sauvegarde' }).click();
+  await p.getByTestId('install-file').setInputFiles(backupPath);
+  await p.getByRole('button', { name: 'Installer ces données' }).click();
+  await p.getByRole('button', { name: 'Se connecter' }).waitFor({ timeout: 15000 });
+  await loginAs('patron', 'Nouveau2026');
+  await p.getByRole('heading', { name: 'Bonjour Rado' }).waitFor();
+  const nGen = await p.evaluate(async () => {
+    const t = window.__resto1;
+    const tpl = t.all('sales').find((x) => x.kind === 'sale');
+    const etpl = t.all('expenses').find((x) => x.total > 0);
+    const pad = (n) => String(n).padStart(2, '0');
+    const sales = [], exps = [];
+    for (let d = 1; d <= 365; d++) {
+      const dt = new Date(); dt.setDate(dt.getDate() - d);
+      const date = `${dt.getFullYear()}-${pad(dt.getMonth() + 1)}-${pad(dt.getDate())}`;
+      for (let i = 0; i < 40; i++) sales.push({ ...tpl, _f: undefined, id: `ld-${d}-${i}`, number: `L${d}-${i}`, date, at: `${date}T${pad(8 + (i % 12))}:00:00`, total: 2000 + (i % 7) * 500, lines: tpl.lines });
+      for (let i = 0; i < 4; i++) exps.push({ ...etpl, _f: undefined, id: `le-${d}-${i}`, date, at: `${date}T07:00:00`, total: 5000 + i * 1000, unitPrice: 5000 + i * 1000, qty: 1, cancelOf: undefined });
+    }
+    for (let i = 0; i < sales.length; i += 2000) await t.save('sales', sales.slice(i, i + 2000));
+    await t.save('expenses', exps);
+    return sales.length + exps.length;
+  });
+  let t0 = Date.now();
+  await p.reload();
+  await p.getByRole('heading', { name: 'Bonjour Rado' }).waitFor();
+  await p.getByTestId('dashboard').waitFor();
+  const tBoot = Date.now() - t0;
+  t0 = Date.now();
+  await p.goto(URL_ + '#/rapports');
+  await p.getByTestId('report-kpis').waitFor();
+  await p.getByRole('radio', { name: 'Année' }).click();
+  await p.locator('.chart svg rect[fill="transparent"]').nth(11).waitFor();
+  const tYear = Date.now() - t0;
+  t0 = Date.now();
+  await p.goto(URL_ + '#/ventes');
+  await p.getByRole('heading', { name: 'Ventes' }).waitFor();
+  const tSales = Date.now() - t0;
+  t0 = Date.now();
+  await p.goto(URL_ + '#/sauvegardes');
+  const [dlBig] = await Promise.all([p.waitForEvent('download'), p.getByRole('button', { name: 'Télécharger la sauvegarde' }).click()]);
+  const bigPath = join(profile, '..', 'resto1-sauvegarde-annee.json'); await dlBig.saveAs(bigPath);
+  const tDl = Date.now() - t0;
+  const bigSize = readFileSync(bigPath).length;
+  console.log(`     (${nGen} opérations : ouverture ${tBoot} ms, rapport annuel ${tYear} ms, ventes ${tSales} ms, sauvegarde ${tDl} ms / ${(bigSize / 1048576).toFixed(1)} Mo)`);
+  ok(tBoot < 8000 && tYear < 5000 && tSales < 5000 && tDl < 8000, 'une année d’activité (≈ 16 000 opérations) : ouverture, rapport annuel, ventes et sauvegarde restent rapides');
+  await shot(p, '37-annee-complete');
+  await L.ctx.close();
+
+  // ---------- 19. Mise à jour d'un appareil déjà installé (base de la version précédente) ----------
+  const U = await open(undefined, mkdtempSync(join(tmpdir(), 'resto1-e2e-u-')));
+  p = U.p;
+  await p.goto(URL_ + 'version.json');
+  await p.evaluate((data) => new Promise((resolve, reject) => {
+    const r = indexedDB.open('resto1', 2);
+    r.onupgradeneeded = () => {
+      const db = r.result;
+      for (const t of ['users', 'roles', 'settings', 'audit', 'logins', 'syncConflicts', 'menuTypes', 'menuItems', 'dayMenus', 'sales', 'expenses', 'expenseCategories', 'closings', 'payouts']) db.createObjectStore(t, { keyPath: 'id' });
+      db.createObjectStore('_meta'); db.createObjectStore('_outbox', { keyPath: 'key' });
+    };
+    r.onsuccess = () => { const db = r.result; const tx = db.transaction(['users', 'roles', 'settings', 'sales'], 'readwrite');
+      for (const t of ['users', 'roles', 'settings', 'sales']) for (const x of data[t]) tx.objectStore(t).put(x);
+      tx.oncomplete = () => { db.close(); resolve(); }; tx.onerror = () => reject(tx.error); };
+    r.onerror = () => reject(r.error);
+  }), { users: bf.payload.users, roles: bf.payload.roles, settings: bf.payload.settings, sales: bf.payload.sales });
+  await p.goto(URL_);
+  await p.getByRole('button', { name: 'Se connecter' }).waitFor({ timeout: 15000 });
+  await loginAs('patron', 'Nouveau2026');
+  await p.getByRole('heading', { name: 'Bonjour Rado' }).waitFor();
+  const up = await p.evaluate(() => new Promise((res) => { const r = indexedDB.open('resto1'); r.onsuccess = () => { res({ v: r.result.version, copies: r.result.objectStoreNames.contains('_copies') }); r.result.close(); }; }));
+  ok(up.v === 3 && up.copies && await p.evaluate(() => window.__resto1.all('sales').length) === bf.payload.sales.length, 'mise à jour d’un appareil existant : données gardées, base passée à la nouvelle version');
+  await U.ctx.close();
 } catch (e) {
   console.log('FAIL ' + (e?.message ?? e)); fail++;
 } finally {

@@ -4,7 +4,7 @@
 import { useSyncExternalStore } from 'react';
 
 export const DB_NAME = 'resto1';
-export const DB_VERSION = 2;
+export const DB_VERSION = 3;
 
 /** Tables métier synchronisées. Ajouter un nom ici (et augmenter DB_VERSION) crée la table. */
 import { META, mergeRecords, observe, sameContent, stampWrite, tick, baseStamp, type Conflict } from './merge';
@@ -52,11 +52,16 @@ export async function openDb(): Promise<void> {
       for (const t of TABLES) if (!db.objectStoreNames.contains(t)) db.createObjectStore(t, { keyPath: 'id' });
       if (!db.objectStoreNames.contains('_meta')) db.createObjectStore('_meta');
       if (!db.objectStoreNames.contains('_outbox')) db.createObjectStore('_outbox', { keyPath: 'key' });
+      // Copies complètes gardées sur l'appareil : jamais chargées en mémoire au démarrage (fiche courte + données à part).
+      if (!db.objectStoreNames.contains('_copies')) db.createObjectStore('_copies', { keyPath: 'id' });
+      if (!db.objectStoreNames.contains('_copyData')) db.createObjectStore('_copyData', { keyPath: 'id' });
     };
     r.onsuccess = () => resolve(r.result);
     r.onerror = () => reject(r.error);
-    r.onblocked = () => reject(new Error('Fermez les autres onglets RESTO-1 puis rechargez la page.'));
+    r.onblocked = () => { /* un autre onglet utilise l'ancienne version : il se ferme et se recharge tout seul (voir plus bas) */ };
   });
+  // Nouvelle version ouverte dans un autre onglet : cet onglet libère les données et se recharge (tout est déjà enregistré).
+  idb.onversionchange = () => { idb?.close(); idb = null; location.reload(); };
   // Demande au navigateur de ne pas effacer les données en cas de manque de place.
   try { await navigator.storage?.persist?.(); } catch { /* facultatif */ }
 
@@ -285,6 +290,25 @@ export async function setMeta(key: string, value: any) {
   tx.objectStore('_meta').put(value, key);
   await done(tx);
   metaListeners.forEach((l) => l());
+}
+
+// ---- Copies complètes sur l'appareil ----
+export interface CopyInfo { id: string; at: string; reason: string; byName?: string; counts: any }
+export async function copiesList(): Promise<CopyInfo[]> {
+  const tx = idb!.transaction('_copies', 'readonly');
+  return req(tx.objectStore('_copies').getAll() as IDBRequest<CopyInfo[]>);
+}
+export async function copyPut(info: CopyInfo, data: unknown, removeIds: string[]) {
+  const tx = idb!.transaction(['_copies', '_copyData'], 'readwrite', DURABLE);
+  tx.objectStore('_copies').put(info);
+  tx.objectStore('_copyData').put({ id: info.id, data });
+  for (const id of removeIds) { tx.objectStore('_copies').delete(id); tx.objectStore('_copyData').delete(id); }
+  await done(tx);
+  metaListeners.forEach((l) => l());
+}
+export async function copyData(id: string): Promise<any> {
+  const tx = idb!.transaction('_copyData', 'readonly');
+  return (await req(tx.objectStore('_copyData').get(id)))?.data;
 }
 
 // ---- Sauvegarde / restauration / remise à zéro ----

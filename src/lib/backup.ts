@@ -2,7 +2,7 @@
 // restauration, transfert vers un autre appareil et deux remises à zéro protégées par une confirmation forte.
 // Rien n'est jamais effacé sans : 1) le mot de passe de la personne, 2) la phrase de confirmation tapée en entier,
 // 3) une sauvegarde automatique juste avant (fichier téléchargé + copie sur l'appareil + copie dans le cloud si relié).
-import { all, dumpAll, getMeta, restoreAll, save, setMeta, TABLES, type BaseRecord, type TableName } from './db';
+import { all, copiesList, copyData, copyPut, dumpAll, getMeta, restoreAll, save, setMeta, TABLES, type BaseRecord, type CopyInfo, type TableName } from './db';
 import { audit, can, currentUser, type User } from './auth';
 import { verifySecret } from './crypto';
 import { DEFAULT_ROLES, perm } from './permissions';
@@ -75,19 +75,28 @@ export async function readBackup(file: File | string): Promise<BackupFile> {
 }
 
 // ---------- Copies sur l'appareil (une par jour, et avant chaque action risquée) ----------
-export interface LocalCopy { id: string; at: string; reason: string; byName?: string; counts: Counts; data: Data }
-const LOCAL_KEY = 'localCopies';
+export type LocalCopy = CopyInfo & { counts: Counts };
 const MAX_DAILY = 7, MAX_BEFORE = 5;
-export const localCopies = (): LocalCopy[] => (getMeta<LocalCopy[]>(LOCAL_KEY, []) ?? []).slice().sort((a, b) => b.at.localeCompare(a.at));
+let copiesCache: LocalCopy[] = [];
+/** Liste des copies (fiches courtes, sans les données), la plus récente d'abord. */
+export const localCopies = (): LocalCopy[] => copiesCache;
+export async function refreshCopies() {
+  copiesCache = ((await copiesList()) as LocalCopy[]).sort((a, b) => b.at.localeCompare(a.at));
+  return copiesCache;
+}
+export const localCopyData = (id: string): Promise<Data> => copyData(id);
 
 export async function createLocalCopy(reason: string): Promise<LocalCopy | undefined> {
   try {
     const data = dumpAll();
-    const c: LocalCopy = { id: `lc_${Date.now()}`, at: new Date().toISOString(), reason, byName: currentUser()?.fullName, counts: countsOf(data), data };
-    const list = [c, ...localCopies()];
-    const daily = list.filter((x) => x.reason === 'Copie du jour').slice(0, MAX_DAILY);
-    const other = list.filter((x) => x.reason !== 'Copie du jour').slice(0, MAX_BEFORE);
-    await setMeta(LOCAL_KEY, [...daily, ...other]);
+    const c: LocalCopy = { id: `lc_${Date.now()}`, at: new Date().toISOString(), reason, byName: currentUser()?.fullName, counts: countsOf(data) };
+    const list = [c, ...(await refreshCopies())];
+    const daily = list.filter((x) => x.reason === 'Copie du jour');
+    const other = list.filter((x) => x.reason !== 'Copie du jour');
+    const drop = [...daily.slice(MAX_DAILY), ...other.slice(MAX_BEFORE)].map((x) => x.id);
+    await copyPut(c, data, drop);
+    await refreshCopies();
+    await setMeta('copiesVersion', Date.now()); // rafraîchit l'écran
     return c;
   } catch { return undefined; } // manque de place : le fichier et le cloud restent les sauvegardes principales
 }
@@ -95,6 +104,7 @@ export async function createLocalCopy(reason: string): Promise<LocalCopy | undef
 /** Une copie complète par jour sur l'appareil (dès qu'une personne connectée l'utilise). */
 export async function dailyLocalCopy() {
   if (!currentUser()) return;
+  await refreshCopies();
   const today = new Date().toDateString();
   if (localCopies().some((c) => c.reason === 'Copie du jour' && new Date(c.at).toDateString() === today)) return;
   await createLocalCopy('Copie du jour');
@@ -162,6 +172,8 @@ let timer: ReturnType<typeof setInterval> | undefined;
 /** Sauvegardes automatiques : vérifiées au démarrage puis toutes les 10 minutes. */
 export function startAutoBackups() {
   const run = () => { dailyLocalCopy(); autoCloudCopy(); };
+  refreshCopies();
+  if (getMeta('localCopies', null)) setMeta('localCopies', null); // ancien emplacement (version 0.10.0), trop lourd en mémoire
   clearInterval(timer);
   timer = setInterval(run, 10 * 60 * 1000);
   setTimeout(run, 5000);

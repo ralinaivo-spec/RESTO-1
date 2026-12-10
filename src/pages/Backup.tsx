@@ -5,7 +5,7 @@ import { useMeta, useTable } from '../lib/db';
 import { frDateTime } from '../lib/format';
 import { perm } from '../lib/permissions';
 import {
-  cloudCopy, countsOf, countsText, downloadBackup, fetchCloudCopy, listCloudCopies, localCopies, PHRASES, phraseOk, readBackup,
+  cloudCopy, countsOf, countsText, downloadBackup, localCopyData, refreshCopies, fetchCloudCopy, listCloudCopies, localCopies, PHRASES, phraseOk, readBackup,
   resetAll, resetOperations, restoreData, type CloudCopyInfo, type Data,
 } from '../lib/backup';
 import { useSyncStatus } from '../lib/sync';
@@ -47,7 +47,7 @@ export function BackupPage() {
   useTable('sales'); useTable('expenses'); useTable('payouts'); useTable('users');
   const lastFile = useMeta<string | null>('lastFileBackup', null);
   const lastCloud = useMeta<string | null>('lastCloudCopy', null);
-  useMeta('localCopies', []);
+  useMeta('copiesVersion', 0);
   const cloud = useMeta<{ email: string } | null>('cloud', null);
   const st = useSyncStatus();
   const counts = countsOf();
@@ -63,6 +63,8 @@ export function BackupPage() {
 
   const loadCloud = () => cloudA.run(async () => setCloudList(await listCloudCopies()));
   useEffect(() => { if (cloud && navigator.onLine) loadCloud(); }, [cloud?.email]);
+  const [, setTick] = useState(0);
+  useEffect(() => { refreshCopies().then(() => setTick((x) => x + 1)); }, []);
 
   return (
     <div className="page stack">
@@ -108,7 +110,7 @@ export function BackupPage() {
             <thead><tr><th>Quand</th><th>Raison</th><th className="r">Ventes</th><th className="r">Fiches</th>{canRestore && <th />}</tr></thead>
             <tbody>{local.map((c) => (
               <tr key={c.id}><td>{frDateTime(c.at)}</td><td>{c.reason}</td><td className="r num">{c.counts.sales}</td><td className="r num">{c.counts.total}</td>
-                {canRestore && <td className="r"><button className="btn btn-ghost btn-sm" onClick={() => setRestore({ label: `copie de l’appareil du ${frDateTime(c.at)}`, data: c.data, counts: c.counts, createdAt: c.at })}>Restaurer</button></td>}</tr>
+                {canRestore && <td className="r"><button className="btn btn-ghost btn-sm" onClick={() => fileA.run(async () => setRestore({ label: `copie de l’appareil du ${frDateTime(c.at)}`, data: await localCopyData(c.id), counts: c.counts, createdAt: c.at }))}>Restaurer</button></td>}</tr>
             ))}</tbody>
           </table></div>
         ) : <p className="small">Aucune copie pour l’instant : la première est faite automatiquement quelques secondes après la connexion.</p>}

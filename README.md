@@ -21,7 +21,7 @@ Construit sur les bonnes pratiques de [TSENA-1](https://github.com/ralinaivo-spe
 | 8 | Rapports jour / semaine / mois / année (PDF, CSV) et tableaux de bord par rôle | ✅ en ligne |
 | 9 | Synchronisation en ligne (Supabase) : plusieurs appareils, hors ligne puis envoi automatique | ✅ en ligne |
 | 10 | Sauvegardes (fichier vérifié, copie du jour sur l’appareil et dans le cloud), restauration, transfert, remises à zéro protégées | ✅ en ligne |
-| 11 | Tests complets et mise en service | |
+| 11 | Tests complets (calculs + navigateur, 2 appareils, une année de données, mise à jour) et mise en service | ✅ en ligne |
 
 ## Premier lancement
 
