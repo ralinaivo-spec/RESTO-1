@@ -20,7 +20,7 @@ Construit sur les bonnes pratiques de [TSENA-1](https://github.com/ralinaivo-spe
 | 7 | Caisse journalière (clôture, réouverture) et versements hebdomadaires (lundi → dimanche) | ✅ en ligne |
 | 8 | Rapports jour / semaine / mois / année (PDF, CSV) et tableaux de bord par rôle | ✅ en ligne |
 | 9 | Synchronisation en ligne (Supabase) : plusieurs appareils, hors ligne puis envoi automatique | ✅ en ligne |
-| 10 | Sauvegarde, restauration et sécurité | |
+| 10 | Sauvegardes (fichier vérifié, copie du jour sur l’appareil et dans le cloud), restauration, transfert, remises à zéro protégées | ✅ en ligne |
 | 11 | Tests complets et mise en service | |
 
 ## Premier lancement

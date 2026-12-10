@@ -258,5 +258,7 @@ export const AUDIT_LABELS: Record<string, string> = {
   'sale.cancel': 'Annulation de vente', 'sale.cancel.refused': 'Annulation refusée', 'printer': 'Imprimante',
   'expense.add': 'Dépense', 'income.add': 'Recette diverse', 'expense.cancel': 'Opération annulée', 'expense.category': 'Catégorie de dépenses',
   'cash.opening': 'Fonds de caisse', 'cash.close': 'Clôture de caisse', 'cash.reopen': 'Réouverture de caisse', 'payout.add': 'Versement', 'payout.cancel': 'Versement annulé', 'sync.connect': 'Appareil relié au cloud', 'sync.disconnect': 'Appareil délié du cloud',
+  'backup.file': 'Fichier de sauvegarde', 'backup.cloud': 'Copie dans le cloud', 'backup.restore': 'Restauration', 'backup.transfer': 'Installation depuis une sauvegarde',
+  'system.reset.operations': 'Remise à zéro des opérations', 'system.reset.all': 'Remise à zéro complète',
   'role.create': 'Création de rôle', 'role.edit': 'Modification de rôle', 'role.delete': 'Suppression de rôle',
 };

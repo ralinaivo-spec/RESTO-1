@@ -6,6 +6,8 @@ import { shrinkImage, useCompany } from '../lib/settings';
 import { Icon } from '../ui/icons';
 import { Notice, PasswordInput, TextInput, useAction } from '../ui/kit';
 import { CloudJoinForm } from './Cloud';
+import { countsText, readBackup, restoreOnNewDevice, type BackupFile } from '../lib/backup';
+import { frDateTime } from '../lib/format';
 
 function Brand({ sub }: { sub?: string }) {
   const c = useCompany();
@@ -15,6 +17,28 @@ function Brand({ sub }: { sub?: string }) {
       <div>
         <div className="auth-title">{c.name && c.name !== 'Mon restaurant' ? c.name : 'RESTO-1'}</div>
         {sub && <div className="muted">{sub}</div>}
+      </div>
+    </div>
+  );
+}
+
+// ---------- Nouvel appareil : installation depuis un fichier de sauvegarde ----------
+function InstallFromFile({ onBack }: { onBack: () => void }) {
+  const [b, setB] = useState<BackupFile | null>(null);
+  const a = useAction();
+  return (
+    <div className="stack">
+      <h1>Installer depuis une sauvegarde</h1>
+      <p>Choisissez le fichier de sauvegarde RESTO-1 copié depuis l’autre appareil. Les comptes et les données seront repris, puis chacun se connecte avec son identifiant habituel.</p>
+      <label className="btn btn-ghost">
+        <Icon name="upload" /> Choisir le fichier
+        <input type="file" accept=".json,application/json" hidden data-testid="install-file" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) a.run(async () => setB(await readBackup(f))); }} />
+      </label>
+      {b && <Notice kind="ok"><b>{b.company}</b> : sauvegarde du {frDateTime(b.createdAt)}, faite par {b.createdBy}. Elle contient {countsText(b.counts)}.</Notice>}
+      {a.error && <Notice kind="error">{a.error}</Notice>}
+      <div className="row-end">
+        <button type="button" className="btn btn-ghost" onClick={onBack}>Retour</button>
+        <button className="btn btn-primary" disabled={!b || a.busy} onClick={() => b && a.run(() => restoreOnNewDevice(b))}>Installer ces données</button>
       </div>
     </div>
   );
@@ -56,8 +80,11 @@ export function SetupWizard({ onCreated }: { onCreated: (code: string) => void }
             <Notice>Il n'existe aucun mot de passe par défaut : vous choisissez le vôtre maintenant. Vous recevrez ensuite un <b>code de récupération</b> à garder en lieu sûr.</Notice>
             <button className="btn btn-primary btn-lg" onClick={() => setStep(1)}>Commencer</button>
             <button className="link" onClick={() => setStep(-1)}>Ce restaurant utilise déjà RESTO-1 sur un autre appareil ? Relier cet appareil</button>
+            <button className="link" onClick={() => setStep(-2)}>Installer depuis un fichier de sauvegarde</button>
           </div>
         )}
+
+        {step === -2 && <InstallFromFile onBack={() => setStep(0)} />}
 
         {step === -1 && (
           <div className="stack">

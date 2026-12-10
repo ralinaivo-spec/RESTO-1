@@ -39,7 +39,7 @@ const text = async (p) => N(await p.locator('body').innerText());
 
 // ---------- Cloud de test (imite Supabase : connexion, table records avec « la version la plus récente gagne », comptes autorisés) ----------
 const CLOUD = 'https://cloud-test.example';
-const cloud = { rows: new Map(), rev: 0, users: { 'resto@test.mg': 'Cloud-2026!' }, members: new Set(['resto@test.mg']), tokens: new Map() };
+const cloud = { backups: [], rows: new Map(), rev: 0, users: { 'resto@test.mg': 'Cloud-2026!' }, members: new Set(['resto@test.mg']), tokens: new Map() };
 async function mockCloud(ctx) {
   await ctx.route(CLOUD + '/**', async (route) => {
     const req = route.request();
@@ -61,6 +61,14 @@ async function mockCloud(ctx) {
     if (!email) return json(401, { message: 'JWT invalide' });
     const member = cloud.members.has(email);
     if (u.pathname === '/rest/v1/members') return json(200, member ? [{ user_id: email }] : []);
+    if (u.pathname === '/rest/v1/backups') {
+      if (!member) return json(403, {});
+      if (req.method() === 'POST') { const b = { id: 'b' + (cloud.backups.length + 1), created_at: new Date().toISOString(), ...JSON.parse(req.postData() || '{}') }; cloud.backups.push(b); return json(201, [{ id: b.id }]); }
+      let list = [...cloud.backups].reverse();
+      const id = u.searchParams.get('id'); if (id?.startsWith('eq.')) list = list.filter((b) => b.id === id.slice(3));
+      const sel = (u.searchParams.get('select') || '').split(',');
+      return json(200, list.map((b) => Object.fromEntries(sel.map((k) => { const m = /^(\w+):data->(\w+)$/.exec(k); return m ? [m[1], b.data[m[2]]] : [k, b[k]]; }))));
+    }
     if (u.pathname !== '/rest/v1/records') return json(404, {});
     if (!member) return json(200, []);
     if (req.method() === 'POST') {
@@ -775,6 +783,109 @@ try {
   ok(await p.waitForFunction(() => window.__resto1.all('menuItems').some((i) => i.name === 'Koba' && i.price === 1200), null, { timeout: 25000 }).then(() => true, () => false), 'retour d’Internet : la modification part et arrive sur B');
   await A.ctx.close();
   await B.ctx.close();
+
+  // ---------- 17. Phase 10 : sauvegardes, restauration, transfert, remises à zéro ----------
+  ({ ctx, p } = await open());
+  await mockCloud(ctx);
+  await p.goto(URL_);
+  await loginAs('patron', 'Nouveau2026');
+  await p.getByRole('heading', { name: 'Bonjour Rado' }).waitFor();
+  await p.goto(URL_ + '#/sauvegardes');
+  await p.getByRole('heading', { name: 'Sauvegardes' }).waitFor();
+  await p.getByTestId('local-copies').getByText('Copie du jour').waitFor({ timeout: 20000 });
+  ok(true, 'copie complète du jour faite automatiquement sur l’appareil');
+  const salesBefore = await p.evaluate(() => window.__resto1.all('sales').length);
+  const [dlB] = await Promise.all([p.waitForEvent('download'), p.getByRole('button', { name: 'Télécharger la sauvegarde' }).click()]);
+  const backupPath = join(profile, '..', 'resto1-sauvegarde-test.json');
+  await dlB.saveAs(backupPath);
+  const bf = JSON.parse(readFileSync(backupPath, 'utf8'));
+  ok(/^RESTO-1-sauvegarde-\d{4}-\d\d-\d\d_\d\dh\d\d\.json$/.test(dlB.suggestedFilename()) && bf.app === 'RESTO-1' && bf.payload.sales.length === salesBefore && /^[0-9a-f]{64}$/.test(bf.sha256), 'fichier de sauvegarde téléchargé : ' + dlB.suggestedFilename() + ' (toutes les ventes, empreinte de contrôle)');
+  await p.getByRole('button', { name: 'Faire une copie maintenant' }).click();
+  await p.getByTestId('cloud-copies').getByText(/Manuelle · \d+ fiches/).waitFor({ timeout: 20000 });
+  ok(cloud.backups.length >= 1 && cloud.backups.at(-1).data.sales.length === salesBefore, 'copie complète envoyée dans le cloud et vérifiée');
+  ok(cloud.backups.filter((b) => b.label.startsWith('Automatique')).length === 1, 'copie automatique quotidienne : une seule pour tous les appareils (' + cloud.backups.map((b) => b.label).join(' | ') + ')');
+  await shot(p, '34-sauvegardes');
+  // Une vente faite après la sauvegarde, puis restauration du fichier
+  await p.evaluate(async () => { const t = window.__resto1; const s = t.all('sales').find((x) => x.kind === 'sale'); await t.save('sales', { ...s, id: 'apres-sauvegarde', number: 'T-999', _f: undefined }); });
+  await p.getByTestId('restore-file').setInputFiles(backupPath);
+  await p.getByTestId('restore-preview').waitFor();
+  ok((await p.getByTestId('restore-preview').innerText()).includes(`${salesBefore} vente(s)`), 'restauration : contenu du fichier affiché avant de confirmer');
+  const rdlg = p.getByRole('dialog');
+  await rdlg.getByLabel('Tapez « RESTAURER » pour confirmer').fill('RESTAU');
+  await rdlg.getByLabel('Votre mot de passe').fill('mauvais');
+  await rdlg.getByLabel('J’ai compris ce qui va se passer').check();
+  ok(await rdlg.getByRole('button', { name: 'Restaurer' }).isDisabled(), 'restauration bloquée tant que la phrase n’est pas tapée en entier');
+  await rdlg.getByLabel('Tapez « RESTAURER » pour confirmer').fill('restaurer');
+  await rdlg.getByRole('button', { name: 'Restaurer' }).click();
+  await rdlg.getByText('Mot de passe incorrect : rien n’a été modifié.').waitFor();
+  ok(await p.evaluate(() => !!window.__resto1.get('sales', 'apres-sauvegarde')), 'mauvais mot de passe : rien n’est modifié');
+  await rdlg.getByLabel('Votre mot de passe').fill('Nouveau2026');
+  const [dlSafety] = await Promise.all([p.waitForEvent('download'), rdlg.getByRole('button', { name: 'Restaurer' }).click()]);
+  await p.getByText('Sauvegarde restaurée').first().waitFor({ timeout: 20000 });
+  ok(dlSafety.suggestedFilename().startsWith('RESTO-1-sauvegarde-'), 'sauvegarde de sécurité téléchargée juste avant la restauration');
+  ok(await p.evaluate((n) => !window.__resto1.get('sales', 'apres-sauvegarde') && window.__resto1.all('sales').length === n, salesBefore), 'restauration : retour exact à l’état du fichier (la vente faite après est retirée)');
+  ok((await p.getByTestId('local-copies').innerText()).includes('Avant restauration'), 'copie « Avant restauration » gardée sur l’appareil');
+  // Fichier modifié à la main : refusé
+  const tampered = JSON.parse(readFileSync(backupPath, 'utf8')); tampered.payload.sales[0].total = 1;
+  const tamperedPath = join(profile, '..', 'resto1-sauvegarde-modifiee.json'); writeFileSync(tamperedPath, JSON.stringify(tampered));
+  await p.getByTestId('restore-file').setInputFiles(tamperedPath);
+  await p.getByText('Ce fichier de sauvegarde est abîmé ou a été modifié').waitFor();
+  ok(true, 'fichier de sauvegarde modifié : refusé');
+  await ctx.close();
+
+  // Nouvel appareil : installation depuis le fichier
+  const C = await open(undefined, mkdtempSync(join(tmpdir(), 'resto1-e2e-c-')));
+  p = C.p;
+  await p.goto(URL_);
+  await p.getByRole('button', { name: 'Installer depuis un fichier de sauvegarde' }).click();
+  await p.getByTestId('install-file').setInputFiles(backupPath);
+  await p.getByText(/Chez Fara.*sauvegarde du/).waitFor();
+  await shot(p, '35-installer-depuis-sauvegarde');
+  await p.getByRole('button', { name: 'Installer ces données' }).click();
+  await p.getByRole('button', { name: 'Se connecter' }).waitFor({ timeout: 15000 });
+  await loginAs('patron', 'Nouveau2026');
+  await p.getByRole('heading', { name: 'Bonjour Rado' }).waitFor();
+  ok(await p.evaluate(() => window.__resto1.all('sales').length) === salesBefore, 'transfert par fichier : nouvel appareil installé avec toutes les ventes');
+  // Remise à zéro complète (sur cet appareil non relié)
+  await p.goto(URL_ + '#/sauvegardes');
+  await p.getByRole('button', { name: 'Tout effacer…' }).click();
+  let d2 = p.getByRole('dialog');
+  await d2.getByLabel('Tapez « TOUT EFFACER » pour confirmer').fill('TOUT EFFACER');
+  await d2.getByLabel('Votre mot de passe').fill('Nouveau2026');
+  ok(await d2.getByRole('button', { name: 'Tout effacer' }).isDisabled(), 'remise à zéro bloquée tant que « J’ai compris » n’est pas coché');
+  await d2.getByLabel('J’ai compris ce qui va se passer').check();
+  await shot(p, '36-tout-effacer');
+  const [dlReset] = await Promise.all([p.waitForEvent('download'), d2.getByRole('button', { name: 'Tout effacer' }).click()]);
+  await p.getByRole('heading', { name: 'Bienvenue dans RESTO-1' }).waitFor({ timeout: 15000 });
+  const after = await p.evaluate(() => ({ u: window.__resto1.all('users').length, s: window.__resto1.all('sales').length, r: window.__resto1.all('roles').length, c: window.__resto1.all('expenseCategories').length, a: window.__resto1.all('audit').some((x) => x.action === 'system.reset.all') }));
+  ok(dlReset.suggestedFilename().startsWith('RESTO-1-sauvegarde-') && after.u === 0 && after.s === 0 && after.r === 4 && after.c === 15 && after.a, 'tout effacer : sauvegarde téléchargée avant, retour au premier lancement, aucun compte par défaut, journal gardé');
+  await C.ctx.close();
+
+  // Remise à zéro des opérations (appareil principal)
+  ({ ctx, p } = await open());
+  await mockCloud(ctx);
+  await p.goto(URL_);
+  await loginAs('patron', 'Nouveau2026');
+  await p.getByRole('heading', { name: 'Bonjour Rado' }).waitFor();
+  await p.goto(URL_ + '#/sauvegardes');
+  await p.getByRole('button', { name: 'Effacer les opérations…' }).click();
+  d2 = p.getByRole('dialog');
+  await d2.getByLabel('Tapez « EFFACER LES OPÉRATIONS » pour confirmer').fill('effacer les operations');
+  await d2.getByLabel('Votre mot de passe').fill('Nouveau2026');
+  await d2.getByLabel('J’ai compris ce qui va se passer').check();
+  await Promise.all([p.waitForEvent('download'), d2.getByRole('button', { name: 'Effacer les opérations' }).click()]);
+  await p.getByText('Opérations effacées').first().waitFor({ timeout: 20000 });
+  const ops = await p.evaluate(() => { const t = window.__resto1; return { s: t.all('sales').length, e: t.all('expenses').length, p: t.all('payouts').length, m: t.all('menuItems').length, u: t.all('users').length }; });
+  ok(ops.s === 0 && ops.e === 0 && ops.p === 0 && ops.m > 10 && ops.u >= 2, 'effacer les opérations : ventes, dépenses, versements effacés ; menus et comptes gardés');
+  await p.goto(URL_ + '#/journal');
+  await p.getByTestId('audit-table').waitFor();
+  const j10 = await text(p);
+  ok(j10.includes('Remise à zéro des opérations') && j10.includes('Restauration') && j10.includes('Fichier de sauvegarde'), 'journal : sauvegardes, restauration et remise à zéro notées');
+  await p.evaluate(async () => { const t = window.__resto1; await t.setMeta('session', { userId: 'u-vendeuse', since: new Date().toISOString() }); await t.setMeta('lastActivity', Date.now()); await t.setMeta('locked', false); });
+  await p.goto(URL_);
+  await p.getByRole('heading', { name: 'Bonjour Soa' }).waitFor();
+  ok(!(await text(p)).includes('Sauvegardes'), 'vendeuse : pas d’accès aux sauvegardes');
+  await ctx.close();
 } catch (e) {
   console.log('FAIL ' + (e?.message ?? e)); fail++;
 } finally {

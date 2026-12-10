@@ -6,6 +6,7 @@ import { applyUpdate, useInstallState } from './lib/install';
 import { perm } from './lib/permissions';
 import { useApplyAppearance, useCompany } from './lib/settings';
 import { AccountPage } from './pages/Account';
+import { BackupPage } from './pages/Backup';
 import { ForcedPasswordChange, LockScreen, LoginScreen, RecoveryCodeScreen, SetupWizard } from './pages/Auth';
 import { HomePage } from './pages/Home';
 import { SettingsPage } from './pages/Settings';
@@ -37,6 +38,7 @@ const NAV: NavItem[] = [
   { path: '/menu-du-jour', label: 'Menu du jour', icon: 'plate', show: (u) => can(u, perm('dayMenu', 'view')) },
   { path: '/menus', label: 'Menus et prix', icon: 'list', show: (u) => can(u, perm('menus', 'view')) },
   { path: '/utilisateurs', label: 'Utilisateurs', icon: 'users', show: (u) => can(u, perm('users', 'view')) },
+  { path: '/sauvegardes', label: 'Sauvegardes', icon: 'shield', show: (u) => can(u, perm('backup', 'view')) },
   { path: '/journal', label: 'Journal', icon: 'journal', show: (u) => can(u, perm('audit', 'view')) },
   { path: '/parametres', label: 'Paramètres', icon: 'settings', show: (u) => can(u, perm('company', 'view')) },
   { path: '/compte', label: 'Mon compte', icon: 'user', show: () => true },
@@ -108,6 +110,7 @@ function Shell({ user, onRecoveryCode }: { user: User; onRecoveryCode: (code: st
   else if (current.path === '/rapports') page = <ReportsPage />;
   else if (current.path === '/menu-du-jour') page = <DayMenuPage />;
   else if (current.path === '/journal') page = <JournalPage />;
+  else if (current.path === '/sauvegardes') page = <BackupPage />;
   else if (current.path === '/compte') page = <AccountPage onRecoveryCode={onRecoveryCode} />;
   else page = <HomePage />;
   return (

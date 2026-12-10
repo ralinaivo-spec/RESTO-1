@@ -39,6 +39,7 @@ async function boot() {
     persistStorage();
     initPwa();
     (await import('./lib/sync')).startSync();
+    (await import('./lib/backup')).startAutoBackups();
     if (location.hostname === 'localhost') {
       const db = await import('./lib/db');
       const cr = await import('./lib/crypto');

@@ -389,3 +389,11 @@ table.t td.r, table.t th.r { text-align: right; }
 @media print { .print-only { display: block; } }
 a.kpi-link { color: inherit; text-decoration: none; }
 a.kpi-link:hover { border-color: var(--brand); }
+
+/* ---------- Phase 10 : sauvegardes ---------- */
+.stack-sm { display: flex; flex-direction: column; gap: 10px; }
+.row-between.wrap { flex-wrap: wrap; gap: 10px; align-items: center; }
+ul.plain { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+ul.plain li { display: flex; gap: 8px; align-items: flex-start; line-height: 1.45; }
+ul.plain li svg { flex: none; margin-top: 3px; }
+ol.small { padding-left: 20px; margin: 0; }
