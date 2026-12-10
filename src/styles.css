@@ -345,3 +345,15 @@ table.t td.r, table.t th.r { text-align: right; }
 .dl > div { display: grid; grid-template-columns: 140px 1fr; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--line); }
 .dl dt { color: var(--muted); }
 .dl dd { margin: 0; font-weight: 600; }
+
+/* ---------- Phase 7 : caisse du jour, versements ---------- */
+.cash-table { display: flex; flex-direction: column; }
+.ct-row { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 9px 0; border-bottom: 1px solid var(--line); }
+.ct-row:last-child { border-bottom: 0; }
+.ct-total { font-size: 1.1rem; font-weight: 700; border-top: 2px solid var(--text); }
+.ct-ok strong { color: var(--ok); }
+.ct-bad strong { color: var(--err); }
+.num.neg { color: var(--err); }
+.cart-change.is-bad { background: var(--err-soft); color: var(--err); }
+.kpi-ok strong { color: var(--ok); }
+.kpi-bad strong, .kpi-warn strong { color: var(--err); }

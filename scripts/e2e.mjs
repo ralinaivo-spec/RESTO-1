@@ -528,7 +528,81 @@ try {
   ok((await p.evaluate(() => window.__resto1.all('expenses').length)) === 4, 'après fermeture du navigateur : dépenses conservées');
   await ctx.close();
 
-  // ---------- 13. Téléphone (écran étroit) ----------
+  // ---------- 13. Phase 7 : caisse du jour, versements, clôture et réouverture ----------
+  ({ ctx, p } = await open());
+  await p.goto(URL_);
+  await p.getByRole('heading', { name: 'Bonjour Soa' }).waitFor();
+  await loginAs('patron', 'Nouveau2026');
+  await p.getByRole('heading', { name: 'Bonjour Rado' }).waitFor();
+  await p.goto(URL_ + '#/caisse-du-jour');
+  await p.getByTestId('cash-table').waitFor();
+  ok(N(await p.getByTestId('theoretical').innerText()) === '13 500 Ar', 'solde théorique : ventes 10 500 + recette en caisse 3 000 (dépense annulée, loyer payé par le propriétaire)');
+  ok((await text(p)).includes('n’a pas été clôturée'), 'avertissement : caisse de la veille non clôturée');
+  await p.getByRole('button', { name: 'Modifier' }).click();
+  await p.getByLabel('Montant dans la caisse à l’ouverture (Ar)').fill('20 000');
+  await p.getByRole('dialog').getByRole('button', { name: 'Enregistrer' }).click();
+  await p.getByText('Fonds de caisse enregistré').first().waitFor();
+  ok(N(await p.getByTestId('theoretical').innerText()) === '33 500 Ar', 'fonds de caisse 20 000 Ar ajouté : 33 500 Ar');
+  // Versements
+  await p.goto(URL_ + '#/versements');
+  await p.getByTestId('w-due').waitFor();
+  ok(N(await p.getByTestId('w-due').innerText()) === '13 500 Ar', 'à verser cette semaine : 13 500 Ar');
+  await p.getByRole('button', { name: 'Nouveau versement' }).click();
+  await p.getByLabel('Montant versé (Ar)').fill('5 000');
+  await p.getByLabel('Reçu par').fill('Rado Rakoto');
+  await p.getByRole('button', { name: 'Enregistrer le versement' }).click();
+  await p.getByText('Versement enregistré').first().waitFor();
+  ok(N(await p.getByTestId('w-remaining').innerText()) === '8 500 Ar', 'premier versement de 5 000 Ar : reste 8 500 Ar');
+  await p.getByRole('button', { name: 'Nouveau versement' }).click();
+  await p.getByRole('button', { name: /Tout le reste/ }).click();
+  ok(await p.getByLabel('Reçu par').inputValue() === 'Rado Rakoto', 'bénéficiaire proposé : le dernier utilisé');
+  await p.getByRole('button', { name: 'Enregistrer le versement' }).click();
+  await p.getByRole('dialog').waitFor({ state: 'detached' });
+  ok(N(await p.getByTestId('w-paid').innerText()) === '13 500 Ar' && N(await p.getByTestId('w-remaining').innerText()) === '0 Ar', 'deux versements dans la semaine : tout est versé');
+  ok((await text(p)).includes('Déficit de la semaine'), 'résultat de la semaine : déficit (la part du loyer dépasse les ventes du test)');
+  ok((await p.evaluate(() => window.__resto1.all('expenses').length)) === 4, 'un versement n’est pas une dépense (aucune dépense créée)');
+  await shot(p, '27-versements');
+  // Clôture avec écart
+  await p.goto(URL_ + '#/caisse-du-jour');
+  ok(N(await p.getByTestId('theoretical').innerText()) === '20 000 Ar', 'après versements : 33 500 − 13 500 = 20 000 Ar dans la caisse');
+  await p.getByLabel('Argent compté dans la caisse (Ar)').fill('19 000');
+  ok((await text(p)).includes('Manque'), 'écart affiché avant clôture : manque');
+  await p.getByRole('button', { name: /^Clôturer la caisse/ }).click();
+  await p.getByRole('button', { name: 'Confirmer la clôture' }).click();
+  await p.getByText('Il y a un écart').waitFor();
+  ok(true, 'clôture refusée sans explication de l’écart');
+  await p.getByRole('button', { name: 'Retour' }).click();
+  await p.getByLabel(/^Remarque/).fill('Erreur de monnaie');
+  await p.getByRole('button', { name: /^Clôturer la caisse/ }).click();
+  await p.getByRole('button', { name: 'Confirmer la clôture' }).click();
+  await p.getByText('Caisse clôturée').first().waitFor();
+  ok(N(await p.getByTestId('gap').innerText()) === '−1 000 Ar', 'caisse clôturée : écart de −1 000 Ar enregistré');
+  await shot(p, '28-caisse-cloturee');
+  // Caisse clôturée : plus de vente ni de versement ce jour
+  await p.goto(URL_ + '#/caisse');
+  ok((await text(p)).includes('La caisse d’aujourd’hui est clôturée') && await p.locator('.pos-item').first().isDisabled(), 'caisse clôturée : vente impossible');
+  await p.goto(URL_ + '#/versements');
+  await p.getByRole('button', { name: 'Nouveau versement' }).click();
+  await p.getByLabel('Montant versé (Ar)').fill('1 000');
+  await p.getByRole('button', { name: 'Enregistrer le versement' }).click();
+  await p.getByText(/est clôturée/).first().waitFor();
+  ok(true, 'caisse clôturée : versement refusé');
+  await p.keyboard.press('Escape');
+  // Réouverture
+  await p.goto(URL_ + '#/caisse-du-jour');
+  await p.getByRole('button', { name: 'Rouvrir la caisse' }).click();
+  await p.getByLabel('Motif de la réouverture').fill('Vente oubliée');
+  await p.getByRole('button', { name: 'Rouvrir', exact: true }).click();
+  await p.getByText('Caisse rouverte').first().waitFor();
+  ok((await text(p)).includes('Caisse ouverte') && (await text(p)).includes('Réouverture : Vente oubliée'), 'réouverture avec motif, visible dans l’historique de la caisse');
+  await p.goto(URL_ + '#/journal');
+  await p.getByTestId('audit-table').waitFor();
+  const j7 = await text(p);
+  ok(j7.includes('Clôture de caisse') && j7.includes('Réouverture de caisse') && j7.includes('Versement'), 'journal : clôture, réouverture, versements');
+  await p.evaluate(async () => { const t = window.__resto1; await t.setMeta('session', { userId: 'u-vendeuse', since: new Date().toISOString() }); await t.setMeta('lastActivity', Date.now()); await t.setMeta('locked', false); });
+  await ctx.close();
+
+  // ---------- 14. Téléphone (écran étroit) ----------
   ({ ctx, p } = await open({ width: 390, height: 844 }));
   await p.goto(URL_);
   await p.getByRole('heading', { name: 'Bonjour Soa' }).waitFor();

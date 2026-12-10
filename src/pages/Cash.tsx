@@ -1,0 +1,287 @@
+// Caisse du jour (solde théorique, argent compté, écart, clôture, réouverture) et versements hebdomadaires.
+import { useMemo, useState } from 'react';
+import { useCan } from '../lib/auth';
+import { useTable } from '../lib/db';
+import { frDate, frDateTime, money, ymd } from '../lib/format';
+import { toCsv } from '../lib/csv';
+import { addDays } from '../lib/period';
+import { perm } from '../lib/permissions';
+import { summaryDoc } from '../lib/print';
+import { addPayout, cancelPayout, closeDay, daySummary, openingOf, reopenDay, setOpening, weekSummary, type Closing, type Payout, type PayoutInput } from '../lib/cash';
+import type { Expense } from '../lib/expenses';
+import type { Sale } from '../lib/sales';
+import { useCompany } from '../lib/settings';
+import { Icon } from '../ui/icons';
+import { Badge, Card, Notice, Sheet, TextInput, download, toast, useAction } from '../ui/kit';
+import { PeriodPicker, usePeriod } from '../ui/period';
+import { PrintDialog } from '../ui/print';
+import { MoneyField } from './Menus';
+
+function useData() {
+  const sales = useTable<Sale>('sales');
+  const expenses = useTable<Expense>('expenses');
+  const payouts = useTable<Payout>('payouts');
+  const closings = useTable<Closing>('closings');
+  return { sales, expenses, payouts, closings };
+}
+const nowTime = () => new Date().toTimeString().slice(0, 5);
+const signed = (n: number, cur: string) => (n > 0 ? '+' : '') + money(n, cur);
+
+export function DayCashPage() {
+  const c = useCompany();
+  const can = useCan();
+  const d = useData();
+  const [date, setDate] = useState(ymd());
+  const s = useMemo(() => daySummary(date, d), [date, d.sales, d.expenses, d.payouts, d.closings]);
+  const cl = d.closings.find((x) => x.date === date);
+  const op = openingOf(date, d.closings);
+  const [counted, setCounted] = useState<number | null>(null);
+  const [note, setNote] = useState('');
+  const [confirm, setConfirm] = useState(false);
+  const [reopen, setReopen] = useState(false);
+  const [editOpening, setEditOpening] = useState(false);
+  const [print, setPrint] = useState(false);
+  const open = s.status === 'open';
+  const gap = counted != null ? counted - s.theoretical : null;
+  const cur = c.currency;
+  const rows: [string, number, string?][] = [
+    ['Fonds de caisse (début de journée)', s.opening],
+    [`Ventes (${s.salesCount} ticket${s.salesCount > 1 ? 's' : ''}${s.cancelled ? `, ${s.cancelled} annulé${s.cancelled > 1 ? 's' : ''}` : ''})`, s.sales],
+    ['Recettes diverses mises dans la caisse', s.incomeCash],
+    ['Achats du jour payés par la caisse', -s.dailyPurchases],
+    ['Autres charges payées par la caisse', -s.otherCharges],
+    ['Versements au propriétaire', -s.payouts],
+  ];
+  const doc = () => summaryDoc(c, 'CAISSE DU JOUR', frDate(date + 'T12:00:00') + (open ? ' (non clôturée)' : ' - CLÔTURÉE'), [
+    { title: 'Mouvements', rows: [...rows.map(([l, v]) => [l, signed(v, cur)] as [string, string]), ['SOLDE THÉORIQUE', money(s.theoretical, cur)]] },
+    ...(s.counted != null ? [{ title: 'Clôture', rows: [['Argent compté', money(s.counted, cur)], ['Écart', signed(s.gap ?? 0, cur)], ...(cl?.note ? [['Remarque', cl.note]] : []), ['Clôturée par', cl?.closedByName ?? '']] as [string, string][] }] : []),
+  ]);
+
+  return (
+    <div className="page">
+      <header className="page-head"><h1>Caisse du jour</h1><p className="muted">Argent qui doit se trouver dans la caisse, comptage et clôture.</p></header>
+      <div className="period-nav">
+        <button type="button" className="icon-btn" aria-label="Jour précédent" onClick={() => setDate(addDays(date, -1))}>‹</button>
+        <input className="input" type="date" aria-label="Jour" value={date} onChange={(e) => e.target.value && setDate(e.target.value)} />
+        <button type="button" className="icon-btn" aria-label="Jour suivant" onClick={() => setDate(addDays(date, 1))}>›</button>
+        {open ? <Badge kind="ok">Caisse ouverte</Badge> : <Badge kind="err">Caisse clôturée</Badge>}
+      </div>
+      {open && op.from === 'none' && !op.prevClosed && <Notice kind="warn">La caisse de la veille ({frDate(op.prevDate + 'T12:00:00')}) n’a pas été clôturée : vérifiez le fonds de caisse de début de journée.</Notice>}
+      <div className="grid2">
+        <Card title="Mouvements de la journée" icon="cash">
+          <div className="cash-table" data-testid="cash-table">
+            {rows.map(([l, v], i) => (
+              <div key={l} className="ct-row">
+                <span>{l}{i === 0 && open && can(perm('cash', 'add')) && <button type="button" className="link inline small" onClick={() => setEditOpening(true)}> Modifier</button>}
+                  {i === 0 && op.from === 'previous' && <span className="small muted"> (compté à la clôture du {frDate(op.prevDate + 'T12:00:00')})</span>}</span>
+                <strong className={`num ${v < 0 ? 'neg' : ''}`}>{i === 0 ? money(v, cur) : signed(v, cur)}</strong>
+              </div>
+            ))}
+            <div className="ct-row ct-total"><span>Solde théorique</span><strong className="num" data-testid="theoretical">{money(s.theoretical, cur)}</strong></div>
+            {s.counted != null && <>
+              <div className="ct-row"><span>Argent compté</span><strong className="num">{money(s.counted, cur)}</strong></div>
+              <div className={`ct-row ${s.gap ? 'ct-bad' : 'ct-ok'}`}><span>Écart</span><strong className="num" data-testid="gap">{signed(s.gap ?? 0, cur)}</strong></div>
+            </>}
+          </div>
+          {!open && cl && <p className="small muted">Clôturée par {cl.closedByName} le {frDateTime(cl.closedAt!)}{cl.note ? ` · remarque : ${cl.note}` : ''}</p>}
+          <div className="row-end">
+            {can(perm('cash', 'print')) && <button className="btn btn-ghost" onClick={() => setPrint(true)}><Icon name="printer" /> Imprimer</button>}
+            {!open && can('cash.reopen') && <button className="btn btn-ghost" onClick={() => setReopen(true)}>Rouvrir la caisse</button>}
+          </div>
+        </Card>
+        {open && can(perm('cash', 'validate')) && (
+          <Card title="Compter et clôturer" icon="check">
+            <p className="small muted">En fin de journée, comptez les billets et pièces de la caisse et saisissez le total. Après la clôture, plus aucune vente, dépense ou versement ne peut être ajouté à ce jour sans réouverture.</p>
+            <MoneyField label="Argent compté dans la caisse (Ar)" value={counted} onChange={setCounted} placeholder="Ex. : 125 000" />
+            {gap != null && <div className={`cart-change ${gap ? 'is-bad' : ''}`}><span>{gap === 0 ? 'Aucun écart' : gap > 0 ? 'Excédent' : 'Manque'}</span><strong>{signed(gap, cur)}</strong></div>}
+            <TextInput label={gap ? 'Remarque (obligatoire en cas d’écart)' : 'Remarque (facultatif)'} value={note} onChange={(e) => setNote(e.target.value)} />
+            <div className="row-end"><button className="btn btn-primary" disabled={counted == null} onClick={() => setConfirm(true)}>Clôturer la caisse du {frDate(date + 'T12:00:00')}</button></div>
+          </Card>
+        )}
+      </div>
+      {cl?.history?.length ? (
+        <Card title="Historique de cette caisse">
+          <div className="list">{cl.history.slice().reverse().map((h, i) => <div key={i} className="list-item static"><div className="li-main"><div className="li-title">{{ close: 'Clôture', reopen: 'Réouverture', opening: 'Fonds de caisse' }[h.action]}</div><div className="li-sub">{frDateTime(h.at)} · {h.byName} · {h.detail}</div></div></div>)}</div>
+        </Card>
+      ) : null}
+      {confirm && <CloseSheet date={date} counted={counted!} note={note} s={s} onClose={() => setConfirm(false)} onDone={() => { setConfirm(false); setCounted(null); setNote(''); }} />}
+      {reopen && <ReopenSheet date={date} onClose={() => setReopen(false)} />}
+      {editOpening && <OpeningSheet date={date} current={s.opening} onClose={() => setEditOpening(false)} />}
+      {print && <PrintDialog title="Imprimer la caisse du jour" docs={[{ key: 'z', label: 'Caisse du jour', build: doc }]} onClose={() => setPrint(false)} />}
+    </div>
+  );
+}
+
+function CloseSheet({ date, counted, note, s, onClose, onDone }: { date: string; counted: number; note: string; s: ReturnType<typeof daySummary>; onClose: () => void; onDone: () => void }) {
+  const c = useCompany();
+  const a = useAction();
+  const gap = counted - s.theoretical;
+  return (
+    <Sheet title="Confirmer la clôture" onClose={onClose}>
+      <dl className="dl">
+        <div><dt>Jour</dt><dd>{frDate(date + 'T12:00:00')}</dd></div>
+        <div><dt>Solde théorique</dt><dd>{money(s.theoretical, c.currency)}</dd></div>
+        <div><dt>Argent compté</dt><dd>{money(counted, c.currency)}</dd></div>
+        <div><dt>Écart</dt><dd>{signed(gap, c.currency)}</dd></div>
+      </dl>
+      {a.error && <div className="field-error" role="alert">{a.error}</div>}
+      <div className="row-end">
+        <button className="btn btn-ghost" onClick={onClose}>Retour</button>
+        <button className="btn btn-primary" disabled={a.busy} onClick={() => a.run(async () => { await closeDay(date, counted, note, s); toast('Caisse clôturée'); onDone(); })}>Confirmer la clôture</button>
+      </div>
+    </Sheet>
+  );
+}
+function ReopenSheet({ date, onClose }: { date: string; onClose: () => void }) {
+  const [reason, setReason] = useState('');
+  const a = useAction();
+  return (
+    <Sheet title={`Rouvrir la caisse du ${frDate(date + 'T12:00:00')}`} onClose={onClose}>
+      <form className="stack" onSubmit={(e) => { e.preventDefault(); a.run(async () => { await reopenDay(date, reason); toast('Caisse rouverte'); onClose(); }); }}>
+        <Notice kind="warn">La réouverture est enregistrée dans le journal avec votre nom et le motif. Pensez à clôturer de nouveau après la correction.</Notice>
+        <TextInput label="Motif de la réouverture" value={reason} onChange={(e) => setReason(e.target.value)} required autoFocus placeholder="Ex. : vente oubliée, erreur de comptage" />
+        {a.error && <div className="field-error" role="alert">{a.error}</div>}
+        <div className="row-end"><button type="button" className="btn btn-ghost" onClick={onClose}>Retour</button><button className="btn btn-primary" disabled={a.busy}>Rouvrir</button></div>
+      </form>
+    </Sheet>
+  );
+}
+function OpeningSheet({ date, current, onClose }: { date: string; current: number; onClose: () => void }) {
+  const [v, setV] = useState<number | null>(current);
+  const a = useAction();
+  return (
+    <Sheet title="Fonds de caisse du début de journée" onClose={onClose}>
+      <form className="stack" onSubmit={(e) => { e.preventDefault(); a.run(async () => { await setOpening(date, v ?? 0); toast('Fonds de caisse enregistré'); onClose(); }); }}>
+        <MoneyField label="Montant dans la caisse à l’ouverture (Ar)" value={v} onChange={setV} autoFocus />
+        {a.error && <div className="field-error" role="alert">{a.error}</div>}
+        <div className="row-end"><button type="button" className="btn btn-ghost" onClick={onClose}>Annuler</button><button className="btn btn-primary" disabled={a.busy}>Enregistrer</button></div>
+      </form>
+    </Sheet>
+  );
+}
+
+// ---------- Versements hebdomadaires ----------
+export function PayoutsPage() {
+  const c = useCompany();
+  const can = useCan();
+  const d = useData();
+  const p = usePeriod('week');
+  const w = useMemo(() => weekSummary(p.date, d), [p.date, d.sales, d.expenses, d.payouts, d.closings]);
+  const [adding, setAdding] = useState(false);
+  const [cancelling, setCancelling] = useState<Payout | null>(null);
+  const [print, setPrint] = useState(false);
+  const cur = c.currency;
+  const cancelled = new Set(d.payouts.filter((x) => x.cancelOf).map((x) => x.cancelOf));
+  const flow: [string, number][] = [['Ventes de la semaine', w.sales], ['Recettes diverses mises en caisse', w.incomeCash], ['Dépenses payées par la caisse', -w.cashExpenses]];
+  const doc = () => summaryDoc(c, 'VERSEMENTS DE LA SEMAINE', p.label, [
+    { title: 'Argent à verser', rows: [...flow.map(([l, v]) => [l, signed(v, cur)] as [string, string]), ['À VERSER', money(w.due, cur)], ['Déjà versé', money(w.paid, cur)], [w.remaining >= 0 ? 'RESTE À VERSER' : 'TROP VERSÉ', money(Math.abs(w.remaining), cur)]] },
+    { title: 'Versements', rows: w.payouts.filter((x) => !cancelled.has(x.id)).map((x) => [`${x.date.slice(8)}/${x.date.slice(5, 7)} ${x.time} ${x.receivedBy}`, money(x.amount, cur)]) },
+    { title: 'Résultat de la semaine', rows: [['Ventes + recettes', money(w.sales + w.income, cur)], ['Charges imputées', money(-w.chargesImputed, cur)], [w.result >= 0 ? 'EXCÉDENT' : 'DÉFICIT', money(w.result, cur)]] },
+  ]);
+  const exportCsv = () => download(toCsv([['Date', 'Heure', 'Montant', 'Reçu par', 'Remarque', 'Saisi par', 'Statut'],
+    ...d.payouts.filter((x) => !x.cancelOf && x.date >= w.range.from && x.date <= w.range.to).map((x) => [x.date, x.time, x.amount, x.receivedBy, x.note, x.byName ?? '', cancelled.has(x.id) ? 'Annulé' : 'Valide'])]), `versements-${w.range.from}.csv`);
+
+  return (
+    <div className="page">
+      <header className="page-head"><h1>Versements</h1><p className="muted">Semaine de versement du lundi au dimanche. Plusieurs versements possibles par semaine. Un versement n’est pas une dépense.</p></header>
+      <div className="row-between">
+        <PeriodPicker p={p} kinds={['week']} />
+        {can(perm('payouts', 'add')) && <button className="btn btn-primary" onClick={() => setAdding(true)}><Icon name="wallet" /> Nouveau versement</button>}
+      </div>
+      <div className="kpis">
+        <div className="kpi"><span>À verser pour la semaine</span><strong data-testid="w-due">{money(w.due, cur)}</strong></div>
+        <div className="kpi"><span>Déjà versé</span><strong data-testid="w-paid">{money(w.paid, cur)}</strong></div>
+        <div className={`kpi ${w.remaining < 0 ? 'kpi-warn' : ''}`}><span>{w.remaining >= 0 ? 'Reste à verser' : 'Trop versé'}</span><strong data-testid="w-remaining">{money(Math.abs(w.remaining), cur)}</strong></div>
+        <div className={`kpi ${w.result >= 0 ? 'kpi-ok' : 'kpi-bad'}`}><span>{w.result >= 0 ? 'Excédent de la semaine' : 'Déficit de la semaine'}</span><strong data-testid="w-result">{money(w.result, cur)}</strong></div>
+      </div>
+      <div className="grid2">
+        <Card title="Argent à verser" icon="cash">
+          <div className="cash-table">
+            {flow.map(([l, v]) => <div key={l} className="ct-row"><span>{l}</span><strong className={`num ${v < 0 ? 'neg' : ''}`}>{signed(v, cur)}</strong></div>)}
+            <div className="ct-row ct-total"><span>À verser</span><strong className="num">{money(w.due, cur)}</strong></div>
+            <div className="ct-row"><span>Versements de la semaine</span><strong className="num neg">{signed(-w.paid, cur)}</strong></div>
+            <div className="ct-row ct-total"><span>{w.remaining >= 0 ? 'Reste à verser' : 'Trop versé'}</span><strong className="num">{money(Math.abs(w.remaining), cur)}</strong></div>
+            {w.closedDays > 0 && <div className="ct-row"><span className="small muted">Écarts de caisse constatés ({w.closedDays} clôture{w.closedDays > 1 ? 's' : ''})</span><span className="num small">{signed(w.gaps, cur)}</span></div>}
+          </div>
+        </Card>
+        <Card title="Résultat de la semaine" icon="journal">
+          <div className="cash-table">
+            <div className="ct-row"><span>Ventes</span><strong className="num">{money(w.sales, cur)}</strong></div>
+            <div className="ct-row"><span>Recettes diverses</span><strong className="num">{signed(w.income, cur)}</strong></div>
+            <div className="ct-row"><span>Charges de la semaine (achats du jour, part des achats de la semaine et des charges du mois, quel que soit le payeur)</span><strong className="num neg">{signed(-w.chargesImputed, cur)}</strong></div>
+            <div className={`ct-row ct-total ${w.result >= 0 ? 'ct-ok' : 'ct-bad'}`}><span>{w.result >= 0 ? 'Excédent' : 'Déficit'}</span><strong className="num">{money(w.result, cur)}</strong></div>
+          </div>
+        </Card>
+      </div>
+      <Card title="Versements de la semaine" icon="wallet">
+        <div className="list" data-testid="payout-list">
+          {w.payouts.length === 0 && <div className="empty">Aucun versement cette semaine.</div>}
+          {w.payouts.map((x) => (
+            <div key={x.id} className={`list-item static ${cancelled.has(x.id) ? 'off' : ''}`}>
+              <div className="li-main"><div className="li-title">{money(x.amount, cur)} · reçu par {x.receivedBy} {cancelled.has(x.id) && <Badge kind="err">Annulé</Badge>}</div>
+                <div className="li-sub">{frDate(x.date + 'T12:00:00')} {x.time} · saisi par {x.byName}{x.note ? ` · ${x.note}` : ''}</div></div>
+              {!cancelled.has(x.id) && can(perm('payouts', 'delete')) && <button className="btn btn-ghost btn-sm" onClick={() => setCancelling(x)}>Annuler</button>}
+            </div>
+          ))}
+        </div>
+      </Card>
+      <Card title="Jour par jour">
+        <div className="table-wrap"><table className="t">
+          <thead><tr><th>Jour</th><th className="r">Ventes</th><th className="r">Dépenses caisse</th><th className="r">Versements</th><th>Caisse</th><th className="r">Écart</th></tr></thead>
+          <tbody>{w.days.map((x) => (
+            <tr key={x.date}><td>{['Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam', 'Dim'][w.days.indexOf(x)]} {x.date.slice(8)}/{x.date.slice(5, 7)}</td>
+              <td className="r num">{money(x.sales, cur)}</td><td className="r num">{money(x.cashExpenses, cur)}</td><td className="r num">{money(x.payouts, cur)}</td>
+              <td>{x.status === 'closed' ? <Badge kind="ok">Clôturée</Badge> : x.status === 'open' ? <Badge kind="warn">Ouverte</Badge> : <span className="muted">—</span>}</td>
+              <td className="r num">{x.gap != null ? signed(x.gap, cur) : ''}</td></tr>
+          ))}</tbody>
+        </table></div>
+      </Card>
+      <div className="row-end">
+        {can(perm('payouts', 'print')) && <button className="btn btn-ghost" onClick={() => setPrint(true)}><Icon name="printer" /> Imprimer</button>}
+        {can(perm('payouts', 'export')) && <button className="btn btn-ghost" onClick={exportCsv}><Icon name="download" /> Exporter (CSV)</button>}
+      </div>
+      {adding && <PayoutForm remaining={Math.max(0, w.remaining)} names={[...new Set(d.payouts.map((x) => x.receivedBy))]} onClose={() => setAdding(false)} />}
+      {cancelling && <CancelPayoutSheet payout={cancelling} onClose={() => setCancelling(null)} />}
+      {print && <PrintDialog title="Imprimer les versements" docs={[{ key: 'w', label: 'Semaine', build: doc }]} onClose={() => setPrint(false)} />}
+    </div>
+  );
+}
+
+function PayoutForm({ remaining, names, onClose }: { remaining: number; names: string[]; onClose: () => void }) {
+  const c = useCompany();
+  const [x, setX] = useState<PayoutInput>({ date: ymd(), time: nowTime(), amount: null, receivedBy: names[0] ?? '', note: '' });
+  const [k, setK] = useState(0);
+  const a = useAction();
+  return (
+    <Sheet title="Nouveau versement" onClose={onClose}>
+      <form className="stack" onSubmit={(e) => { e.preventDefault(); a.run(async () => { await addPayout(x); toast('Versement enregistré'); onClose(); }); }}>
+        <div className="grid2 tight">
+          <TextInput label="Date" type="date" value={x.date} onChange={(e) => setX({ ...x, date: e.target.value })} required />
+          <TextInput label="Heure" type="time" value={x.time} onChange={(e) => setX({ ...x, time: e.target.value })} required />
+        </div>
+        <MoneyField key={k} label="Montant versé (Ar)" value={x.amount} onChange={(v) => setX({ ...x, amount: v })} required autoFocus />
+        {remaining > 0 && <div className="chips"><button type="button" className="chip" onClick={() => { setX({ ...x, amount: remaining }); setK(k + 1); }}>Tout le reste : {money(remaining, c.currency)}</button></div>}
+        <TextInput label="Reçu par" list="payees" value={x.receivedBy} onChange={(e) => setX({ ...x, receivedBy: e.target.value })} required placeholder="Ex. : M. Rakoto (propriétaire)" />
+        <datalist id="payees">{names.map((n) => <option key={n} value={n} />)}</datalist>
+        <TextInput label="Remarque (facultatif)" value={x.note} onChange={(e) => setX({ ...x, note: e.target.value })} placeholder="Ex. : versement de mi-semaine" />
+        {a.error && <div className="field-error" role="alert">{a.error}</div>}
+        <div className="row-end"><button type="button" className="btn btn-ghost" onClick={onClose}>Annuler</button><button className="btn btn-primary" disabled={a.busy}>Enregistrer le versement</button></div>
+      </form>
+    </Sheet>
+  );
+}
+function CancelPayoutSheet({ payout, onClose }: { payout: Payout; onClose: () => void }) {
+  const c = useCompany();
+  const [reason, setReason] = useState('');
+  const a = useAction();
+  return (
+    <Sheet title="Annuler le versement" onClose={onClose}>
+      <form className="stack" onSubmit={(e) => { e.preventDefault(); a.run(async () => { await cancelPayout(payout.id, reason); toast('Versement annulé'); onClose(); }); }}>
+        <p>Versement de <strong>{money(payout.amount, c.currency)}</strong> du {frDate(payout.date + 'T12:00:00')} à {payout.receivedBy}.</p>
+        <TextInput label="Motif de l’annulation" value={reason} onChange={(e) => setReason(e.target.value)} required autoFocus />
+        {a.error && <div className="field-error" role="alert">{a.error}</div>}
+        <div className="row-end"><button type="button" className="btn btn-ghost" onClick={onClose}>Retour</button><button className="btn btn-primary danger-fill" disabled={a.busy}>Confirmer l’annulation</button></div>
+      </form>
+    </Sheet>
+  );
+}

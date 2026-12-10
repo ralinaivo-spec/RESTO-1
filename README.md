@@ -17,7 +17,7 @@ Construit sur les bonnes pratiques de [TSENA-1](https://github.com/ralinaivo-spe
 | 4 | Menus et menu du jour | ✅ en ligne |
 | 5 | Ventes et tickets de caisse (caisse tactile, tickets 58/80 mm, annulation autorisée) | ✅ en ligne |
 | 6 | Achats, dépenses, recettes diverses, catégories personnalisables | ✅ en ligne |
-| 7 | Caisse journalière et versements hebdomadaires (lundi → dimanche) | |
+| 7 | Caisse journalière (clôture, réouverture) et versements hebdomadaires (lundi → dimanche) | ✅ en ligne |
 | 8 | Rapports financiers et tableaux de bord | |
 | 9 | Synchronisation en ligne (Supabase) | |
 | 10 | Sauvegarde, restauration et sécurité | |

@@ -14,7 +14,7 @@ export function usePeriod(initial: PeriodKind = 'day') {
 export function PeriodPicker({ p, kinds = ['day', 'week', 'month', 'year'] }: { p: ReturnType<typeof usePeriod>; kinds?: PeriodKind[] }) {
   return (
     <div className="period">
-      <Segmented label="Période" value={p.kind} onChange={p.setKind} options={PERIODS.filter((x) => kinds.includes(x.value))} />
+      {kinds.length > 1 && <Segmented label="Période" value={p.kind} onChange={p.setKind} options={PERIODS.filter((x) => kinds.includes(x.value))} />}
       <div className="period-nav">
         <button type="button" className="icon-btn" aria-label="Période précédente" onClick={() => p.setDate(shift(p.kind, p.date, -1))}>‹</button>
         <input className="input" type="date" aria-label="Date" value={p.date} onChange={(e) => e.target.value && p.setDate(e.target.value)} />

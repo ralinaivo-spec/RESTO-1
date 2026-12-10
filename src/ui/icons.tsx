@@ -30,6 +30,8 @@ const P: Record<string, string> = {
   journal: 'M6 3h11a2 2 0 0 1 2 2v16H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2ZM8 8h7M8 12h7M8 16h4',
   cash: 'M3 7h18v10H3zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM6 10v.01M18 14v.01',
   wallet: 'M4 7a2 2 0 0 1 2-2h12v4M4 7v11a2 2 0 0 0 2 2h14V9H6a2 2 0 0 1-2-2ZM16 14.5h.01',
+  safe: 'M4 4h16v15H4zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM7 19v2M17 19v2',
+  send: 'M4 12h14M13 6l6 6-6 6',
   list: 'M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01',
   trash: 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13',
 };
