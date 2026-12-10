@@ -1,6 +1,7 @@
-// Accueil : adapté au rôle. Les modules (ventes, dépenses, caisse…) s'ajouteront ici au fil des phases.
+// Accueil : tableau de bord adapté au rôle (vendeuse : ses ventes ; gérante et responsables : chiffres, graphiques, alertes).
 import { useEffect, useState } from 'react';
 import { roleOf, useCurrentUser } from '../lib/auth';
+import { Dashboard } from './Dashboard';
 import { outboxCount } from '../lib/db';
 import { SUPERADMIN_ROLE, ADMIN_ROLE } from '../lib/permissions';
 import { useCompany } from '../lib/settings';
@@ -11,7 +12,7 @@ import { Card, Notice, useOnline } from '../ui/kit';
 const PHASES = [
   ['Analyse et architecture', true], ['Interface et paramètres généraux', true], ['Utilisateurs et permissions', true],
   ['Menus et menu du jour', true], ['Ventes et tickets de caisse', true], ['Achats et dépenses', true],
-  ['Caisse et versements hebdomadaires', true], ['Rapports et tableaux de bord', false], ['Synchronisation en ligne', false],
+  ['Caisse et versements hebdomadaires', true], ['Rapports et tableaux de bord', true], ['Synchronisation en ligne', false],
   ['Sauvegarde, restauration et sécurité', false], ['Tests complets et mise en service', false],
 ] as const;
 
@@ -48,6 +49,7 @@ export function HomePage() {
         <h1>Bonjour {u.fullName.split(' ')[0]}</h1>
         <div className="muted">{role?.name ?? 'Rôle inconnu'} · {c.name}</div>
       </header>
+      <Dashboard />
       <div className="grid2">
         <DeviceCard />
         {admin ? (
@@ -56,11 +58,7 @@ export function HomePage() {
               {PHASES.map(([label, done], i) => <li key={label} className={done ? 'done' : ''}>{done ? <Icon name="check" size={16} /> : <span className="num">{i + 1}</span>} {label}</li>)}
             </ol>
           </Card>
-        ) : (
-          <Card title="Bienvenue" icon="plate">
-            <Notice>L'interface de vente arrive à la phase 5. Pour l'instant, vous pouvez changer votre mot de passe dans « Mon compte ».</Notice>
-          </Card>
-        )}
+        ) : null}
       </div>
     </div>
   );

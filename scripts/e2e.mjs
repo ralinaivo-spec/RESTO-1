@@ -602,7 +602,38 @@ try {
   await p.evaluate(async () => { const t = window.__resto1; await t.setMeta('session', { userId: 'u-vendeuse', since: new Date().toISOString() }); await t.setMeta('lastActivity', Date.now()); await t.setMeta('locked', false); });
   await ctx.close();
 
-  // ---------- 14. Téléphone (écran étroit) ----------
+  // ---------- 14. Phase 8 : tableaux de bord et rapports ----------
+  ({ ctx, p } = await open());
+  await p.goto(URL_);
+  await p.getByRole('heading', { name: 'Bonjour Soa' }).waitFor();
+  await p.getByTestId('dashboard').waitFor();
+  ok(N(await p.getByTestId('my-sales').innerText()) === '10 500 Ar' && (await text(p)).includes('Mes derniers tickets'), 'tableau de bord vendeuse : ses ventes du jour et ses derniers tickets');
+  ok(!(await text(p)).includes('Reste à verser'), 'vendeuse : pas de chiffres de caisse ni de versements');
+  await loginAs('patron', 'Nouveau2026');
+  await p.getByRole('heading', { name: 'Bonjour Rado' }).waitFor();
+  await p.getByTestId('dashboard').waitFor();
+  ok(N(await p.getByTestId('d-cash').innerText()) === '20 000 Ar' && N(await p.getByTestId('d-remaining').innerText()) === '0 Ar', 'tableau de bord responsable : caisse théorique 20 000 Ar, rien à verser');
+  ok(await p.locator('[data-testid="dashboard"] .chart svg').count() === 1, 'tableau de bord : graphique ventes / charges');
+  await shot(p, '29-tableau-de-bord');
+  await p.goto(URL_ + '#/rapports');
+  await p.getByTestId('report-kpis').waitFor();
+  const chargesW = Math.round(300000 * inMonth / dim);
+  ok(N(await p.getByTestId('r-sales').innerText()) === '10 500 Ar' && N(await p.getByTestId('r-charges').innerText()) === g(chargesW), 'rapport de la semaine : ventes 10 500 Ar, charges = part du loyer');
+  const res8 = 13500 - chargesW;
+  ok(N(await p.getByTestId('r-result').innerText()) === (res8 < 0 ? '−' : '') + g(Math.abs(res8)), 'rapport : bénéfice ou perte = ventes + recettes − charges');
+  await p.locator('.chart svg rect[fill="transparent"]').nth(((new Date().getDay() + 6) % 7)).hover();
+  ok((await p.locator('.tooltip').innerText()).includes('Ventes'), 'graphique : info-bulle au survol');
+  const [dl] = await Promise.all([p.waitForEvent('download'), p.getByRole('button', { name: 'Exporter (CSV)' }).click()]);
+  ok(dl.suggestedFilename().startsWith('rapport-'), 'export CSV du rapport : ' + dl.suggestedFilename());
+  await shot(p, '30-rapport-semaine');
+  await p.getByRole('radio', { name: 'Année' }).click();
+  ok(await p.locator('.chart svg rect[fill="transparent"]').count() === 12 && N(await p.getByTestId('r-sales').innerText()) === '10 500 Ar', 'rapport annuel : 12 mois');
+  await p.getByRole('radio', { name: 'Mois' }).click();
+  ok(N(await p.getByTestId('r-charges').innerText()) === '300 000 Ar', 'rapport du mois : loyer entier');
+  await p.evaluate(async () => { const t = window.__resto1; await t.setMeta('session', { userId: 'u-vendeuse', since: new Date().toISOString() }); await t.setMeta('lastActivity', Date.now()); await t.setMeta('locked', false); });
+  await ctx.close();
+
+  // ---------- 15. Téléphone (écran étroit) ----------
   ({ ctx, p } = await open({ width: 390, height: 844 }));
   await p.goto(URL_);
   await p.getByRole('heading', { name: 'Bonjour Soa' }).waitFor();

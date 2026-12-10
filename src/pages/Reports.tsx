@@ -1,0 +1,119 @@
+// Rapports financiers : jour, semaine (lundi → dimanche), mois, année. PDF par l'impression, CSV pour Excel.
+import { useMemo, useState } from 'react';
+import { useCan } from '../lib/auth';
+import { useTable } from '../lib/db';
+import { money } from '../lib/format';
+import { toCsv } from '../lib/csv';
+import { perm } from '../lib/permissions';
+import { summaryDoc } from '../lib/print';
+import { buildReport, reportRows, type Report } from '../lib/reports';
+import type { Closing, Payout } from '../lib/cash';
+import type { Expense } from '../lib/expenses';
+import type { Sale } from '../lib/sales';
+import { useCompany, type Company } from '../lib/settings';
+import { BarChart, HBars } from '../ui/charts';
+import { Icon } from '../ui/icons';
+import { Card, download } from '../ui/kit';
+import { PeriodPicker, usePeriod } from '../ui/period';
+import { PrintDialog } from '../ui/print';
+
+export function useReportData() {
+  const sales = useTable<Sale>('sales');
+  const expenses = useTable<Expense>('expenses');
+  const payouts = useTable<Payout>('payouts');
+  const closings = useTable<Closing>('closings');
+  return { sales, expenses, payouts, closings };
+}
+const signed = (n: number, cur: string) => (n > 0 ? '+' : '') + money(n, cur);
+
+export function ReportsPage() {
+  const c = useCompany();
+  const can = useCan();
+  const d = useReportData();
+  const p = usePeriod('week');
+  const rep = useMemo(() => buildReport(p.range, d), [p.range.from, p.range.to, d.sales, d.expenses, d.payouts, d.closings]);
+  const [ticket, setTicket] = useState(false);
+  const cur = c.currency;
+  const title = `Rapport · ${p.label}`;
+  return (
+    <div className="page report">
+      <header className="page-head"><h1>Rapports</h1><p className="muted">Ventes, charges, bénéfice et trésorerie pour la période choisie.</p></header>
+      <div className="row-between">
+        <PeriodPicker p={p} />
+        <div className="row-wrap no-print">
+          {can(perm('reports', 'print')) && <button className="btn btn-ghost" onClick={() => window.print()}><Icon name="printer" /> Imprimer / PDF</button>}
+          {can(perm('reports', 'print')) && <button className="btn btn-ghost" onClick={() => setTicket(true)}><Icon name="receipt" /> Ticket résumé</button>}
+          {can(perm('reports', 'export')) && <button className="btn btn-ghost" onClick={() => download(toCsv(reportRows(rep, p.label)), `rapport-${p.range.from}_${p.range.to}.csv`)}><Icon name="download" /> Exporter (CSV)</button>}
+        </div>
+      </div>
+      <h2 className="print-only">{c.name} · {title}</h2>
+      <ReportBody rep={rep} cur={cur} />
+      {ticket && <PrintDialog title="Imprimer le résumé" docs={[{ key: 'r', label: 'Résumé', build: () => reportDoc(c, rep, p.label) }]} onClose={() => setTicket(false)} />}
+    </div>
+  );
+}
+
+export function reportDoc(c: Company, rep: Report, label: string) {
+  const cur = c.currency;
+  return summaryDoc(c, 'RAPPORT', label, [
+    { title: 'Résultat', rows: [['Ventes', money(rep.recap.total, cur)], ['Recettes diverses', money(rep.expenses.income, cur)], ['Charges imputées', money(-rep.expenses.imputed, cur)], [rep.result >= 0 ? 'BÉNÉFICE' : 'PERTE', money(rep.result, cur)]] },
+    { title: 'Caisse', rows: [['Dépenses payées par la caisse', money(rep.expenses.byCash, cur)], ['Versements', money(rep.payouts, cur)], ['Écarts de caisse', money(rep.gaps, cur)]] },
+    { title: 'Charges par catégorie', rows: rep.chargesByCategory.map((x) => [x.name, money(x.total, cur)]) },
+    { title: 'Menus les plus vendus', rows: rep.recap.byItem.slice(0, 10).map((i) => [`${i.qty} x ${i.name}`, money(i.total, cur)]) },
+  ]);
+}
+
+export function ReportBody({ rep, cur, compact }: { rep: Report; cur: string; compact?: boolean }) {
+  const r = rep.recap;
+  return (
+    <>
+      <div className="kpis" data-testid="report-kpis">
+        <div className="kpi"><span>Ventes</span><strong data-testid="r-sales">{money(r.total, cur)}</strong><small className="muted">{r.count} vente{r.count > 1 ? 's' : ''} · ticket moyen {money(r.average, cur)}</small></div>
+        <div className="kpi"><span>Charges de la période</span><strong data-testid="r-charges">{money(rep.expenses.imputed, cur)}</strong><small className="muted">part des achats de la semaine et des charges du mois incluse</small></div>
+        <div className={`kpi ${rep.result >= 0 ? 'kpi-ok' : 'kpi-bad'}`}><span>{rep.result >= 0 ? 'Bénéfice' : 'Perte'}</span><strong data-testid="r-result">{money(rep.result, cur)}</strong><small className="muted">ventes + recettes − charges</small></div>
+        <div className="kpi"><span>Versements</span><strong>{money(rep.payouts, cur)}</strong><small className="muted">{r.cancelledCount} vente{r.cancelledCount > 1 ? 's' : ''} annulée{r.cancelledCount > 1 ? 's' : ''}</small></div>
+      </div>
+      <Card title={rep.series.length > 31 || rep.series[0]?.key.length === 7 ? 'Ventes et charges par mois' : 'Ventes et charges par jour'} icon="chart">
+        <BarChart title="Ventes et charges imputées" currency={cur}
+          series={[{ name: 'Ventes', color: 'var(--series-1)' }, { name: 'Charges imputées', color: 'var(--series-2)' }]}
+          data={rep.series.map((b) => ({ label: b.label, values: [b.sales, b.charges] }))} />
+      </Card>
+      {!compact && (
+        <div className="grid2">
+          <Card title="Compte de résultat">
+            <div className="cash-table">
+              <div className="ct-row"><span>Ventes</span><strong className="num">{money(r.total, cur)}</strong></div>
+              <div className="ct-row"><span>Recettes diverses</span><strong className="num">{signed(rep.expenses.income, cur)}</strong></div>
+              {rep.chargesByCategory.map((x) => <div key={x.name} className="ct-row"><span>{x.name}</span><strong className="num neg">{signed(-x.total, cur)}</strong></div>)}
+              <div className={`ct-row ct-total ${rep.result >= 0 ? 'ct-ok' : 'ct-bad'}`}><span>{rep.result >= 0 ? 'Bénéfice' : 'Perte'}</span><strong className="num">{money(rep.result, cur)}</strong></div>
+            </div>
+          </Card>
+          <Card title="Argent de la caisse">
+            <div className="cash-table">
+              <div className="ct-row"><span>Ventes encaissées</span><strong className="num">{signed(r.total, cur)}</strong></div>
+              <div className="ct-row"><span>Recettes mises en caisse</span><strong className="num">{signed(rep.expenses.incomeCash, cur)}</strong></div>
+              <div className="ct-row"><span>Dépenses payées par la caisse</span><strong className="num neg">{signed(-rep.expenses.byCash, cur)}</strong></div>
+              <div className="ct-row"><span>Versements au propriétaire</span><strong className="num neg">{signed(-rep.payouts, cur)}</strong></div>
+              <div className="ct-row ct-total"><span>Reste dans la caisse sur la période</span><strong className="num">{signed(rep.cashFlow, cur)}</strong></div>
+              <div className="ct-row"><span className="small muted">Payé directement par le propriétaire (hors caisse)</span><span className="num small">{money(rep.expenses.byOwner, cur)}</span></div>
+              {rep.closedDays > 0 && <div className="ct-row"><span className="small muted">Écarts de caisse ({rep.closedDays} clôture{rep.closedDays > 1 ? 's' : ''})</span><span className="num small">{signed(rep.gaps, cur)}</span></div>}
+            </div>
+          </Card>
+          <Card title="Menus les plus vendus">
+            {r.byItem.length ? <HBars title="Menus les plus vendus" color="var(--series-1)" currency={cur} rows={r.byItem.slice(0, 8).map((i) => ({ label: i.name, sub: `× ${i.qty}`, value: i.total }))} /> : <div className="empty">Aucune vente.</div>}
+          </Card>
+          <Card title="Ventes par type et par vendeur">
+            <div className="table-wrap"><table className="t" data-testid="r-types">
+              <thead><tr><th>Type</th><th className="r">Qté</th><th className="r">Montant</th></tr></thead>
+              <tbody>{r.byType.map((t) => <tr key={t.name}><td>{t.name}</td><td className="r num">{t.qty}</td><td className="r num">{money(t.total, cur)}</td></tr>)}</tbody>
+            </table></div>
+            <div className="table-wrap"><table className="t">
+              <thead><tr><th>Vendeur</th><th className="r">Ventes</th><th className="r">Montant</th></tr></thead>
+              <tbody>{r.bySeller.map((s) => <tr key={s.name}><td>{s.name}</td><td className="r num">{s.count}</td><td className="r num">{money(s.total, cur)}</td></tr>)}</tbody>
+            </table></div>
+          </Card>
+        </div>
+      )}
+    </>
+  );
+}

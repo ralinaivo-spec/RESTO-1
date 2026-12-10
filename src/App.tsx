@@ -17,6 +17,7 @@ import { PosPage } from './pages/Pos';
 import { SalesPage } from './pages/Sales';
 import { ExpensesPage } from './pages/Expenses';
 import { DayCashPage, PayoutsPage } from './pages/Cash';
+import { ReportsPage } from './pages/Reports';
 import { Icon } from './ui/icons';
 import { Sheet, Toasts, useOnline } from './ui/kit';
 
@@ -32,6 +33,7 @@ const NAV: NavItem[] = [
   { path: '/depenses', label: 'Dépenses', icon: 'wallet', show: (u) => can(u, perm('expenses', 'view')) },
   { path: '/caisse-du-jour', label: 'Caisse du jour', icon: 'safe', show: (u) => can(u, perm('cash', 'view')) },
   { path: '/versements', label: 'Versements', icon: 'send', show: (u) => can(u, perm('payouts', 'view')) },
+  { path: '/rapports', label: 'Rapports', icon: 'chart', show: (u) => can(u, perm('reports', 'view')) },
   { path: '/menu-du-jour', label: 'Menu du jour', icon: 'plate', show: (u) => can(u, perm('dayMenu', 'view')) },
   { path: '/menus', label: 'Menus et prix', icon: 'list', show: (u) => can(u, perm('menus', 'view')) },
   { path: '/utilisateurs', label: 'Utilisateurs', icon: 'users', show: (u) => can(u, perm('users', 'view')) },
@@ -103,6 +105,7 @@ function Shell({ user, onRecoveryCode }: { user: User; onRecoveryCode: (code: st
   else if (current.path === '/depenses') page = <ExpensesPage />;
   else if (current.path === '/caisse-du-jour') page = <DayCashPage />;
   else if (current.path === '/versements') page = <PayoutsPage />;
+  else if (current.path === '/rapports') page = <ReportsPage />;
   else if (current.path === '/menu-du-jour') page = <DayMenuPage />;
   else if (current.path === '/journal') page = <JournalPage />;
   else if (current.path === '/compte') page = <AccountPage onRecoveryCode={onRecoveryCode} />;
