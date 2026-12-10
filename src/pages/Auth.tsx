@@ -289,12 +289,10 @@ function LoginFoot() {
   const [credits, setCredits] = useState(false);
   return (
     <div className="lg-foot">
-      {(c.phone || c.address) && (
-        <div className="lb-contact">
-          {c.phone && <span><b>Contact</b> {c.phone}</span>}
-          {c.address && <span><b>Adresse</b> {c.address}</span>}
-        </div>
-      )}
+      <div className="lb-contact" data-testid="login-contact">
+        <span><b>Contact :</b> {c.phone?.trim() || <i className="lb-empty">à renseigner dans Paramètres</i>}</span>
+        <span><b>Adresse :</b> {c.address?.trim() || <i className="lb-empty">à renseigner dans Paramètres</i>}</span>
+      </div>
       <div className="lg-links">
         <button type="button" className="link small lg-credits" onClick={() => setCredits(true)}>Crédits photos</button>
       </div>

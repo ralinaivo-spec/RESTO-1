@@ -2,7 +2,7 @@
 import { useState } from 'react';
 import { audit, useCan } from '../lib/auth';
 import { useMeta } from '../lib/db';
-import { CLOUD_KEY, CLOUD_URL } from '../lib/cloudDefaults';
+import { CLOUD_EMAIL, CLOUD_KEY, CLOUD_URL } from '../lib/cloudDefaults';
 import { frDateTime } from '../lib/format';
 import { perm } from '../lib/permissions';
 import { connectCloud, disconnectCloud, syncNow, useSyncStatus, type SyncLogLine } from '../lib/sync';
@@ -10,20 +10,31 @@ import { Icon } from '../ui/icons';
 import { Badge, Card, Notice, PasswordInput, Sheet, TextInput, toast, useAction } from '../ui/kit';
 
 /** Formulaire « Relier cet appareil » : e-mail et mot de passe du compte cloud du restaurant. */
+export const isEmail = (v: string) => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v.trim());
+
 export function CloudJoinForm({ onDone, submitLabel = 'Relier cet appareil' }: { onDone?: () => void; submitLabel?: string }) {
-  const [email, setEmail] = useState('');
+  const [email, setEmail] = useState(CLOUD_EMAIL);
   const [pwd, setPwd] = useState('');
+  const [touched, setTouched] = useState(false);
   const [adv, setAdv] = useState(false);
   const [url, setUrl] = useState(CLOUD_URL);
   const [key, setKey] = useState(CLOUD_KEY);
   const a = useAction();
+  const emailError = touched && email && !isEmail(email) ? 'Adresse e-mail invalide : elle doit ressembler à nom@exemple.com (ce n’est pas le nom d’utilisateur de la caisse).' : null;
+  // Champs à part (noms distincts, saisie automatique coupée) : le navigateur ne doit pas y mettre l'identifiant
+  // ni le mot de passe de connexion à RESTO-1, qui sont différents du compte cloud.
   return (
-    <form className="stack" onSubmit={(e) => { e.preventDefault(); a.run(async () => { await connectCloud(url, key, email, pwd); toast('Appareil relié : les données arrivent…'); onDone?.(); }); }}>
-      <TextInput label="E-mail du compte cloud du restaurant" type="email" autoCapitalize="none" value={email} onChange={(e) => setEmail(e.target.value)} required />
-      <PasswordInput label="Mot de passe du compte cloud" value={pwd} onChange={(e) => setPwd(e.target.value)} required autoComplete="off" />
+    <form className="stack" autoComplete="off" data-testid="cloud-join" onSubmit={(e) => { e.preventDefault(); setTouched(true); a.run(async () => {
+      if (!isEmail(email)) throw new Error('Adresse e-mail invalide : saisissez l’e-mail du compte cloud du restaurant (ex. : nom@gmail.com).');
+      await connectCloud(url, key, email.trim(), pwd); toast('Appareil relié : les données arrivent…'); onDone?.();
+    }); }}>
+      <TextInput label="E-mail du compte cloud du restaurant" type="email" name="cloud-email" inputMode="email" autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false}
+        value={email} onChange={(e) => setEmail(e.target.value)} onBlur={() => setTouched(true)} required error={emailError} />
+      <PasswordInput label="Mot de passe du compte cloud" name="cloud-password" value={pwd} onChange={(e) => setPwd(e.target.value)} required autoComplete="new-password" data-lpignore="true" data-1p-ignore="true"
+        hint="Le mot de passe du compte cloud, pas celui de votre connexion à la caisse." />
       {adv ? <>
-        <TextInput label="Adresse du projet" value={url} onChange={(e) => setUrl(e.target.value)} autoCapitalize="none" />
-        <TextInput label="Clé publique" value={key} onChange={(e) => setKey(e.target.value)} autoCapitalize="none" autoComplete="off" />
+        <TextInput label="Adresse du projet" name="cloud-url" value={url} onChange={(e) => setUrl(e.target.value)} autoCapitalize="none" autoComplete="off" />
+        <TextInput label="Clé publique" name="cloud-key" value={key} onChange={(e) => setKey(e.target.value)} autoCapitalize="none" autoComplete="off" />
       </> : <button type="button" className="link small" onClick={() => setAdv(true)}>Réglages avancés (autre projet)</button>}
       {a.error && <Notice kind="error">{a.error}</Notice>}
       <div><button className="btn btn-primary" disabled={a.busy || !email || !pwd}><Icon name="cloud" /> {a.busy ? 'Connexion…' : submitLabel}</button></div>

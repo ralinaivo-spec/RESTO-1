@@ -1005,6 +1005,7 @@ try {
   await p.getByRole('button', { name: 'Se déconnecter' }).click();
   await p.getByTestId('login-banner').waitFor();
   const ban = N(await p.getByTestId('login-banner').innerText());
+  ok(await p.getByTestId('login-contact').isVisible() && /contact :/i.test(N(await p.getByTestId('login-contact').innerText())), 'écran de connexion : ligne « Contact : … Adresse : … » visible');
   ok(ban.includes('Chez Fara') && ban.includes('034 12 345 67') && /Analakely/i.test(ban), 'écran de connexion : nom, téléphone et adresse du restaurant (tirés des paramètres)');
   ok(await p.locator('.lg-art .lg-strip img.dish').count() === 4 && await p.locator('.lg-art .lg-c img.dish').count() === 4 && await p.locator('.lg-art .lg-pill').count() === 1, 'écran de connexion : composition du modèle (bande de 4 photos, 4 assiettes en cercles, pilule du plat vedette)');
   const bg = await p.evaluate(() => getComputedStyle(document.querySelector('.lg-bg')).clipPath);
@@ -1024,6 +1025,11 @@ try {
     ok(N(await p.getByTestId('login-cloud').innerText()).includes('Relier cet appareil au cloud'), 'écran de connexion : bouton « Relier cet appareil au cloud » sous le formulaire');
     await p.getByTestId('login-cloud').click();
     ok(await p.getByRole('dialog').getByLabel('E-mail du compte cloud du restaurant').count() === 1, 'écran de connexion : « Relier cet appareil » ouvre le formulaire du cloud');
+    const em = p.getByRole('dialog').getByLabel('E-mail du compte cloud du restaurant');
+    const attrs = await em.evaluate((el) => [el.value, el.name, el.type, el.autocomplete, document.querySelector('[name=cloud-password]')?.autocomplete]);
+    ok(attrs.join('|') === 'cloud.resto@gmail.com|cloud-email|email|off|new-password', `relier au cloud : e-mail cloud pré-rempli, champs séparés de la connexion (${attrs.join(', ')})`);
+    await em.fill('super-adm'); await em.blur();
+    ok(N(await p.getByRole('dialog').innerText()).includes('Adresse e-mail invalide'), 'relier au cloud : un identifiant local à la place de l’e-mail est refusé avec un message clair');
     await p.getByRole('button', { name: 'Fermer' }).click();
   }
   await p.evaluate(() => { const e = new Event('beforeinstallprompt', { cancelable: true }); window.__prompted = 0; e.prompt = () => { window.__prompted++; }; e.userChoice = Promise.resolve({ outcome: 'accepted' }); window.dispatchEvent(e); });
@@ -1049,6 +1055,14 @@ try {
     await ip.getByRole('button', { name: 'Comment faire' }).click();
     ok(await ip.getByTestId('ios-help').locator('li').count() === 3 && N(await ip.getByTestId('ios-help').innerText()).includes('Sur l’écran d’accueil'), 'installation (iPhone/iPad) : fenêtre illustrée Partager → Sur l’écran d’accueil');
     await shot(ip, '40-installation-iphone');
+    await ip.getByRole('button', { name: 'J’ai compris' }).click();
+    await ip.getByRole('button', { name: 'Plus tard' }).click();
+    await ip.getByRole('button', { name: 'Relier cet appareil au cloud' }).click();
+    const em = ip.getByLabel('E-mail du compte cloud du restaurant');
+    const attrs = await em.evaluate((el) => [el.value, el.name, el.type, el.autocomplete, document.querySelector('[name=cloud-password]')?.autocomplete]);
+    ok(attrs.join('|') === 'cloud.resto@gmail.com|cloud-email|email|off|new-password', `relier au cloud : e-mail cloud pré-rempli, champs séparés de la connexion (${attrs.join(', ')})`);
+    await em.fill('super-adm'); await em.blur();
+    ok(N(await ip.getByTestId('cloud-join').innerText()).includes('Adresse e-mail invalide'), 'relier au cloud : un identifiant local à la place de l’e-mail est refusé avec un message clair');
     await b.close();
   }
 } catch (e) {
