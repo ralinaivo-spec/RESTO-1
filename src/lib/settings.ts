@@ -91,7 +91,8 @@ export function useApplyAppearance() {
       const dark = theme === 'dark' || (theme === 'auto' && mq.matches);
       const root = document.documentElement;
       root.dataset.theme = dark ? 'dark' : 'light';
-      const brand = isHex(c.brandColor) ? c.brandColor : DEFAULT_COMPANY.brandColor;
+      // RESTO-1 garde toujours son bordeaux (celui de l'écran d'entrée), quelle que soit l'ancienne couleur enregistrée.
+      const brand = DEFAULT_COMPANY.brandColor;
       // En thème sombre, la couleur est éclaircie pour rester lisible sur fond foncé.
       const accent = dark ? mix(brand, '#ffffff', 0.35) : brand;
       root.style.setProperty('--brand', accent);
@@ -109,7 +110,7 @@ export function useApplyAppearance() {
     apply();
     mq.addEventListener?.('change', apply);
     return () => mq.removeEventListener?.('change', apply);
-  }, [c.brandColor, theme]);
+  }, [theme]);
   useEffect(() => { document.title = c.name ? `${c.name} · RESTO-1` : 'RESTO-1'; }, [c.name]);
 }
 

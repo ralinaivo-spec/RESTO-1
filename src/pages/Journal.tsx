@@ -5,9 +5,9 @@ import { useTable } from '../lib/db';
 import { frDateTime, ymd } from '../lib/format';
 import { toCsv } from '../lib/csv';
 import { perm } from '../lib/permissions';
-import { useCan } from '../lib/auth';
+import { reviewAudit, useCan } from '../lib/auth';
 import { Icon } from '../ui/icons';
-import { Badge, download, Select, TextInput } from '../ui/kit';
+import { Badge, download, Select, TextInput, toast } from '../ui/kit';
 
 type Tab = 'audit' | 'logins';
 const LEVEL: Record<string, { label: string; kind: 'err' | 'warn' | 'muted' }> = { high: { label: 'Important', kind: 'err' }, medium: { label: 'Moyen', kind: 'warn' }, low: { label: 'Simple', kind: 'muted' } };
@@ -17,13 +17,21 @@ function inRange(at: string, from: string, to: string) {
   return (!from || d >= from) && (!to || d <= to);
 }
 
+/** Ouvre le journal déjà filtré (ex. « Voir ses connexions » depuis la fiche d'un utilisateur). */
+export function openJournal(o: { tab?: Tab; who?: string; review?: string }) { sessionStorage.setItem('journalOpen', JSON.stringify(o)); location.hash = '/journal'; }
+function takeOpen(): { tab?: Tab; who?: string; review?: string } { try { const v = JSON.parse(sessionStorage.getItem('journalOpen') || '{}'); sessionStorage.removeItem('journalOpen'); return v; } catch { return {}; } }
+
+const REVIEW: Record<string, { label: string; kind: 'err' | 'warn' | 'ok' }> = { todo: { label: 'À vérifier', kind: 'warn' }, ok: { label: 'Vérifiée', kind: 'ok' }, suspect: { label: 'Suspecte', kind: 'err' } };
+
 export function JournalPage() {
-  const [tab, setTab] = useState<Tab>('audit');
+  const [init] = useState(takeOpen);
+  const [tab, setTab] = useState<Tab>(init.tab ?? 'audit');
+  const [review, setReview] = useState(init.review ?? '');
   const can = useCan();
   const users = useTable<User>('users');
   const audit = useTable<AuditEntry>('audit');
   const logins = useTable<LoginLog>('logins');
-  const [who, setWho] = useState('');
+  const [who, setWho] = useState(init.who ?? '');
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
   const [q, setQ] = useState('');
@@ -31,9 +39,9 @@ export function JournalPage() {
   const [limit, setLimit] = useState(100);
 
   const auditRows = useMemo(() => audit
-    .filter((a) => (!who || a.userId === who) && inRange(a.at, from, to) && (!level || a.level === level))
+    .filter((a) => (!who || a.userId === who) && inRange(a.at, from, to) && (!level || a.level === level) && (!review || (a as any).review === review))
     .filter((a) => !q || (a.details + ' ' + (AUDIT_LABELS[a.action] ?? a.action)).toLowerCase().includes(q.toLowerCase()))
-    .sort((a, b) => b.at.localeCompare(a.at)), [audit, who, from, to, q, level]);
+    .sort((a, b) => b.at.localeCompare(a.at)), [audit, who, from, to, q, level, review]);
   const loginRows = useMemo(() => logins
     .filter((l) => (!who || l.userId === who) && inRange(l.at, from, to))
     .filter((l) => !q || (l.username + ' ' + (l.reason ?? '') + ' ' + (l.deviceName ?? '')).toLowerCase().includes(q.toLowerCase()))
@@ -56,16 +64,17 @@ export function JournalPage() {
         <TextInput label="Du" type="date" value={from} onChange={(e) => setFrom(e.target.value)} />
         <TextInput label="Au" type="date" value={to} onChange={(e) => setTo(e.target.value)} />
         {tab === 'audit' && <Select label="Niveau" value={level} onChange={(e) => setLevel(e.target.value)} options={[{ value: '', label: 'Tous' }, { value: 'high', label: 'Important' }, { value: 'medium', label: 'Moyen' }, { value: 'low', label: 'Simple' }]} />}
+        {tab === 'audit' && <Select label="Vérification" value={review} onChange={(e) => setReview(e.target.value)} options={[{ value: '', label: 'Toutes' }, { value: 'todo', label: 'À vérifier' }, { value: 'suspect', label: 'Suspectes' }, { value: 'ok', label: 'Vérifiées' }]} />}
         <TextInput label="Rechercher" value={q} onChange={(e) => setQ(e.target.value)} />
       </div>
       {can(perm('audit', 'export')) && <div><button className="btn btn-ghost" onClick={exportCsv}><Icon name="download" /> Exporter (CSV)</button></div>}
 
       {tab === 'audit' ? (
         <div className="table-wrap"><table className="t" data-testid="audit-table">
-          <thead><tr><th>Date</th><th>Utilisateur</th><th>Action</th><th>Détail</th><th>Niveau</th></tr></thead>
+          <thead><tr><th>Date</th><th>Utilisateur</th><th>Action</th><th>Détail</th><th>Niveau</th><th>Vérification</th></tr></thead>
           <tbody>
-            {auditRows.length === 0 && <tr><td colSpan={5} className="empty">Aucune ligne.</td></tr>}
-            {auditRows.slice(0, limit).map((a) => <tr key={a.id}><td style={{ whiteSpace: 'nowrap' }}>{frDateTime(a.at)}</td><td>{a.userName ?? '—'}</td><td>{AUDIT_LABELS[a.action] ?? a.action}</td><td>{a.details}</td><td><Badge kind={LEVEL[a.level]?.kind ?? 'muted'}>{LEVEL[a.level]?.label ?? a.level}</Badge></td></tr>)}
+            {auditRows.length === 0 && <tr><td colSpan={6} className="empty">Aucune ligne.</td></tr>}
+            {auditRows.slice(0, limit).map((a) => <tr key={a.id}><td style={{ whiteSpace: 'nowrap' }}>{frDateTime(a.at)}</td><td>{a.userName ?? '—'}</td><td>{AUDIT_LABELS[a.action] ?? a.action}</td><td>{a.details}</td><td><Badge kind={LEVEL[a.level]?.kind ?? 'muted'}>{LEVEL[a.level]?.label ?? a.level}</Badge></td><td><ReviewCell a={a as any} canReview={can(perm('audit', 'validate'))} /></td></tr>)}
           </tbody>
         </table></div>
       ) : (
@@ -80,4 +89,17 @@ export function JournalPage() {
       {(tab === 'audit' ? auditRows.length : loginRows.length) > limit && <div><button className="btn btn-ghost" onClick={() => setLimit(limit + 200)}>Afficher plus</button></div>}
     </div>
   );
+}
+
+/** Action importante : à vérifier par un administrateur (« Vérifiée » ou « Suspecte »), comme dans TSENA-1. */
+function ReviewCell({ a, canReview }: { a: AuditEntry & { review?: string; reviewBy?: string; reviewAt?: string }; canReview: boolean }) {
+  if (!a.review) return null;
+  const r = REVIEW[a.review];
+  if (a.review === 'todo' && canReview) return (
+    <div className="row-wrap review-cell">
+      <button className="btn btn-ghost btn-sm" onClick={async () => { await reviewAudit(a.id, 'ok'); toast('Action marquée vérifiée'); }}>Vérifiée</button>
+      <button className="btn btn-ghost btn-sm" onClick={async () => { await reviewAudit(a.id, 'suspect'); toast('Action marquée suspecte'); }}>Suspecte</button>
+    </div>
+  );
+  return <span><Badge kind={r?.kind ?? 'warn'}>{r?.label ?? a.review}</Badge>{a.reviewBy && <span className="small muted"> {a.reviewBy}{a.reviewAt ? `, ${frDateTime(a.reviewAt)}` : ''}</span>}</span>;
 }

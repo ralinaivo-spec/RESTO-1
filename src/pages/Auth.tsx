@@ -1,11 +1,13 @@
 // Écrans hors session : premier lancement, connexion, mot de passe oublié, code de récupération,
 // verrouillage après inactivité, changement de mot de passe imposé.
 import { useState, type FormEvent, type ReactNode } from 'react';
-import { checkPasswordStrength, checkUsername, changeOwnPassword, firstLaunchSetup, login, logout, recoverWithCode, unlock, type User } from '../lib/auth';
+import { RESET_GRANT_MIN, checkPasswordStrength, checkUsername, changeOwnPassword, firstLaunchSetup, hasPin, login, logout, recoverWithCode, recoverWithEmailGrant, resetGrant, unlock, unlockWithPin, type User } from '../lib/auth';
+import { maskEmail, sendResetLink } from '../lib/emailReset';
+import { getCloud } from '../lib/sync';
 import { shrinkImage, useCompany } from '../lib/settings';
-import { useMeta, useTable } from '../lib/db';
+import { get, setMeta, useMeta, useTable } from '../lib/db';
 import { CreditsList } from './Credits';
-import { InstallBanner, InstallButton } from '../ui/installBanner';
+import { InstallBanner, InstallButton, InstallPanel } from '../ui/installBanner';
 import { DishPhoto } from '../ui/dish';
 import { Icon } from '../ui/icons';
 import { Notice, Sheet, PasswordInput, TextInput, useAction } from '../ui/kit';
@@ -170,10 +172,12 @@ export function LoginScreen({ onRecovered }: { onRecovered: (code: string) => vo
           onRecovered(await recoverWithCode(username, code, password));
         }); }}>
           <h2>Mot de passe oublié</h2>
+          <EmailForgot username={username} setUsername={setUsername} />
           <Notice>
             <b>Vendeurs, gérante, responsables :</b> demandez à un administrateur de réinitialiser votre mot de passe.<br />
             <b>Super Administrateur :</b> utilisez le code de récupération reçu au premier lancement.
           </Notice>
+          <h3 className="h3">Avec le code de récupération</h3>
           <TextInput label="Nom d'utilisateur" value={username} onChange={(e) => setUsername(e.target.value)} required autoCapitalize="off" autoCorrect="off" />
           <TextInput label="Code de récupération" value={code} onChange={(e) => setCode(e.target.value)} required autoCapitalize="characters" placeholder="XXXX-XXXX-XXXX-XXXX" />
           <PasswordInput label="Nouveau mot de passe" value={password} onChange={(e) => setPassword(e.target.value)} required autoComplete="new-password" error={password && checkPasswordStrength(password, username)} />
@@ -192,6 +196,7 @@ export function LoginScreen({ onRecovered }: { onRecovered: (code: string) => vo
     <EntryLayout>
           <form className="auth-card login-card lg-login stack" onSubmit={(e) => { e.preventDefault(); a.run(async () => { await login(username, password); }); }}>
             <h2>Connexion</h2>
+            <ResetErrorNotice />
             <TextInput label="Nom d'utilisateur" value={username} onChange={(e) => setUsername(e.target.value)} required autoFocus autoCapitalize="off" autoCorrect="off" autoComplete="username" />
             <PasswordInput label="Mot de passe" value={password} onChange={(e) => setPassword(e.target.value)} required autoComplete="current-password" />
             {a.error && <Notice kind="error">{a.error}</Notice>}
@@ -252,17 +257,17 @@ function LoginHead() {
 
 /** Mise en page commune des écrans d'entrée (premier lancement, connexion, écran verrouillé, mot de passe oublié…),
  *  sur le modèle : composition photo bordeaux à gauche, panneau crème à droite, toujours aux couleurs bordeaux. */
-function EntryLayout({ children, cloud = true }: { children: ReactNode; cloud?: boolean }) {
+function EntryLayout({ children, cloud = true, install = true }: { children: ReactNode; cloud?: boolean; install?: boolean }) {
   return (
     <div className="auth-page login-page">
-      <InstallBanner />
+      {install && <InstallBanner />}
       <div className="login-wrap" data-testid="login-banner">
         <LoginArt />
         <div className="lg-panel motif">
           <LoginHead />
           {children}
           {cloud && <CloudJoinButton />}
-          <LoginFoot />
+          <LoginFoot install={install} />
         </div>
       </div>
     </div>
@@ -286,7 +291,7 @@ function CloudJoinButton() {
 }
 
 /** Partie droite, en bas : contact et adresse (Paramètres), crédits des photos. */
-function LoginFoot() {
+function LoginFoot({ install = true }: { install?: boolean }) {
   const c = useCompany();
   const [credits, setCredits] = useState(false);
   return (
@@ -298,7 +303,7 @@ function LoginFoot() {
       <div className="lg-links">
         <button type="button" className="link small lg-credits" onClick={() => setCredits(true)}>Crédits photos</button>
       </div>
-      <InstallButton className="btn btn-ghost btn-sm lg-install" />
+      {install && <InstallButton className="btn btn-ghost btn-sm lg-install" />}
       {credits && <Sheet title="Crédits photos" onClose={() => setCredits(false)}><CreditsList /></Sheet>}
 
     </div>
@@ -307,17 +312,77 @@ function LoginFoot() {
 
 // ---------- Écran verrouillé ----------
 export function LockScreen({ user }: { user: User }) {
+  useMeta('pins', {});
+  const pin = hasPin(user.id);
+  const [usePwd, setUsePwd] = useState(false);
   const [password, setPassword] = useState('');
+  const [code, setCode] = useState('');
   const a = useAction();
+  const withPin = pin && !usePwd;
   return (
     <EntryLayout>
-      <form className="auth-card login-card stack" data-testid="lock-screen" onSubmit={(e) => { e.preventDefault(); a.run(async () => { await unlock(password); }); }}>
+      <form className="auth-card login-card stack" data-testid="lock-screen" onSubmit={(e) => { e.preventDefault(); a.run(async () => { if (withPin) { try { await unlockWithPin(code); } finally { setCode(''); } } else await unlock(password); }); }}>
         <h2>Écran verrouillé</h2>
         <div className="lock-user"><span className="lock-avatar"><Icon name="user" /></span><div><b>{user.fullName}</b><div className="small muted">{user.username} · verrouillé après inactivité</div></div></div>
-        <PasswordInput label="Mot de passe" value={password} onChange={(e) => setPassword(e.target.value)} required autoFocus autoComplete="current-password" />
+        {withPin
+          ? <TextInput label="Code PIN" value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))} required autoFocus inputMode="numeric" autoComplete="off" type="password" />
+          : <PasswordInput label="Mot de passe" value={password} onChange={(e) => setPassword(e.target.value)} required autoFocus autoComplete="current-password" />}
         {a.error && <Notice kind="error">{a.error}</Notice>}
-        <button className="btn btn-primary btn-lg" disabled={a.busy}>Déverrouiller</button>
+        <button className="btn btn-primary btn-lg" disabled={a.busy || (withPin && code.length < 4)}>Déverrouiller</button>
+        {pin && <button type="button" className="link" onClick={() => { setUsePwd(!usePwd); a.setError(null); }}>{usePwd ? 'Utiliser mon code PIN' : 'Utiliser mon mot de passe'}</button>}
         <button type="button" className="link" onClick={() => logout()}>Changer d'utilisateur</button>
+      </form>
+    </EntryLayout>
+  );
+}
+
+/** Mot de passe oublié : lien envoyé à l'e-mail du compte cloud (si l'appareil est relié au cloud). */
+function EmailForgot({ username, setUsername }: { username: string; setUsername: (v: string) => void }) {
+  const cfg = getCloud();
+  const a = useAction();
+  const [sentTo, setSentTo] = useState<string | null>(null);
+  if (!cfg) return null;
+  return (
+    <div className="email-forgot stack-s" data-testid="email-forgot">
+      <h3 className="h3">Par e-mail</h3>
+      {sentTo ? <Notice kind="ok">E-mail envoyé à <b>{sentTo}</b>. Ouvrez-le <b>sur cet appareil</b> et touchez le lien, dans l’heure : vous pourrez choisir un nouveau mot de passe. Pensez à regarder dans les spams.</Notice> : <>
+        <p className="small muted">Un lien est envoyé à l’adresse du compte cloud du restaurant ({maskEmail(cfg.email)}). La personne qui reçoit cet e-mail autorise la réinitialisation.</p>
+        <TextInput label="Nom d'utilisateur" value={username} onChange={(e) => setUsername(e.target.value)} autoCapitalize="off" autoCorrect="off" />
+        {a.error && <Notice kind="error">{a.error}</Notice>}
+        <button type="button" className="btn btn-ghost" disabled={a.busy || !username} onClick={() => a.run(async () => setSentTo(await sendResetLink(username)))}><Icon name="send" /> Recevoir un lien par e-mail</button>
+      </>}
+    </div>
+  );
+}
+
+function ResetErrorNotice() {
+  const err = useMeta<string | null>('resetError', null);
+  if (!err) return null;
+  return <div className="stack-s"><Notice kind="error">{err}</Notice><button type="button" className="link" onClick={() => setMeta('resetError', null)}>Fermer ce message</button></div>;
+}
+
+/** Retour par le lien de l'e-mail : choisir un nouveau mot de passe (30 minutes). */
+export function EmailResetScreen() {
+  useMeta('resetGranted', null);
+  const g = resetGrant();
+  const u = g ? get<User>('users', g.userId) : undefined;
+  const [p1, setP1] = useState(''); const [p2, setP2] = useState('');
+  const a = useAction();
+  return (
+    <EntryLayout cloud={false}>
+      <form className="auth-card login-card stack" data-testid="email-reset" onSubmit={(e) => { e.preventDefault(); a.run(async () => {
+        if (p1 !== p2) throw new Error('Les deux mots de passe ne sont pas identiques.');
+        await recoverWithEmailGrant(p1);
+      }); }}>
+        <h2>Nouveau mot de passe</h2>
+        <Notice kind="ok">Lien vérifié. Choisissez un nouveau mot de passe pour <b>{u?.fullName ?? '?'}</b> ({u?.username}), dans les {RESET_GRANT_MIN} minutes.</Notice>
+        <PasswordInput label="Nouveau mot de passe" value={p1} onChange={(e) => setP1(e.target.value)} required autoComplete="new-password" error={p1 && u ? checkPasswordStrength(p1, u.username) : null} />
+        <PasswordInput label="Confirmez le nouveau mot de passe" value={p2} onChange={(e) => setP2(e.target.value)} required autoComplete="new-password" />
+        {a.error && <Notice kind="error">{a.error}</Notice>}
+        <div className="row-end">
+          <button type="button" className="btn btn-ghost" onClick={() => setMeta('resetGranted', null)}>Annuler</button>
+          <button className="btn btn-primary" disabled={a.busy}>Enregistrer et me connecter</button>
+        </div>
       </form>
     </EntryLayout>
   );
@@ -356,4 +421,10 @@ export function ForcedPasswordChange({ user }: { user: User }) {
       </div>
     </EntryLayout>
   );
+}
+
+// ---------- Page d'installation (premier passage dans le navigateur) ----------
+/** Même composition que la connexion : photos à gauche, panneau crème et titre manuscrit à droite. */
+export function InstallScreen({ onSkip }: { onSkip: () => void }) {
+  return <EntryLayout cloud={false} install={false}><InstallPanel onSkip={onSkip} /></EntryLayout>;
 }

@@ -143,30 +143,29 @@ export function wantsInstallScreen() {
   return !skipped() && !(window.matchMedia?.('(display-mode: standalone)').matches || (navigator as any).standalone === true);
 }
 
-export function InstallScreen({ onSkip, company }: { onSkip: () => void; company?: string }) {
+/** Contenu de la page d'installation, placé dans le panneau crème des écrans d'entrée (même composition que la connexion). */
+export function InstallPanel({ onSkip }: { onSkip: () => void }) {
   const st = useInstallState();
   const kind = installHelpKind();
   const [done, setDone] = useState(false);
+  // « Continuer dans le navigateur » : comme « Plus tard », la page revient au bout d'1 jour.
   const skip = () => { localStorage.setItem(SKIP, String(Date.now())); onSkip(); };
   return (
-    <div className="auth-page login-page install-page" data-testid="install-screen" data-kind={kind}>
-      <div className="install-card motif">
-        <img src="./icons/icon-192.png" alt="" className="install-logo" />
-        <h1 className="script">RESTO-1</h1>
-        <p className="muted">{company && company !== 'Mon restaurant' ? `${company} — ` : ''}menu du jour, caisse, dépenses, versements et rapports, même sans connexion.</p>
-        {done || (st.installedApp && !st.canPrompt) ? (
-          <div className="stack-s">
-            <div className="notice notice-ok"><Icon name="check" /><span>{done ? 'Installation lancée : ouvrez désormais RESTO-1 depuis son icône.' : 'RESTO-1 est déjà installé sur cet appareil : ouvrez-le depuis son icône.'}</span></div>
-            <WhereIcon kind={kind} />
-          </div>
-        ) : st.canPrompt ? (
-          <button className="btn btn-primary btn-lg" data-testid="install-now" onClick={async () => { if (await promptInstall()) setDone(true); }}><Icon name="download" /> Installer RESTO-1</button>
-        ) : (
-          <div data-testid="install-steps"><HelpSteps kind={kind} /></div>
-        )}
-        <p className="small muted">Une fois installée, l’application s’ouvre directement depuis son icône, dans sa propre fenêtre, et fonctionne hors connexion. Vos données restent sur l’appareil.</p>
-        <button type="button" className="link-btn" onClick={skip}>Continuer dans le navigateur</button>
-      </div>
+    <div className="auth-card login-card stack install-panel" data-testid="install-screen" data-kind={kind}>
+      <h2>Installer RESTO-1</h2>
+      <p className="muted">Menu du jour, caisse, dépenses, versements et rapports, même sans connexion.</p>
+      {done || (st.installedApp && !st.canPrompt) ? (
+        <div className="stack-s">
+          <div className="notice notice-ok"><Icon name="check" /><span>{done ? 'Installation lancée : ouvrez désormais RESTO-1 depuis son icône.' : 'RESTO-1 est déjà installé sur cet appareil : ouvrez-le depuis son icône.'}</span></div>
+          <WhereIcon kind={kind} />
+        </div>
+      ) : st.canPrompt ? (
+        <button className="btn btn-primary btn-lg" data-testid="install-now" onClick={async () => { if (await promptInstall()) setDone(true); }}><Icon name="download" /> Installer RESTO-1</button>
+      ) : (
+        <div data-testid="install-steps"><HelpSteps kind={kind} /></div>
+      )}
+      <p className="small muted">Une fois installée, l’application s’ouvre depuis son icône, dans sa propre fenêtre, et fonctionne hors connexion. Vos données restent sur l’appareil.</p>
+      <button type="button" className="link-btn" onClick={skip}>Continuer dans le navigateur</button>
     </div>
   );
 }

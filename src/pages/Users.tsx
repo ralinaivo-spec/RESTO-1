@@ -11,6 +11,7 @@ import { useCompany } from '../lib/settings';
 import { Icon } from '../ui/icons';
 import { Badge, Card, download, Notice, Select, Sheet, TextInput, toast, useAction } from '../ui/kit';
 import { PermGrid } from '../ui/permGrid';
+import { openJournal } from './Journal';
 
 type Tab = 'users' | 'roles' | 'import';
 
@@ -176,7 +177,7 @@ function UserSheet({ user, actor, lastLogin, onClose, onPassword }: { user: User
         {user.active ? <Badge kind="ok">Actif</Badge> : <Badge kind="err">Désactivé</Badge>}
         <Badge kind="brand">{role?.name ?? 'Rôle inconnu'}</Badge>
         {overrides > 0 && <Badge kind="warn">{overrides} droit(s) propre(s)</Badge>}
-        <span className="muted small">Dernière connexion : {lastLogin}</span>
+        <span className="muted small">Dernière connexion : {lastLogin} · <button type="button" className="link" data-testid="user-logins" onClick={() => openJournal({ tab: 'logins', who: user.id })}>Voir l’historique de ses connexions</button></span>
       </div>
       {editErr && <Notice>{editErr}</Notice>}
       <fieldset className="plain stack" disabled={!!editErr}>

@@ -240,7 +240,8 @@ export function useCan() {
 // ---------- Journal d'activité ----------
 export async function audit(action: string, details: string, level: AuditLevel = 'medium') {
   const u = currentUser();
-  await save('audit', { id: newId(), at: nowIso(), userId: u?.id, userName: u?.fullName, action, details, level, device: getMeta('deviceId', '') });
+  // Une action importante doit être vérifiée par un administrateur (« vérifiée » ou « suspecte »), comme dans TSENA-1.
+  await save('audit', { id: newId(), at: nowIso(), userId: u?.id, userName: u?.fullName, action, details, level, review: level === 'high' ? 'todo' : undefined, device: getMeta('deviceId', '') });
 }
 
 // ---------- Verrouillage après inactivité ----------
@@ -260,5 +261,81 @@ export const AUDIT_LABELS: Record<string, string> = {
   'cash.opening': 'Fonds de caisse', 'cash.close': 'Clôture de caisse', 'cash.reopen': 'Réouverture de caisse', 'payout.add': 'Versement', 'payout.cancel': 'Versement annulé', 'sync.connect': 'Appareil relié au cloud', 'sync.disconnect': 'Appareil délié du cloud',
   'backup.file': 'Fichier de sauvegarde', 'backup.cloud': 'Copie dans le cloud', 'backup.restore': 'Restauration', 'backup.transfer': 'Installation depuis une sauvegarde',
   'system.reset.operations': 'Remise à zéro des opérations', 'system.reset.all': 'Remise à zéro complète',
+  'pin.set': 'Code PIN choisi', 'pin.remove': 'Code PIN retiré', 'pin.blocked': 'Code PIN désactivé', 'password.recover.email': 'Mot de passe oublié (e-mail)', 'password.reset.request': 'Demande de lien par e-mail',
   'role.create': 'Création de rôle', 'role.edit': 'Modification de rôle', 'role.delete': 'Suppression de rôle',
 };
+
+// ---------- Code PIN de déverrouillage (repris de TSENA-1) ----------
+// Propre à chaque appareil et à chaque personne, gardé haché sur l'appareil (jamais envoyé au cloud).
+// Sert seulement à déverrouiller l'écran après inactivité : la connexion demande toujours le mot de passe.
+// Après 5 PIN faux, le PIN est désactivé sur l'appareil : il faut le mot de passe.
+type Pins = Record<string, string>;
+export const hasPin = (userId: string) => !!getMeta<Pins>('pins', {})[userId];
+export const checkPinFormat = (pin: string) => (/^\d{4,6}$/.test(pin) ? null : 'Le code PIN doit avoir 4 à 6 chiffres.');
+export async function setPin(password: string, pin: string | null) {
+  const u = currentUser();
+  if (!u) throw new Error('Session terminée.');
+  if (!(await verifySecret(password, u.passwordHash))) throw new Error('Mot de passe incorrect.');
+  const pins = { ...getMeta<Pins>('pins', {}) };
+  if (pin === null) delete pins[u.id];
+  else {
+    const err = checkPinFormat(pin); if (err) throw new Error(err);
+    if (/^(\d)\1+$/.test(pin) || '0123456789'.includes(pin) || '9876543210'.includes(pin)) throw new Error('Code PIN trop facile à deviner (chiffres identiques ou qui se suivent).');
+    pins[u.id] = await hashSecret(pin);
+  }
+  await setMeta('pins', pins);
+  await setMeta('pinFails:' + u.id, 0);
+  await audit(pin === null ? 'pin.remove' : 'pin.set', pin === null ? 'Code PIN retiré sur cet appareil' : 'Code PIN de déverrouillage choisi sur cet appareil', 'medium');
+}
+/** Déverrouille avec le PIN. Renvoie le nombre d'essais restants en cas d'erreur (0 = PIN désactivé). */
+export async function unlockWithPin(pin: string): Promise<void> {
+  const u = currentUser();
+  if (!u) throw new Error('Session terminée.');
+  const pins = getMeta<Pins>('pins', {});
+  if (!pins[u.id]) throw new Error('Aucun code PIN sur cet appareil : utilisez le mot de passe.');
+  if (await verifySecret(pin, pins[u.id])) {
+    await setMeta('pinFails:' + u.id, 0);
+    await setMeta('lastActivity', Date.now());
+    await setMeta('locked', false);
+    return;
+  }
+  const n = (getMeta<number>('pinFails:' + u.id, 0) || 0) + 1;
+  await setMeta('pinFails:' + u.id, n);
+  await logLogin(u.username, false, u, 'code PIN incorrect');
+  if (n >= MAX_FAILS) {
+    const p2 = { ...pins }; delete p2[u.id]; await setMeta('pins', p2);
+    await audit('pin.blocked', `Code PIN désactivé après ${MAX_FAILS} essais faux`, 'high');
+    throw new Error('Trop d’essais : le code PIN est désactivé sur cet appareil. Déverrouillez avec votre mot de passe.');
+  }
+  throw new Error(`Code PIN incorrect (${MAX_FAILS - n} essai${MAX_FAILS - n > 1 ? 's' : ''} restant${MAX_FAILS - n > 1 ? 's' : ''}).`);
+}
+
+// ---------- Mot de passe oublié : lien envoyé à l'e-mail du compte cloud du restaurant (repris de TSENA-1) ----------
+// Le lien arrive dans la boîte du compte cloud (le propriétaire) : c'est lui qui autorise la réinitialisation.
+// Il doit être ouvert sur l'appareil où la demande a été faite, dans l'heure ; ensuite 30 minutes pour choisir le mot de passe.
+export const RESET_GRANT_MIN = 30;
+export function resetGrant(): { userId: string; at: number } | null {
+  const g = getMeta<{ userId: string; at: number } | null>('resetGranted', null);
+  return g && Date.now() - g.at < RESET_GRANT_MIN * 60_000 ? g : null;
+}
+export async function recoverWithEmailGrant(newPwd: string): Promise<User> {
+  const g = resetGrant();
+  if (!g) throw new Error('Le délai est dépassé : demandez un nouveau lien.');
+  const u = get<User>('users', g.userId);
+  if (!u || !u.active) throw new Error('Compte introuvable ou désactivé.');
+  const err = checkPasswordStrength(newPwd, u.username); if (err) throw new Error(err);
+  await save('users', { id: u.id, passwordHash: await hashSecret(newPwd), mustChangePassword: false, passwordChangedAt: nowIso() });
+  await setMeta('resetGranted', null);
+  await setMeta(failsKey(u.username), null);
+  await logLogin(u.username, true, u, 'récupération par e-mail');
+  await startSession(get<User>('users', u.id)!);
+  await audit('password.recover.email', 'Mot de passe réinitialisé par le lien envoyé à l’e-mail du compte cloud', 'high');
+  return u;
+}
+
+// ---------- Vérification des actions importantes du journal (repris de TSENA-1) ----------
+export async function reviewAudit(id: string, status: 'ok' | 'suspect', note?: string) {
+  const u = currentUser();
+  if (!can(u, 'audit.validate')) throw new Error('Vous n’avez pas le droit de vérifier le journal.');
+  await save('audit', { id, review: status, reviewBy: u?.fullName, reviewAt: nowIso(), reviewNote: note || undefined });
+}

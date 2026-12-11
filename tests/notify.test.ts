@@ -29,6 +29,9 @@ ok(n.length === 0, 'sans les droits correspondants : aucune notification');
 n = computeNotifications({ ...base, conflicts: [{ resolved: false }, { resolved: true }] });
 ok(n.some((x) => x.title.startsWith('1 conflit')), 'conflits de synchronisation non vérifiés comptés');
 
+n = computeNotifications({ ...base, audits: [{ id: 'a1', at: '2026-12-10T10:00:00Z', action: 'sale.cancel', userName: 'Soa', review: 'todo' }, { id: 'a2', at: '2026-12-10T11:00:00Z', action: 'backup.restore', review: 'ok' }] });
+ok(n.some((x) => x.title === '1 action(s) importante(s) à vérifier' && x.level === 'urgent' && (x.text ?? '').includes('Annulation de vente')), 'actions importantes non vérifiées : notification urgente');
+
 ok(newer('1.3.0', '1.2.6') && !newer('1.2.6', '1.3.0') && !newer('1.3.0', '1.3.0') && newer('1.10.0', '1.9.9'), 'comparaison des versions');
 ok(newsSince('1.2.6', '1.3.0').length >= 3 && newsSince('1.3.0', '1.3.0').length === 0, 'nouveautés depuis la version précédente seulement');
 

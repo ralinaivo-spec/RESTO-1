@@ -4,6 +4,15 @@ export interface Release { version: string; date: string; items: string[] }
 
 export const CHANGELOG: Release[] = [
   {
+    version: '1.3.2', date: '2026-12-11', items: [
+      'Page d’installation dans la même composition que l’écran de connexion (photos des plats, panneau crème, bordeaux).',
+      'Intérieur toujours au bordeaux de RESTO-1 : menu foncé teinté bordeaux et boutons bordeaux.',
+      'Code PIN facultatif pour déverrouiller rapidement l’écran (Mon compte).',
+      'Mot de passe oublié : lien de réinitialisation par e-mail (appareil relié au cloud).',
+      'Actions importantes à vérifier dans le Journal (Vérifiée / Suspecte) et historique des connexions de chaque personne.',
+    ],
+  },
+  {
     version: '1.3.1', date: '2026-12-11', items: [
       'Page d’installation plein écran à l’ouverture du lien (comme TSENA-1) : bouton « Installer RESTO-1 » ou étapes illustrées selon l’appareil.',
       '« Continuer dans le navigateur » la cache seulement 1 jour ; le bouton « Installer l’application » reste toujours disponible.',

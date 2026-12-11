@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { audit, useCan } from '../lib/auth';
 import { setMeta, useMeta } from '../lib/db';
 import { perm } from '../lib/permissions';
-import { BRAND_SWATCHES, DEFAULT_TICKET, isHex, saveCompany, shrinkImage, useCompany, type Company, type ThemeMode } from '../lib/settings';
+import { DEFAULT_TICKET, saveCompany, shrinkImage, useCompany, type Company, type ThemeMode } from '../lib/settings';
 import { Icon } from '../ui/icons';
 import { Card, Notice, Segmented, TextInput, Toggle, toast, useAction } from '../ui/kit';
 import { saleTicketDoc } from '../lib/print';
@@ -49,7 +49,6 @@ export function SettingsPage() {
 
   const saveAll = () => a.run(async () => {
     if (!d.draft.name.trim()) throw new Error('Le nom du restaurant est obligatoire.');
-    if (!isHex(d.draft.brandColor)) throw new Error('Couleur invalide.');
     const { id, createdAt, updatedAt, _f, _v, _by, _dev, ...rest } = d.draft as any;
     await saveCompany(rest);
     await audit('company.edit', 'Modification des paramètres de l’entreprise', 'medium');
@@ -144,20 +143,10 @@ function LookTab({ d }: { d: D }) {
         ]} />
         <p className="field-hint">Automatique : suit le réglage clair / sombre du téléphone ou de l'ordinateur.</p>
       </Card>
-      <Card title="Couleur principale" icon="palette">
-        <p className="muted">Commune à tous les appareils : boutons, menus, en-têtes.</p>
-        <div className="swatches" role="radiogroup" aria-label="Couleur principale">
-          {BRAND_SWATCHES.map((s) => (
-            <button key={s.hex} type="button" role="radio" aria-checked={c.brandColor.toLowerCase() === s.hex.toLowerCase()} className="swatch" style={{ background: s.hex }} title={s.name} aria-label={s.name} onClick={() => d.set({ brandColor: s.hex })}>
-              {c.brandColor.toLowerCase() === s.hex.toLowerCase() && <Icon name="check" />}
-            </button>
-          ))}
-          <label className="swatch swatch-custom" title="Autre couleur">
-            <input type="color" value={isHex(c.brandColor) ? c.brandColor : '#B5402A'} onChange={(e) => d.set({ brandColor: e.target.value })} aria-label="Autre couleur" />
-          </label>
-        </div>
-        <div className="preview-brand" style={{ ['--p' as any]: c.brandColor }}>
-          <span className="preview-btn">Bouton</span> <span className="muted">Aperçu avant d'enregistrer</span>
+      <Card title="Couleur de RESTO-1" icon="palette">
+        <p className="muted">Le bordeaux de l’écran d’entrée est la couleur de RESTO-1 sur tous les appareils : menu, boutons, en-têtes.</p>
+        <div className="preview-brand" data-testid="brand-fixed">
+          <span className="preview-btn">Bordeaux RESTO-1</span>
         </div>
       </Card>
     </div>

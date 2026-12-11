@@ -57,6 +57,8 @@ async function mockCloud(ctx) {
       cloud.tokens.set(t, email);
       return json(200, { access_token: t, refresh_token: t, expires_in: 3600 });
     }
+    if (u.pathname === '/auth/v1/otp') { cloud.otp = [...(cloud.otp ?? []), { ...JSON.parse(req.postData() || '{}'), redirect: u.searchParams.get('redirect_to') }]; return json(200, {}); }
+    if (u.pathname === '/auth/v1/user') { const em = cloud.tokens.get((req.headers()['authorization'] || '').replace('Bearer ', '')); return em ? json(200, { email: em }) : json(401, { msg: 'invalid' }); }
     const email = cloud.tokens.get((req.headers()['authorization'] || '').replace('Bearer ', ''));
     if (!email) return json(401, { message: 'JWT invalide' });
     const member = cloud.members.has(email);
@@ -136,12 +138,10 @@ try {
   await p.getByText('Tout est enregistré').waitFor();
   await shot(p, '05-parametres-entreprise');
   await p.getByRole('tab', { name: 'Apparence' }).click();
-  await p.getByRole('radio', { name: 'Océan' }).click();
   await p.getByRole('radio', { name: 'Sombre' }).click();
   ok(await p.waitForFunction(() => document.documentElement.dataset.theme === 'dark', null, { timeout: 3000 }).then(() => true, () => false), 'thème sombre appliqué tout de suite');
-  await p.getByRole('button', { name: 'Enregistrer' }).click();
-  await p.getByText('Tout est enregistré').waitFor();
-  ok(await p.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--brand').trim().length > 0), 'couleur principale appliquée');
+  await p.getByTestId('brand-fixed').waitFor();
+  ok(await p.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--nav-bg').trim().toLowerCase()) === '#470e16', 'intérieur : menu foncé teinté bordeaux (couleur de RESTO-1)');
   await shot(p, '06-apparence-sombre');
   await p.getByRole('radio', { name: 'Clair' }).click();
   await p.getByRole('tab', { name: 'Ticket et impression' }).click();
@@ -165,7 +165,7 @@ try {
   await p.goto(URL_);
   await p.getByRole('heading', { name: 'Bonjour Rado' }).waitFor();
   const comp = await p.evaluate(() => window.__resto1.get('settings', 'company'));
-  ok(comp.name === 'Chez Fara' && comp.phone === '034 12 345 67' && comp.brandColor === '#1D5FA8' && comp.ticket.paper === 80 && comp.autoLockMinutes === 5 && comp.logo?.startsWith('data:image'), 'après fermeture du navigateur : paramètres et session conservés');
+  ok(comp.name === 'Chez Fara' && comp.phone === '034 12 345 67' && comp.ticket.paper === 80 && comp.autoLockMinutes === 5 && comp.logo?.startsWith('data:image'), 'après fermeture du navigateur : paramètres et session conservés');
   ok(await p.evaluate(() => window.__resto1.outboxCount()) > 0, 'modifications notées pour la future synchronisation');
 
   // ---------- 4. Hors connexion ----------
@@ -1178,11 +1178,13 @@ try {
     await p.getByTestId('install-screen').waitFor();
     const hasBtn = await p.getByTestId('install-now').count(), hasSteps = await p.getByTestId('install-steps').count();
     ok(await p.getByTestId('install-screen').getAttribute('data-kind') === 'desktop' && hasBtn + hasSteps === 1 && N(await p.getByTestId('install-screen').innerText()).includes('dans sa propre fenêtre'), `page d’installation (ordinateur) : ${hasBtn ? 'bouton « Installer RESTO-1 »' : 'étapes illustrées'} avant la connexion`);
+    ok(await p.locator('.login-wrap .lg-art').count() === 1 && await p.locator('.lg-panel .lb-name').count() === 1 && await p.locator('.lg-panel [data-testid=install-screen]').count() === 1 && await p.getByTestId('login-cloud').count() === 0 && (await p.evaluate(() => getComputedStyle(document.querySelector('.login-page')).getPropertyValue('--brand').trim().toUpperCase())) === '#8E1B2B', 'page d’installation : même composition que la connexion (photos à gauche, panneau crème, titre manuscrit, bordeaux)');
     await shot(p, '54-page-installation-ordinateur');
     await p.getByRole('button', { name: 'Continuer dans le navigateur' }).click();
     await p.getByTestId('install-screen').waitFor({ state: 'detached' });
     const skipAt = await p.evaluate(() => Number(localStorage.getItem('installSkip')));
     ok(Date.now() - skipAt < 60000 && await p.locator('.login-page').count() === 1, '« Continuer dans le navigateur » : écran d’entrée du logiciel, page cachée pour 1 jour seulement');
+    await shot(p, '54b-connexion-apres-installation');
     await ctx.close();
     const b = await chromium.launch({ executablePath: CHROME });
     const ic = await b.newContext({ viewport: { width: 390, height: 844 }, userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1', locale: 'fr-FR' });
@@ -1193,6 +1195,97 @@ try {
     await shot(ip, '55-page-installation-iphone');
     await b.close();
   }
+
+  // ---------- 24. Connexion comme TSENA-1 : code PIN, lien par e-mail, actions importantes à vérifier, historique des connexions ----------
+  ({ ctx, p } = await open());
+  await mockCloud(ctx);
+  await p.goto(URL_);
+  if (await p.getByRole('button', { name: 'Se connecter' }).count()) {
+    await p.getByLabel("Nom d'utilisateur").fill('patron');
+    await p.getByLabel('Mot de passe', { exact: true }).fill('Nouveau2026');
+    await p.getByRole('button', { name: 'Se connecter' }).click();
+  }
+  await p.getByRole('heading', { name: 'Bonjour Rado' }).waitFor();
+  // Code PIN sur cet appareil.
+  await p.goto(URL_ + '#/compte');
+  const pf = p.getByTestId('pin-form');
+  await pf.getByLabel('Code PIN', { exact: true }).fill('1234');
+  await pf.getByLabel('Le même code, une deuxième fois').fill('1234');
+  await pf.getByLabel('Votre mot de passe').fill('Nouveau2026');
+  await pf.getByRole('button', { name: 'Choisir ce code PIN' }).click();
+  await pf.getByText(/trop facile à deviner/).waitFor();
+  ok(true, 'code PIN trop simple (1234) refusé');
+  await pf.getByLabel('Code PIN', { exact: true }).fill('2580');
+  await pf.getByLabel('Le même code, une deuxième fois').fill('2580');
+  await pf.getByRole('button', { name: 'Choisir ce code PIN' }).click();
+  await p.getByText('Un code PIN est actif sur cet appareil.').waitFor();
+  const pins = await p.evaluate(() => JSON.stringify(window.__resto1.getMeta('pins', {})));
+  ok(!pins.includes('2580') && pins.includes('pbkdf2'), 'code PIN enregistré haché sur l’appareil (jamais en clair)');
+  await p.evaluate(() => window.__resto1.setMeta('locked', true));
+  await p.getByTestId('lock-screen').waitFor();
+  ok(await p.getByLabel('Code PIN').isVisible(), 'écran verrouillé : déverrouillage par code PIN proposé');
+  await p.getByLabel('Code PIN').fill('1111');
+  await p.getByRole('button', { name: 'Déverrouiller' }).click();
+  await p.getByText(/Code PIN incorrect \(4 essais restants\)/).waitFor();
+  ok(true, 'code PIN faux : refusé, essais restants indiqués');
+  await p.getByLabel('Code PIN').fill('2580');
+  await p.getByRole('button', { name: 'Déverrouiller' }).click();
+  await p.locator('.sidebar').waitFor();
+  ok(await p.getByTestId('lock-screen').count() === 0, 'bon code PIN : écran déverrouillé');
+  await shot(p, '56-compte-code-pin');
+  // Actions importantes à vérifier (notification + journal).
+  await p.goto(URL_ + '#/notifications');
+  const auditNotif = p.locator('main [data-testid=notif]').filter({ hasText: 'action(s) importante(s) à vérifier' });
+  ok(await auditNotif.count() === 1, 'notification « actions importantes à vérifier » pour l’administrateur');
+  const todo0 = Number((await auditNotif.locator('.notif-title').innerText()).match(/\d+/)[0]);
+  await p.evaluate(() => sessionStorage.setItem('journalOpen', JSON.stringify({ review: 'todo' })));
+  await p.goto(URL_ + '#/journal');
+  await p.getByTestId('audit-table').waitFor();
+  const rows0 = await p.getByTestId('audit-table').locator('tbody tr').count();
+  await p.getByTestId('audit-table').locator('tbody tr').first().getByRole('button', { name: 'Suspecte' }).click();
+  await p.waitForTimeout(300);
+  ok(rows0 === Math.min(todo0, 100) && await p.getByTestId('audit-table').locator('tbody tr').count() === rows0 - 1, `journal filtré « À vérifier » (${todo0}) : une action marquée suspecte sort de la liste`);
+  await p.getByLabel('Vérification').selectOption('suspect');
+  ok(N(await p.getByTestId('audit-table').innerText()).includes('Suspecte') && N(await p.getByTestId('audit-table').innerText()).includes('Rado'), 'journal : action suspecte avec le nom de la personne qui a vérifié');
+  await shot(p, '57-journal-verification');
+  // Historique des connexions d'une personne, depuis sa fiche.
+  await p.goto(URL_ + '#/utilisateurs');
+  await p.getByText('Soa').first().click();
+  await p.getByTestId('user-logins').click();
+  await p.getByTestId('logins-table').waitFor();
+  const lg = await p.getByTestId('logins-table').locator('tbody tr td:nth-child(2)').allInnerTexts();
+  ok(lg.length > 0 && lg.every((x) => x === 'soa'), `fiche utilisateur → historique de ses connexions seulement (${lg.length} ligne(s))`);
+  // Mot de passe oublié : lien envoyé à l'e-mail du compte cloud du restaurant.
+  if (!(await p.evaluate(() => !!window.__resto1.getMeta('cloud', null)))) await p.evaluate((c) => window.__resto1.setMeta('cloud', { url: c, anonKey: 'cle-test', email: 'resto@test.mg' }), CLOUD);
+  await p.goto(URL_ + '#/compte');
+  await p.locator('main').getByRole('button', { name: 'Se déconnecter' }).click();
+  await p.getByRole('button', { name: 'Mot de passe oublié ?' }).click();
+  const ef = p.getByTestId('email-forgot');
+  await ef.getByLabel("Nom d'utilisateur").fill('soa');
+  await ef.getByRole('button', { name: 'Recevoir un lien par e-mail' }).click();
+  await ef.getByText(/E-mail envoyé à/).waitFor();
+  const sent = cloud.otp?.[cloud.otp.length - 1];
+  ok(sent?.email === 'resto@test.mg' && sent.create_user === false && N(await ef.innerText()).includes('r***o@test.mg') && !N(await ef.innerText()).includes('resto@test.mg'), `lien demandé : envoyé à l’e-mail du compte cloud seulement (${sent?.email}, adresse masquée à l’écran)`);
+  cloud.tokens.set('tok-lien', 'resto@test.mg');
+  await p.goto(URL_ + '#access_token=tok-lien&expires_in=3600&type=magiclink');
+  await p.reload();
+  await p.getByTestId('email-reset').waitFor();
+  ok(N(await p.getByTestId('email-reset').innerText()).includes('Soa') && !p.url().includes('access_token'), 'retour par le lien : écran « Nouveau mot de passe » pour la bonne personne, jeton retiré de l’adresse');
+  await shot(p, '58-mot-de-passe-par-email');
+  await p.getByLabel('Nouveau mot de passe', { exact: true }).fill('Riz-Mail-2026');
+  await p.getByLabel('Confirmez le nouveau mot de passe').fill('Riz-Mail-2026');
+  await p.getByRole('button', { name: 'Enregistrer et me connecter' }).click();
+  await p.getByRole('heading', { name: 'Bonjour Soa' }).waitFor();
+  ok(true, 'nouveau mot de passe enregistré : Soa est connectée');
+  // Lien ouvert sans demande sur cet appareil (ou d'un autre compte) : refusé.
+  await p.goto(URL_ + '#/compte');
+  await p.locator('main').getByRole('button', { name: 'Se déconnecter' }).click();
+  cloud.tokens.set('tok-autre', 'autre@test.mg');
+  await p.goto(URL_ + '#access_token=tok-autre&expires_in=3600&type=magiclink');
+  await p.reload();
+  await p.getByRole('button', { name: 'Se connecter' }).waitFor();
+  ok(await p.getByTestId('email-reset').count() === 0 && N(await text(p)).includes('Ouvrez le lien sur l’appareil où vous avez demandé'), 'lien sans demande sur cet appareil : refusé avec un message clair');
+  await ctx.close();
 } catch (e) {
   console.log('FAIL ' + (e?.message ?? e)); fail++;
 } finally {

@@ -3,7 +3,7 @@
 // (urgente : 1 h, importante : 2 h, information : 5 h), reportée (1 h, 3 h, demain, pas aujourd'hui) ou masquée
 // « ne plus afficher » tant que le problème reste le même. Réglage propre à chaque appareil.
 import { useMemo } from 'react';
-import { can, useCurrentUser } from './auth';
+import { AUDIT_LABELS, can, useCurrentUser } from './auth';
 import { getMeta, setMeta, useMeta, useTable } from './db';
 import { perm } from './permissions';
 import { weekSummary, type Closing, type Payout } from './cash';
@@ -49,7 +49,7 @@ const frDay = (d: string) => new Date(d + 'T12:00:00').toLocaleDateString('fr-FR
 export function computeNotifications(d: {
   today: string; hour: number; allowed: (p: string) => boolean;
   sales: Sale[]; expenses: Expense[]; closings: Closing[]; payouts: Payout[]; dayMenus: DayMenu[];
-  conflicts: { resolved?: boolean }[]; lastFile: string | null; lastCloud: string | null; now: number;
+  conflicts: { resolved?: boolean }[]; audits?: { id: string; at: string; action: string; userName?: string; review?: string }[]; lastFile: string | null; lastCloud: string | null; now: number;
 }): Notif[] {
   const out: Notif[] = [];
   const { today } = d;
@@ -76,6 +76,11 @@ export function computeNotifications(d: {
     }
     if (weeks.length) out.push({ id: `versement:${weeks.map((w) => w.from + '=' + w.remaining).join(',')}`, level: 'important', title: `${weeks.length} semaine(s) terminée(s) pas entièrement versée(s)`, text: `Semaine du ${frDay(weeks[0].from)} : reste ${groupDigits(weeks[0].remaining)} Ar à verser`, href: '#/versements' });
   }
+  // Actions importantes (annulation, restauration, remise à zéro, mot de passe…) à vérifier par un administrateur.
+  if (d.allowed(perm('audit', 'validate'))) {
+    const todo = (d.audits ?? []).filter((a) => a.review === 'todo').sort((a, b) => b.at.localeCompare(a.at));
+    if (todo.length) out.push({ id: `audit:${todo[0].id}`, level: 'urgent', title: `${todo.length} action(s) importante(s) à vérifier`, text: todo.slice(0, 3).map((a) => `${AUDIT_LABELS[a.action] ?? a.action} (${a.userName ?? '—'}, ${new Date(a.at).toLocaleString('fr-FR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })})`).join(' · '), href: '#/journal' });
+  }
   if (d.allowed(perm('sync', 'view'))) {
     const n = d.conflicts.filter((c) => !c.resolved).length;
     if (n) out.push({ id: 'conflits', level: 'important', title: `${n} conflit(s) de synchronisation à vérifier`, href: '#/parametres' });
@@ -93,15 +98,15 @@ export function useNotifications(): (Notif & { until?: string })[] {
   const user = useCurrentUser();
   useTable('roles');
   const sales = useTable<Sale>('sales'); const expenses = useTable<Expense>('expenses'); const closings = useTable<Closing>('closings');
-  const payouts = useTable<Payout>('payouts'); const dayMenus = useTable<DayMenu>('dayMenus'); const conflicts = useTable<any>('syncConflicts');
+  const payouts = useTable<Payout>('payouts'); const dayMenus = useTable<DayMenu>('dayMenus'); const conflicts = useTable<any>('syncConflicts'); const audits = useTable<any>('audit');
   const snoozes = useMeta<Snoozes>('notifSnooze', {});
   const hidden = useMeta<Hidden>('notifHidden', {});
   const lastFile = useMeta<string | null>('lastFileBackup', null); const lastCloud = useMeta<string | null>('lastCloudCopy', null);
   const minute = Math.floor(Date.now() / 60000);
   const list = useMemo(() => user ? computeNotifications({
     today: ymd(), hour: new Date().getHours(), allowed: (p) => can(user, p),
-    sales, expenses, closings, payouts, dayMenus, conflicts, lastFile, lastCloud, now: Date.now(),
-  }) : [], [user, sales, expenses, closings, payouts, dayMenus, conflicts, lastFile, lastCloud, minute]);
+    sales, expenses, closings, payouts, dayMenus, conflicts, audits, lastFile, lastCloud, now: Date.now(),
+  }) : [], [user, sales, expenses, closings, payouts, dayMenus, conflicts, audits, lastFile, lastCloud, minute]);
   const now = new Date().toISOString();
   return list.filter((n) => !hidden[notifSig(n)]).map((n) => ({ ...n, until: snoozes[n.id] && snoozes[n.id] > now ? snoozes[n.id] : undefined }));
 }

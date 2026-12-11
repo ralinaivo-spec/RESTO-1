@@ -1,6 +1,6 @@
 // Structure de l'application : écrans de connexion, puis menu + pages selon les droits.
 import { useEffect, useState } from 'react';
-import { can, logout, roleOf, setLocked, useCurrentUser, useLocked, useNeedsSetup, type User } from './lib/auth';
+import { can, logout, resetGrant, roleOf, setLocked, useCurrentUser, useLocked, useNeedsSetup, type User } from './lib/auth';
 import { all, getMeta, setMeta, useMeta, useTable } from './lib/db';
 import { newer, newsSince } from './lib/changelog';
 import { syncNow, useSyncStatus } from './lib/sync';
@@ -10,7 +10,7 @@ import { useApplyAppearance, useCompany } from './lib/settings';
 import { AccountPage } from './pages/Account';
 import { BackupPage } from './pages/Backup';
 import { CreditsPage } from './pages/Credits';
-import { ForcedPasswordChange, LockScreen, LoginScreen, RecoveryCodeScreen, SetupWizard } from './pages/Auth';
+import { EmailResetScreen, ForcedPasswordChange, InstallScreen, LockScreen, LoginScreen, RecoveryCodeScreen, SetupWizard } from './pages/Auth';
 import { HomePage } from './pages/Home';
 import { SettingsPage } from './pages/Settings';
 import { UsersPage } from './pages/Users';
@@ -23,7 +23,7 @@ import { ExpensesPage } from './pages/Expenses';
 import { DayCashPage, PayoutsPage } from './pages/Cash';
 import { ReportsPage } from './pages/Reports';
 import { Icon } from './ui/icons';
-import { InstallBanner, InstallScreen, wantsInstallScreen } from './ui/installBanner';
+import { InstallBanner, wantsInstallScreen } from './ui/installBanner';
 import { Toasts, useOnline } from './ui/kit';
 import { markMenuNav, navigate, restoreScroll, useBackTarget, useRoute } from './ui/nav';
 import { NotifBar, NotifBell, NotificationsPage, useNotifCount } from './ui/notifications';
@@ -79,9 +79,11 @@ export function App() {
   const [code, setCode] = useState<{ code: string; title?: string } | null>(null);
   useAutoLock(user, c.autoLockMinutes);
   const [installPage, setInstallPage] = useState(wantsInstallScreen);
+  useMeta('resetGranted', null);
 
   let screen;
-  if (installPage && !user && !code) screen = <InstallScreen company={c.name} onSkip={() => setInstallPage(false)} />;
+  if (installPage && !user && !code) screen = <InstallScreen onSkip={() => setInstallPage(false)} />;
+  else if (!user && !code && resetGrant()) screen = <EmailResetScreen />;
   else if (code) screen = <RecoveryCodeScreen code={code.code} title={code.title} onDone={() => { setCode(null); location.hash = '/'; }} />;
   else if (setup) screen = <SetupWizard onCreated={(k) => setCode({ code: k })} />;
   else if (!user) screen = <LoginScreen onRecovered={(k) => setCode({ code: k, title: 'Votre nouveau code de récupération' })} />;
