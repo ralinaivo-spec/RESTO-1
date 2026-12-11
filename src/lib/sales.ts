@@ -34,6 +34,21 @@ export function addToCart(cart: CartLine[], it: Omit<CartLine, 'qty'>, n = 1): C
   return qty <= 0 ? cart.filter((_, k) => k !== i) : cart.map((l, k) => (k === i ? { ...l, qty } : l));
 }
 
+/** Quantité saisie au clavier : entier de 1 à 999 (0 ou vide : la ligne est retirée, après confirmation à l'écran). */
+export function parseQty(txt: string): { qty: number } | { remove: true } | { error: string } {
+  const t = txt.replace(/\s/g, '');
+  if (t === '' || /^0+$/.test(t)) return { remove: true };
+  if (!/^\d+$/.test(t)) return { error: 'Tapez un nombre entier.' };
+  const n = Number(t);
+  if (n > 999) return { error: '999 au maximum par ligne.' };
+  return { qty: n };
+}
+export function setLineQty(cart: CartLine[], index: number, qty: number): CartLine[] {
+  if (!cart[index]) return cart;
+  if (qty <= 0) return cart.filter((_, k) => k !== index);
+  return cart.map((l, k) => (k === index ? { ...l, qty: Math.min(999, Math.floor(qty)) } : l));
+}
+
 /** Change le prix payé d'une ligne du panier (fusionne avec une ligne du même plat au même prix). */
 export function setLinePrice(cart: CartLine[], index: number, price: number): CartLine[] {
   const l = cart[index];

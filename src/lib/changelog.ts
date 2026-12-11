@@ -4,6 +4,12 @@ export interface Release { version: string; date: string; items: string[] }
 
 export const CHANGELOG: Release[] = [
   {
+    version: '1.5.2', date: '2026-12-11', items: [
+      'Caisse : touchez la quantité d’une ligne pour la taper au clavier (ex. 50), Entrée ou toucher ailleurs pour valider.',
+      'Quantité de 1 à 999 ; 0 ou vide propose de retirer la ligne. Les boutons − et + restent.',
+    ],
+  },
+  {
     version: '1.5.1', date: '2026-12-11', items: [
       'Menu du jour : la photo de chaque plat est affichée dans sa carte.',
       'Après l’enregistrement : message « Menu du jour enregistré : N plats disponibles dans la Caisse » et bouton « Aller à la Caisse ».',

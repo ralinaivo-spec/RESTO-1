@@ -1,13 +1,13 @@
 // Caisse tactile : les menus du jour en gros boutons, le panier, le montant reçu et la monnaie à rendre.
 // Paiement en espèces uniquement. Le ticket peut sortir automatiquement après chaque vente.
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useCan } from '../lib/auth';
 import { getMeta, useMeta, useTable } from '../lib/db';
 import { frDate, money, ymd } from '../lib/format';
 import { sellable, type DayMenu, type MenuItem, type MenuType } from '../lib/menus';
 import { perm } from '../lib/permissions';
 import { defaultTarget, printTo, saleTicketDoc } from '../lib/print';
-import { addToCart, cartTotal, createSale, deviceCode, isDayClosed, setLinePrice, type CartLine, type Sale } from '../lib/sales';
+import { addToCart, cartTotal, createSale, deviceCode, isDayClosed, parseQty, setLineQty, setLinePrice, type CartLine, type Sale } from '../lib/sales';
 import { useCompany } from '../lib/settings';
 import { Icon } from '../ui/icons';
 import { DishPhoto } from '../ui/dish';
@@ -35,7 +35,8 @@ export function PosPage() {
   const [cashKey, setCashKey] = useState(0);
   const [showCart, setShowCart] = useState(false);
   const [done, setDone] = useState<Sale | null>(null);
-  const [priceOf, setPriceOf] = useState<number | null>(null);   // ligne du panier dont on change le prix
+  const [priceOf, setPriceOf] = useState<number | null>(null);
+  const [removeAsk, setRemoveAsk] = useState<number | null>(null);   // quantité 0 ou vide : retirer la ligne ?   // ligne du panier dont on change le prix
   const canPrice = can('sales.price');
   const a = useAction();
   const total = cartTotal(cart);
@@ -67,7 +68,7 @@ export function PosPage() {
               </div>
               <div className="cl-qty">
                 <button type="button" className="icon-btn" aria-label={`Retirer un ${l.name}`} onClick={() => setCart(addToCart(cart, l, -1))}>−</button>
-                <strong className="num" aria-label={`Quantité de ${l.name}`}>{l.qty}</strong>
+                <QtyInput key={l.itemId + l.unitPrice + ":" + l.qty} line={l} onQty={(n) => setCart(setLineQty(cart, idx, n))} onAskRemove={() => setRemoveAsk(idx)} />
                 <button type="button" className="icon-btn" aria-label={`Ajouter un ${l.name}`} onClick={() => setCart(addToCart(cart, l, 1))}>+</button>
               </div>
               <strong className="cl-total num">{money(l.qty * l.unitPrice, c.currency)}</strong>
@@ -151,8 +152,38 @@ export function PosPage() {
       )}
       {showCart && <Sheet title="Vente en cours" onClose={() => setShowCart(false)}>{cartView}</Sheet>}
       {done && <SaleDone sale={done} onClose={() => setDone(null)} />}
+      {removeAsk != null && cart[removeAsk] && (
+        <Sheet title="Retirer du panier ?" onClose={() => setRemoveAsk(null)}>
+          <p>Quantité 0 : retirer <b>{cart[removeAsk].name}</b> ({money(cart[removeAsk].unitPrice, c.currency)}) du panier ?</p>
+          <div className="row-end">
+            <button className="btn btn-ghost" onClick={() => setRemoveAsk(null)}>Garder ({cart[removeAsk].qty})</button>
+            <button className="btn btn-primary" onClick={() => { setCart(setLineQty(cart, removeAsk, 0)); setRemoveAsk(null); }}>Retirer la ligne</button>
+          </div>
+        </Sheet>
+      )}
       {priceOf != null && cart[priceOf] && <PriceSheet line={cart[priceOf]} onClose={() => setPriceOf(null)} onPick={(p) => { setCart(setLinePrice(cart, priceOf, p)); setPriceOf(null); }} />}
     </div>
+  );
+}
+
+/** Quantité d'une ligne, saisissable : toucher le nombre ouvre le clavier numérique, Entrée ou toucher ailleurs valide. */
+function QtyInput({ line, onQty, onAskRemove }: { line: CartLine; onQty: (n: number) => void; onAskRemove: () => void }) {
+  const [txt, setTxt] = useState(String(line.qty));
+  const [err, setErr] = useState('');
+  const ref = useRef<HTMLInputElement>(null);
+  const commit = () => {
+    const r = parseQty(txt);
+    if ('qty' in r) { setErr(''); if (r.qty !== line.qty) onQty(r.qty); else setTxt(String(line.qty)); }
+    else if ('remove' in r) { setTxt(String(line.qty)); onAskRemove(); }
+    else { setErr(r.error); setTxt(String(line.qty)); toast(r.error, 'error'); }
+  };
+  return (
+    <input ref={ref} className={`qty-input num ${err ? 'bad' : ''}`} value={txt} inputMode="numeric" pattern="[0-9]*" enterKeyHint="done" autoComplete="off" maxLength={4}
+      aria-label={`Quantité de ${line.name}`} data-testid="line-qty"
+      onFocus={(e) => e.target.select()} onClick={(e) => (e.target as HTMLInputElement).select()}
+      onChange={(e) => setTxt(e.target.value.replace(/[^0-9]/g, ''))}
+      onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); ref.current?.blur(); } if (e.key === 'Escape') { setTxt(String(line.qty)); ref.current?.blur(); } }}
+      onBlur={commit} />
   );
 }
 

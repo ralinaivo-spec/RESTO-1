@@ -1742,6 +1742,71 @@ try {
     await p.evaluate(async ([t, k, sid]) => { const T = window.__resto1; await T.save('dayMenus', k.dm ?? { id: 'dm-' + t, deleted: true }); if (k.cl) await T.save('closings', k.cl); const s = T.get('sales', sid); await T.save('sales', { id: 'annul-menujour', kind: 'cancel', number: s.number, date: s.date, at: new Date().toISOString(), lines: s.lines.map((l) => ({ ...l, qty: -l.qty, total: -l.total })), total: -s.total, cancelOf: s.id, reason: 'test', authorizedByName: 'Rado Rakoto' }); }, [today, keep, sale.id]);
     await ctx.close();
   }
+
+  // ---------- 33. Caisse : quantité tapée au clavier (ex. 50 sambos) ----------
+  {
+    ({ ctx, p } = await open());
+    await mockCloud(ctx);
+    await p.goto(URL_);
+    await loginAs('patron', 'Nouveau2026');
+    await p.getByRole('heading', { name: 'Bonjour Rado' }).waitFor();
+    const today = await p.evaluate(() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; });
+    const keep = await p.evaluate((t) => ({ dm: window.__resto1.get('dayMenus', 'dm-' + t) ?? null, cl: window.__resto1.get('closings', 'cl-' + t) ?? null }), today);
+    const sbId = await p.evaluate(async (t) => { const T = window.__resto1; const sb = T.all('menuItems').find((i) => i.name === 'Sambos'); const nem = T.all('menuItems').find((i) => i.name === 'Nem'); await T.save('dayMenus', { id: 'dm-' + t, date: t, lines: [{ itemId: sb.id, price: 500 }, { itemId: nem.id, price: 500 }] }); if (T.get('closings', 'cl-' + t)?.status === 'closed') await T.save('closings', { id: 'cl-' + t, status: 'open' }); return sb.id; }, today);
+    const qtyBefore = await p.evaluate(([t, id]) => { const T = window.__resto1; const sales = T.all('sales').filter((s) => s.date === t); const cancelled = new Set(sales.filter((s) => s.kind === 'cancel').map((s) => s.cancelOf)); return sales.filter((s) => s.kind === 'sale' && !cancelled.has(s.id)).flatMap((s) => s.lines).filter((l) => l.itemId === id).reduce((a, l) => a + l.qty, 0); }, [today, sbId]);
+    await p.goto(URL_ + '#/caisse');
+    await p.getByRole('button', { name: /^Sambos, 500 Ar$/ }).click();
+    await p.getByRole('button', { name: /^Nem, 500 Ar$/ }).click();
+    const cart = p.locator('.pos-cart');
+    const q = cart.getByLabel('Quantité de Sambos');
+    await q.click();
+    ok(await q.evaluate((e) => e.inputMode === 'numeric' && e.selectionStart === 0 && e.selectionEnd === e.value.length), 'toucher la quantité : clavier numérique, nombre pré-sélectionné');
+    await q.pressSequentially('50');
+    await q.press('Enter');
+    ok(N(await cart.getByTestId('cart-total').innerText()) === '25 500 Ar', 'quantité 50 tapée + Entrée : total recalculé tout de suite (50 × 500 + 500 = 25 500 Ar)');
+    await cart.getByLabel('Quantité de Nem').fill('1000');
+    await cart.getByTestId('cart-total').click();
+    ok(await cart.getByLabel('Quantité de Nem').inputValue() === '1' && N(await cart.getByTestId('cart-total').innerText()) === '25 500 Ar', 'plus de 999 : refusé, quantité inchangée');
+    await cart.getByLabel('Quantité de Nem').fill('');
+    await cart.getByTestId('cart-total').click();
+    await p.getByRole('dialog').getByText('Quantité 0 : retirer').waitFor();
+    await p.getByRole('button', { name: /Garder/ }).click();
+    ok(await cart.getByLabel('Quantité de Nem').inputValue() === '1', 'quantité vide : propose de retirer, « Garder » remet 1');
+    await cart.getByLabel('Quantité de Nem').fill('0');
+    await cart.getByLabel('Quantité de Nem').press('Enter');
+    await p.getByRole('button', { name: 'Retirer la ligne' }).click();
+    ok(await cart.getByLabel('Quantité de Nem').count() === 0 && N(await cart.getByTestId('cart-total').innerText()) === '25 000 Ar', 'quantité 0 : ligne retirée après confirmation');
+    await cart.getByRole('button', { name: 'Ajouter un Sambos' }).click();
+    await cart.getByRole('button', { name: 'Retirer un Sambos' }).click();
+    ok(await cart.getByLabel('Quantité de Sambos').inputValue() === '50', 'les boutons − et + restent');
+    await shot(p, '72-caisse-quantite-50');
+    await cart.getByRole('button', { name: /Encaisser/ }).click();
+    await p.getByTestId('sale-done').waitFor();
+    const tk = N(await p.getByRole('dialog').innerText());
+    const sale = await p.evaluate(() => window.__resto1.all('sales').filter((s) => s.kind === 'sale').sort((a, b) => b.at.localeCompare(a.at))[0]);
+    ok(sale.total === 25000 && sale.lines[0].qty === 50 && tk.includes('50 x 500') && tk.includes('25 000'), 'vente de 50 sambos : ticket « 50 x 500 », total 25 000 Ar');
+    await p.getByRole('button', { name: 'Nouvelle vente' }).click();
+    await p.goto(URL_ + '#/rapports');
+    const bar = p.locator('.hbar', { hasText: 'Sambos' }).first();
+    await bar.waitFor();
+    ok(N(await bar.innerText()).includes('× ' + (qtyBefore + 50)), `rapport : Sambos × ${qtyBefore + 50} (50 de plus)`);
+    await ctx.close();
+    // Téléphone : même saisie dans « Panier et encaissement »
+    ({ ctx, p } = await open({ width: 390, height: 844 }));
+    await mockCloud(ctx);
+    await p.goto(URL_);
+    await loginAs('patron', 'Nouveau2026');
+    await p.getByRole('heading', { name: 'Bonjour Rado' }).waitFor();
+    await p.goto(URL_ + '#/caisse');
+    await p.getByRole('button', { name: /^Sambos, 500 Ar$/ }).click();
+    await p.getByRole('button', { name: 'Panier et encaissement' }).click();
+    const pq = p.getByRole('dialog').getByLabel('Quantité de Sambos');
+    await pq.click(); await pq.pressSequentially('50'); await p.getByRole('dialog').getByTestId('cart-total').click();
+    ok(N(await p.getByRole('dialog').getByTestId('cart-total').innerText()) === '25 000 Ar', 'téléphone : quantité 50 tapée, total 25 000 Ar');
+    await shot(p, '73-telephone-quantite-50');
+    await p.evaluate(async ([t, k, sid]) => { const T = window.__resto1; await T.save('dayMenus', k.dm ?? { id: 'dm-' + t, deleted: true }); if (k.cl) await T.save('closings', k.cl); const s = T.get('sales', sid); await T.save('sales', { id: 'annul-qte50', kind: 'cancel', number: s.number, date: s.date, at: new Date().toISOString(), lines: s.lines.map((l) => ({ ...l, qty: -l.qty, total: -l.total })), total: -s.total, cancelOf: s.id, reason: 'test', authorizedByName: 'Rado Rakoto' }); }, [today, keep, sale.id]);
+    await ctx.close();
+  }
 } catch (e) {
   console.log('FAIL ' + (e?.message ?? e)); fail++;
 } finally {

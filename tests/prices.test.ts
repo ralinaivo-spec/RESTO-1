@@ -1,6 +1,6 @@
 // Plusieurs prix par plat : prix par défaut, prix supplémentaires, prix réellement payé.
 declare const process: { exit(code?: number): never };
-import { addToCart, cartTotal, priceChangesOf, recap, setLinePrice, type CartLine } from '../src/lib/sales';
+import { addToCart, cartTotal, parseQty, priceChangesOf, recap, setLineQty, setLinePrice, type CartLine } from '../src/lib/sales';
 import { cleanAltPrices } from '../src/lib/menus';
 let fail = 0;
 const ok = (c: boolean, m: string) => { console.log((c ? 'OK   ' : 'FAIL ') + m); if (!c) fail++; };
@@ -20,4 +20,11 @@ ok(priceChangesOf(addToCart([], { ...hk, unitPrice: 4000 })).length === 0, 'prix
 ok(cleanAltPrices([6000, 4000, 6000, 0, null, 5000.5, 3000], 4000).join() === '3000,6000', 'prix supplémentaires : sans doublon, sans le prix par défaut, > 0 et triés');
 const r = recap([{ id: 's1', kind: 'sale', number: 'C1-1', date: '2026-12-11', at: '2026-12-11T09:00:00Z', total: 6000, lines: [{ itemId: 'hk', typeId: 't', name: 'Henakisoa', typeName: 'Vary sy laoka', qty: 1, unitPrice: 6000, total: 6000, defaultPrice: 4000 }] } as any]);
 ok(r.total === 6000 && r.byItem[0].total === 6000, 'rapports : chiffre au prix réellement payé, jamais au prix par défaut');
+// Quantité saisie au clavier
+ok((parseQty('50') as any).qty === 50 && (parseQty(' 999 ') as any).qty === 999, 'quantité tapée : 50, 999');
+ok('remove' in parseQty('') && 'remove' in parseQty('0') && 'remove' in parseQty('000'), 'quantité 0 ou vide : propose de retirer la ligne');
+ok('error' in parseQty('1000') && 'error' in parseQty('2,5') && 'error' in parseQty('-3'), 'plus de 999, décimal ou négatif : refusé');
+const sb = addToCart([], { itemId: 'sb', typeId: 's', name: 'Sambos', typeName: 'Snack', unitPrice: 300, defaultPrice: 300 });
+ok(cartTotal(setLineQty(sb, 0, 50)) === 15000, '50 sambos à 300 Ar : 15 000 Ar');
+ok(setLineQty(sb, 0, 0).length === 0, 'ligne retirée après confirmation');
 process.exit(fail ? 1 : 0);

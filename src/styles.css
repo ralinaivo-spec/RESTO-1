@@ -656,3 +656,8 @@ main { padding: 28px clamp(16px, 3vw, 40px) 56px; max-width: 1240px; width: 100%
 .day-done-text { flex: 1 1 240px; font-weight: 600; }
 .day-done-bar { display: inline-flex; align-items: center; gap: 6px; color: var(--ok); font-weight: 700; flex: 1 1 260px; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* Caisse : quantité saisissable au clavier */
+.qty-input { width: 52px; height: 40px; text-align: center; font-weight: 800; font-size: 1.05rem; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--text); padding: 0 4px; }
+.qty-input:focus { outline: none; border-color: var(--brand); box-shadow: 0 0 0 3px color-mix(in srgb, var(--brand) 25%, transparent); }
+.qty-input.bad { border-color: var(--err); }
