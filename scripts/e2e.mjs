@@ -322,6 +322,7 @@ try {
   ok(tx3.includes('Utilisateurs') && tx3.includes('Journal'), 'Responsable : menus Utilisateurs et Journal');
   await p.goto(URL_ + '#/utilisateurs');
   await p.getByRole('button', { name: /Rado Rakoto/ }).click();
+  ok(await p.getByTestId('password-forbidden').isVisible() && await p.getByTestId('change-password').count() === 0, 'Responsable : ne peut pas changer le mot de passe du Super Administrateur');
   ok((await text(p)).includes('Seul un Super Administrateur peut modifier ce compte') && await p.getByRole('dialog').getByLabel('Nom complet').isDisabled(), 'Responsable : ne peut pas modifier le Super Administrateur');
   await p.getByRole('button', { name: 'Fermer' }).click();
   await p.getByRole('button', { name: 'Ajouter un utilisateur' }).click();
@@ -329,9 +330,10 @@ try {
   await p.getByRole('button', { name: 'Annuler' }).click();
   // Réinitialiser le mot de passe d'une vendeuse
   await p.getByRole('button', { name: /Nirina Rabe/ }).click();
-  await p.getByRole('button', { name: 'Réinitialiser le mot de passe' }).click();
+  await p.getByTestId('change-password').click();
+  await p.getByRole('dialog').getByRole('button', { name: 'Changer le mot de passe' }).click();
   await p.getByTestId('temp-password').waitFor();
-  ok(true, 'Responsable : réinitialise le mot de passe d’une vendeuse');
+  ok(true, 'Responsable : donne un mot de passe provisoire à une vendeuse (Utilisateurs › fiche › Changer le mot de passe)');
   await p.getByRole('button', { name: 'Terminé' }).click();
   await p.getByRole('button', { name: 'Fermer' }).click().catch(() => {});
 
@@ -1179,7 +1181,7 @@ try {
   // Bandeau « Logiciel mis à jour » : une fois après la mise à jour, puis « Compris ».
   await p.evaluate(async () => { await window.__resto1.setMeta('seenVersion', '1.2.6'); });
   await p.getByTestId('updated-banner').waitFor();
-  ok(N(await p.getByTestId('updated-banner').innerText()).includes('Logiciel mis à jour — version 1.3.') && await p.getByTestId('updated-banner').locator('li').count() >= 3, 'après une mise à jour : bandeau « Logiciel mis à jour » avec les nouveautés');
+  ok(N(await p.getByTestId('updated-banner').innerText()).includes('Logiciel mis à jour — version 1.') && await p.getByTestId('updated-banner').locator('li').count() >= 3, 'après une mise à jour : bandeau « Logiciel mis à jour » avec les nouveautés');
   await shot(p, '51-menu-groupe-nouveautes');
   await p.getByTestId('updated-banner').getByRole('button', { name: 'Compris' }).click();
   await p.getByTestId('updated-banner').waitFor({ state: 'detached', timeout: 3000 }).catch(() => {});
@@ -1575,6 +1577,42 @@ try {
     ok(f.t === 'Chez DADA ZEFA 2.0' && f.full, 'téléphone : nom du restaurant affiché en entier dans la barre du haut');
     await shot(p, '66-telephone-nom-long');
     await p.evaluate(async (n) => { await window.__resto1.save('settings', { id: 'company', name: n }); }, orig.name);
+    await ctx.close();
+  }
+
+  // ---------- 30. Mot de passe donné par l'administrateur : débloque le compte et efface le code PIN ----------
+  {
+    ({ ctx, p } = await open());
+    await mockCloud(ctx);
+    await p.goto(URL_);
+    await loginAs('patron', 'Nouveau2026');
+    await p.getByRole('heading', { name: 'Bonjour Rado' }).waitFor();
+    // Nirina : bloquée après 5 essais et avec un code PIN sur cet appareil
+    const nid = await p.evaluate(async () => { const t = window.__resto1; const u = t.all('users').find((x) => x.username === 'nirina');
+      await t.setMeta('fails:nirina', { count: 5, at: Date.now(), until: Date.now() + 300000 });
+      await t.setMeta('pins', { ...t.getMeta('pins', {}), [u.id]: await t.hashSecret('4826') }); await t.setMeta('pinsAt', { ...t.getMeta('pinsAt', {}), [u.id]: new Date(Date.now() - 60000).toISOString() }); return u.id; });
+    await p.goto(URL_ + '#/utilisateurs');
+    await p.getByRole('button', { name: /Nirina Rabe/ }).click();
+    await p.getByTestId('change-password').click();
+    const dlg = p.getByRole('dialog');
+    await dlg.getByRole('radio', { name: 'Je le saisis' }).click();
+    await dlg.getByLabel('Nouveau mot de passe').fill('Laoka-Vary-2026');
+    await dlg.getByLabel(/devra le changer à la prochaine connexion/).uncheck();
+    await shot(p, '67-changer-mot-de-passe');
+    await dlg.getByRole('button', { name: 'Changer le mot de passe' }).click();
+    await p.getByText('Mot de passe changé', { exact: true }).first().waitFor();
+    const st = await p.evaluate((id) => { const t = window.__resto1; const u = t.get('users', id); return { must: u.mustChangePassword, unlock: !!u.unlockAt, pin: !!t.getMeta('pins', {})[id], fails: t.getMeta('fails:nirina', null), audit: t.all('audit').some((a) => a.action === 'user.password.reset' && a.details.includes('nirina') && a.details.includes('débloqué')) }; }, nid);
+    ok(st.must === false && st.unlock && !st.pin && !st.fails && st.audit, 'mot de passe saisi par le Super Administrateur : compte débloqué, code PIN effacé, noté au journal');
+    // Le blocage et le PIN venus d'un autre appareil ne valent plus (champs synchronisés)
+    await p.evaluate(async (id) => { const t = window.__resto1; await t.setMeta('fails:nirina', { count: 5, at: Date.now() - 120000, until: Date.now() + 200000 }); await t.setMeta('pins', { ...t.getMeta('pins', {}), [id]: await t.hashSecret('4826') }); await t.setMeta('pinsAt', { ...t.getMeta('pinsAt', {}), [id]: new Date(Date.now() - 120000).toISOString() }); }, nid);
+    await p.evaluate(async () => { await window.__resto1.setMeta('session', null); });
+    await p.reload();
+    await p.getByRole('button', { name: 'Se connecter' }).waitFor();
+    await loginAs('nirina', 'Laoka-Vary-2026');
+    ok(await p.getByRole('heading', { name: 'Bonjour Nirina' }).waitFor({ timeout: 8000 }).then(() => true, () => false), 'Nirina se connecte avec le nouveau mot de passe, sans le changer (option décochée), même bloquée avant sur un autre appareil');
+    await p.goto(URL_ + '#/compte');
+    await p.getByText('Code PIN de déverrouillage').waitFor();
+    ok(!(await text(p)).includes('Un code PIN est actif'), 'code PIN choisi avant le changement (autre appareil) : ne vaut plus');
     await ctx.close();
   }
 } catch (e) {

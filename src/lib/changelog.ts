@@ -4,6 +4,13 @@ export interface Release { version: string; date: string; items: string[] }
 
 export const CHANGELOG: Release[] = [
   {
+    version: '1.4.0', date: '2026-12-11', items: [
+      'Utilisateurs › fiche › « Changer le mot de passe » : l’Administrateur et le Super Administrateur donnent le mot de passe des autres (saisi ou provisoire).',
+      'Le changement débloque aussi le compte et efface son code PIN sur tous les appareils, avec l’option « à changer à la prochaine connexion ».',
+      'La Gérante et les vendeurs ne changent pas le mot de passe des autres ; l’Administrateur ne touche pas à celui du Super Administrateur.',
+    ],
+  },
+  {
     version: '1.3.9', date: '2026-12-11', items: [
       'Menu : le nom du restaurant reste affiché en entier, même juste après une mise à jour.',
       'Mise à jour plus sûre : l’application n’utilise plus l’ancienne mise en page gardée en mémoire.',

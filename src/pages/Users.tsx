@@ -7,10 +7,10 @@ import { analyse, importRows, readTable, templateCsv, templateXlsx, type Created
 import { idsOf } from '../lib/userMergePlan';
 import { effectivePermissions, perm, SUPERADMIN_ROLE, DEFAULT_ROLES } from '../lib/permissions';
 import { toCsv } from '../lib/csv';
-import { actorOf, canAssignRole, canEditRole, canManageUser, createRole, createUser, deleteRole, resetUserPassword, setUserActive, setUserPermissions, updateRole, updateUser, type Actor } from '../lib/users';
+import { actorOf, canAssignRole, canEditRole, canManageUser, canSetPassword, createRole, createUser, deleteRole, setUserPassword, setUserActive, setUserPermissions, updateRole, updateUser, type Actor } from '../lib/users';
 import { useCompany } from '../lib/settings';
 import { Icon } from '../ui/icons';
-import { Badge, Card, download, Notice, Select, Sheet, TextInput, toast, useAction } from '../ui/kit';
+import { Badge, Card, download, Notice, PasswordInput, Select, Sheet, TextInput, toast, useAction } from '../ui/kit';
 import { PermGrid } from '../ui/permGrid';
 import { openJournal } from './Journal';
 
@@ -159,6 +159,47 @@ function PasswordSheet({ who, password, title, onClose }: { who: User; password:
 }
 
 // ---------- Fiche d'un utilisateur ----------
+/** Mot de passe d'un autre utilisateur : donné par l'Administrateur ou le Super Administrateur seulement. */
+function PasswordCard({ user, actor, onPassword }: { user: User; actor: Actor; onPassword: (u: User, p: string) => void }) {
+  const actorRole = get<User>('users', actor.id)?.roleId ?? '';
+  const err = canSetPassword(actor, actorRole, user);
+  const [open, setOpen] = useState(false);
+  const [mode, setMode] = useState<'temp' | 'typed'>('temp');
+  const [pwd, setPwd] = useState('');
+  const [mustChange, setMustChange] = useState(true);
+  const a = useAction();
+  return (
+    <Card title="Mot de passe" icon="key">
+      {err ? <p className="muted" data-testid="password-forbidden">{err}</p> : !open ? (
+        <>
+          <p className="muted">Donnez un nouveau mot de passe à {user.fullName}. Le compte est aussi débloqué et son code PIN effacé, sur tous les appareils.</p>
+          <div><button className="btn btn-ghost" data-testid="change-password" onClick={() => setOpen(true)}><Icon name="key" /> Changer le mot de passe</button></div>
+        </>
+      ) : (
+        <form className="stack" onSubmit={(e) => { e.preventDefault(); a.run(async () => {
+          const p = await setUserPassword(user.id, { password: mode === 'typed' ? pwd : undefined, mustChange });
+          setOpen(false); setPwd('');
+          if (mode === 'temp') onPassword(user, p); else toast('Mot de passe changé');
+        }); }}>
+          <div className="segmented" role="radiogroup" aria-label="Type de mot de passe">
+            <button type="button" role="radio" aria-checked={mode === 'temp'} className={mode === 'temp' ? 'on' : ''} onClick={() => { setMode('temp'); setMustChange(true); }}>Mot de passe provisoire</button>
+            <button type="button" role="radio" aria-checked={mode === 'typed'} className={mode === 'typed' ? 'on' : ''} onClick={() => setMode('typed')}>Je le saisis</button>
+          </div>
+          {mode === 'temp'
+            ? <p className="field-hint">Un mot de passe facile à dicter est créé et affiché une seule fois.</p>
+            : <PasswordInput label="Nouveau mot de passe" value={pwd} onChange={(e) => setPwd(e.target.value)} autoComplete="new-password" hint="Au moins 8 caractères, lettres et chiffres, sans le nom d'utilisateur." />}
+          <label className="check"><input type="checkbox" checked={mustChange} onChange={(e) => setMustChange(e.target.checked)} /> {user.fullName.split(' ')[0]} devra le changer à la prochaine connexion</label>
+          {a.error && <Notice kind="error">{a.error}</Notice>}
+          <div className="row-end">
+            <button type="button" className="btn btn-ghost" onClick={() => setOpen(false)}>Annuler</button>
+            <button className="btn btn-primary" disabled={a.busy}><Icon name="key" /> Changer le mot de passe</button>
+          </div>
+        </form>
+      )}
+    </Card>
+  );
+}
+
 function UserSheet({ user, actor, lastLogin, onClose, onPassword }: { user: User; actor: Actor; lastLogin: string; onClose: () => void; onPassword: (u: User, p: string) => void }) {
   const roles = useTable<Role>('roles');
   const role = roles.find((r) => r.id === user.roleId);
@@ -209,10 +250,11 @@ function UserSheet({ user, actor, lastLogin, onClose, onPassword }: { user: User
         </Card>
       )}
 
+      {actor.id !== user.id && <PasswordCard user={user} actor={actor} onPassword={onPassword} />}
+
       {!editErr && (
-        <Card title="Accès" icon="key">
+        <Card title="Accès" icon="lock">
           <div className="row-wrap">
-            {actor.id !== user.id && <button className="btn btn-ghost" disabled={a.busy} onClick={() => a.run(async () => { const p = await resetUserPassword(user.id); onPassword(user, p); })}><Icon name="key" /> Réinitialiser le mot de passe</button>}
             {actor.id !== user.id && (user.active
               ? <button className="btn btn-ghost danger" disabled={a.busy} onClick={() => a.run(async () => { await setUserActive(user.id, false); toast('Compte désactivé'); })}><Icon name="lock" /> Désactiver le compte</button>
               : <button className="btn btn-ghost" disabled={a.busy} onClick={() => a.run(async () => { await setUserActive(user.id, true); toast('Compte réactivé'); })}><Icon name="check" /> Réactiver le compte</button>)}

@@ -20,6 +20,8 @@ export interface User extends BaseRecord {
   mergedInto?: string | null;  // fiche en double fusionnée dans ce compte (désactivée, gardée pour l'historique)
   mergedFrom?: string | null;  // identifiant d'origine de la fiche fusionnée
   mergedIds?: string[];        // fiches en double rattachées à ce compte
+  unlockAt?: string;           // débloqué par un administrateur : les essais manqués d'avant ne comptent plus (tous appareils)
+  pinResetAt?: string;         // code PIN effacé par un administrateur : les PIN choisis avant ne valent plus (tous appareils)
 }
 export interface Role extends BaseRecord { name: string; description: string; permissions: string[]; locked?: boolean }
 export interface LoginLog extends BaseRecord { at: string; username: string; userId?: string; ok: boolean; reason?: string; device?: string; deviceName?: string }
@@ -122,8 +124,15 @@ export function findUser(username: string): User | undefined {
 }
 
 // Tentatives manquées : comptées sur l'appareil (blocage temporaire après 5 essais).
-interface Fails { count: number; until?: number }
+interface Fails { count: number; until?: number; at?: number }
 const failsKey = (username: string) => 'fails:' + normUsername(username);
+/** Essais manqués sur cet appareil, sauf si un administrateur a débloqué le compte depuis. */
+function getFails(username: string): Fails | null {
+  const f = getMeta<Fails | null>(failsKey(username), null);
+  const u = findUser(username);
+  if (f && u?.unlockAt && Date.parse(u.unlockAt) > (f.at ?? 0)) return null;
+  return f;
+}
 /** Mot de passe saisi pour une autorisation (annulation…) : mêmes règles de blocage que la connexion. */
 export async function checkAuthorizer(username: string, password: string): Promise<User | null> {
   const wait = lockRemaining(username);
@@ -131,16 +140,16 @@ export async function checkAuthorizer(username: string, password: string): Promi
   const u = findUser(username);
   const ok = !!u && u.active && (await verifySecret(password, u.passwordHash));
   if (!ok) {
-    const f = getMeta<Fails | null>(failsKey(username), null) ?? { count: 0 };
+    const f = getFails(username) ?? { count: 0 };
     const count = f.count + 1;
-    await setMeta(failsKey(username), { count, until: count >= MAX_FAILS ? Date.now() + LOCK_MINUTES * 60000 : undefined });
+    await setMeta(failsKey(username), { count, at: Date.now(), until: count >= MAX_FAILS ? Date.now() + LOCK_MINUTES * 60000 : undefined });
     return null;
   }
   await setMeta(failsKey(username), null);
   return u!;
 }
 export function lockRemaining(username: string): number {
-  const f = getMeta<Fails | null>(failsKey(username), null);
+  const f = getFails(username);
   return f?.until && f.until > Date.now() ? Math.ceil((f.until - Date.now()) / 1000) : 0;
 }
 
@@ -154,9 +163,9 @@ export async function login(username: string, password: string): Promise<User> {
   const u = findUser(username);
   const ok = !!u && u.active && (await verifySecret(password, u.passwordHash));
   if (!ok) {
-    const f = getMeta<Fails | null>(failsKey(username), null) ?? { count: 0 };
+    const f = getFails(username) ?? { count: 0 };
     const count = f.count + 1;
-    await setMeta(failsKey(username), { count, until: count >= MAX_FAILS ? Date.now() + LOCK_MINUTES * 60000 : undefined });
+    await setMeta(failsKey(username), { count, at: Date.now(), until: count >= MAX_FAILS ? Date.now() + LOCK_MINUTES * 60000 : undefined });
     await logLogin(username, false, u, !u ? 'identifiant inconnu' : !u.active ? 'compte désactivé' : 'mot de passe incorrect');
     if (u && !u.active) throw new Error('Ce compte est désactivé. Adressez-vous à un administrateur.');
     const left = MAX_FAILS - count;
@@ -200,9 +209,9 @@ export async function recoverWithCode(username: string, code: string, newPwd: st
   const u = findUser(username);
   const ok = !!u && u.active && !!u.recoveryHash && (await verifySecret(normCode(code), u.recoveryHash));
   if (!ok) {
-    const f = getMeta<Fails | null>(failsKey(username), null) ?? { count: 0 };
+    const f = getFails(username) ?? { count: 0 };
     const count = f.count + 1;
-    await setMeta(failsKey(username), { count, until: count >= MAX_FAILS ? Date.now() + LOCK_MINUTES * 60000 : undefined });
+    await setMeta(failsKey(username), { count, at: Date.now(), until: count >= MAX_FAILS ? Date.now() + LOCK_MINUTES * 60000 : undefined });
     await logLogin(username, false, u, 'code de récupération incorrect');
     throw new Error('Identifiant ou code de récupération incorrect.');
   }
@@ -259,7 +268,7 @@ export const AUDIT_LABELS: Record<string, string> = {
   setup: 'Premier lancement', logout: 'Déconnexion', 'password.change': 'Changement de mot de passe', 'password.recover': 'Mot de passe oublié',
   'recovery.regenerate': 'Nouveau code de récupération', 'company.edit': 'Paramètres de l’entreprise',
   'user.create': 'Création de compte', 'user.edit': 'Modification de compte', 'user.merge': 'Fusion de comptes en double', 'user.enable': 'Réactivation de compte', 'user.disable': 'Désactivation de compte',
-  'user.password.reset': 'Réinitialisation de mot de passe', 'user.rights': 'Droits d’une personne', 'user.import': 'Importation de comptes',
+  'user.password.reset': 'Mot de passe changé par un administrateur', 'user.rights': 'Droits d’une personne', 'user.import': 'Importation de comptes',
   'menu.type.add': 'Type de menu ajouté', 'menu.type.edit': 'Type de menu modifié', 'menu.type.delete': 'Type de menu supprimé',
   'menu.item.add': 'Menu ajouté', 'menu.item.edit': 'Menu modifié', 'menu.item.delete': 'Menu supprimé', 'menu.sample': 'Menus d’exemple', 'daymenu.save': 'Menu du jour',
   'sale.cancel': 'Annulation de vente', 'sale.cancel.refused': 'Annulation refusée', 'printer': 'Imprimante',
@@ -276,7 +285,21 @@ export const AUDIT_LABELS: Record<string, string> = {
 // Sert seulement à déverrouiller l'écran après inactivité : la connexion demande toujours le mot de passe.
 // Après 5 PIN faux, le PIN est désactivé sur l'appareil : il faut le mot de passe.
 type Pins = Record<string, string>;
-export const hasPin = (userId: string) => !!getMeta<Pins>('pins', {})[userId];
+/** PIN de cet appareil pour cette personne, s'il n'a pas été effacé depuis par un administrateur. */
+function pinOf(userId: string): string | undefined {
+  const h = getMeta<Pins>('pins', {})[userId];
+  const resetAt = get<User>('users', userId)?.pinResetAt;
+  if (h && resetAt && resetAt > (getMeta<Record<string, string>>('pinsAt', {})[userId] ?? '')) return undefined;
+  return h;
+}
+export const hasPin = (userId: string) => !!pinOf(userId);
+/** Sur cet appareil : efface essais manqués et PIN de la personne (mot de passe changé par un administrateur). */
+export async function clearLocalLocks(u: Pick<User, 'id' | 'username'>) {
+  await setMeta(failsKey(u.username), null);
+  const pins = { ...getMeta<Pins>('pins', {}) };
+  if (pins[u.id]) { delete pins[u.id]; await setMeta('pins', pins); }
+  await setMeta('pinFails:' + u.id, 0);
+}
 export const checkPinFormat = (pin: string) => (/^\d{4,6}$/.test(pin) ? null : 'Le code PIN doit avoir 4 à 6 chiffres.');
 export async function setPin(password: string, pin: string | null) {
   const u = currentUser();
@@ -288,6 +311,7 @@ export async function setPin(password: string, pin: string | null) {
     const err = checkPinFormat(pin); if (err) throw new Error(err);
     if (/^(\d)\1+$/.test(pin) || '0123456789'.includes(pin) || '9876543210'.includes(pin)) throw new Error('Code PIN trop facile à deviner (chiffres identiques ou qui se suivent).');
     pins[u.id] = await hashSecret(pin);
+    await setMeta('pinsAt', { ...getMeta<Record<string, string>>('pinsAt', {}), [u.id]: nowIso() });
   }
   await setMeta('pins', pins);
   await setMeta('pinFails:' + u.id, 0);
@@ -298,8 +322,9 @@ export async function unlockWithPin(pin: string): Promise<void> {
   const u = currentUser();
   if (!u) throw new Error('Session terminée.');
   const pins = getMeta<Pins>('pins', {});
-  if (!pins[u.id]) throw new Error('Aucun code PIN sur cet appareil : utilisez le mot de passe.');
-  if (await verifySecret(pin, pins[u.id])) {
+  const h = pinOf(u.id);
+  if (!h) throw new Error('Aucun code PIN sur cet appareil : utilisez le mot de passe.');
+  if (await verifySecret(pin, h)) {
     await setMeta('pinFails:' + u.id, 0);
     await setMeta('lastActivity', Date.now());
     await setMeta('locked', false);

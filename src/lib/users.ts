@@ -6,8 +6,8 @@
 // - il reste toujours au moins un Super Administrateur actif.
 import { all, get, newId, save } from './db';
 import { hashSecret } from './crypto';
-import { audit, can, checkUsername, currentUser, normUsername, permissionsOf, type Role, type User } from './auth';
-import { ALL_PERMISSIONS, DEFAULT_ROLES, SUPERADMIN_ROLE, effectivePermissions, perm } from './permissions';
+import { audit, can, checkPasswordStrength, checkUsername, currentUser, normUsername, permissionsOf, clearLocalLocks, type Role, type User } from './auth';
+import { ADMIN_ROLE, ALL_PERMISSIONS, DEFAULT_ROLES, SUPERADMIN_ROLE, effectivePermissions, perm } from './permissions';
 
 // ---------- Règles (fonctions pures, testées) ----------
 export interface Actor { id: string; isSuper: boolean; perms: Set<string> }
@@ -26,6 +26,18 @@ export function canManageUser(a: Actor, target: Pick<User, 'id' | 'roleId'>, act
   if (!a.perms.has(perm('users', 'edit'))) return "Vous n'avez pas le droit de modifier les comptes.";
   if (target.roleId === SUPERADMIN_ROLE && !a.isSuper) return 'Seul un Super Administrateur peut modifier ce compte.';
   if (action === 'rights' && target.id === a.id) return 'Personne ne peut modifier son propre rôle ou ses propres droits.';
+  return null;
+}
+
+/** Qui peut donner ou réinitialiser le mot de passe d'un autre (règle propre à RESTO-1) :
+ *  le Super Administrateur pour tout le monde ; le Responsable / Administrateur pour la Gérante, les vendeurs
+ *  et les autres rôles, mais ni pour un Super Administrateur ni pour un autre Administrateur. Personne d'autre. */
+export function canSetPassword(a: Actor, actorRoleId: string, target: Pick<User, 'id' | 'roleId'>): string | null {
+  if (target.id === a.id) return 'Pour votre propre mot de passe, allez dans « Mon compte ».';
+  if (a.isSuper) return null;
+  if (actorRoleId !== ADMIN_ROLE || !a.perms.has(perm('users', 'edit'))) return 'Seuls l’Administrateur et le Super Administrateur donnent les mots de passe.';
+  if (target.roleId === SUPERADMIN_ROLE) return 'Seul un Super Administrateur peut changer le mot de passe d’un Super Administrateur.';
+  if (target.roleId === ADMIN_ROLE) return 'Le mot de passe d’un Administrateur est changé par le Super Administrateur.';
   return null;
 }
 
@@ -137,18 +149,24 @@ export async function setUserActive(id: string, active: boolean) {
   await audit(active ? 'user.enable' : 'user.disable', `Compte « ${target.username} » ${active ? 'réactivé' : 'désactivé'}`, 'high');
 }
 
-/** Nouveau mot de passe provisoire (à changer à la prochaine connexion). */
-export async function resetUserPassword(id: string): Promise<string> {
+/** Changer le mot de passe d'un autre : saisi par l'administrateur ou provisoire (généré, affiché une seule fois).
+ *  Débloque aussi le compte et efface son code PIN sur tous les appareils (champs synchronisés). */
+export async function setUserPassword(id: string, opts: { password?: string; mustChange: boolean }): Promise<string> {
   const a = me();
   const target = get<User>('users', id);
   if (!target) throw new Error('Compte introuvable.');
-  const e = canManageUser(a, target, 'edit'); if (e) throw new Error(e);
-  if (target.id === a.id) throw new Error('Pour votre propre compte, utilisez « Mon compte ».');
-  const password = tempPassword();
-  await save('users', { id, passwordHash: await hashSecret(password), mustChangePassword: true });
-  await audit('user.password.reset', `Mot de passe de « ${target.username} » réinitialisé (provisoire)`, 'high');
+  const e = canSetPassword(a, a.user.roleId, target); if (e) throw new Error(e);
+  const typed = opts.password?.trim();
+  if (typed !== undefined && opts.password !== undefined) { const pe = checkPasswordStrength(typed, target.username); if (pe) throw new Error(pe); }
+  const password = typed || tempPassword();
+  const now = new Date().toISOString();
+  await save('users', { id, passwordHash: await hashSecret(password), mustChangePassword: opts.mustChange, passwordChangedAt: now, unlockAt: now, pinResetAt: now });
+  await clearLocalLocks(target);
+  await audit('user.password.reset', `Mot de passe de « ${target.username} » ${typed ? 'changé (saisi par l’administrateur)' : 'réinitialisé (provisoire)'}${opts.mustChange ? ', à changer à la prochaine connexion' : ''} ; compte débloqué et code PIN effacé`, 'high');
   return password;
 }
+/** Nouveau mot de passe provisoire (à changer à la prochaine connexion). */
+export const resetUserPassword = (id: string) => setUserPassword(id, { mustChange: true });
 
 /** Droits propres à une personne, en plus ou en moins de ceux de son rôle. */
 export async function setUserPermissions(id: string, wanted: Set<string>) {

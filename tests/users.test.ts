@@ -1,6 +1,6 @@
 // Règles de sécurité des comptes et importation (sans navigateur).
 declare const process: { exit(code?: number): never };
-import { canAssignRole, canEditRole, canManageUser, checkGrant, keepsASuperAdmin, tempPassword, type Actor } from '../src/lib/users';
+import { canSetPassword, canAssignRole, canEditRole, canManageUser, checkGrant, keepsASuperAdmin, tempPassword, type Actor } from '../src/lib/users';
 import { ALL_PERMISSIONS, DEFAULT_ROLES } from '../src/lib/permissions';
 import { analyse } from '../src/lib/importUsers';
 import { parseCsv, toCsv } from '../src/lib/csv';
@@ -80,4 +80,13 @@ ok(err('patron').includes('existe déjà'), 'importation : identifiant déjà ut
 ok(err('faible').includes('trop faible'), 'importation : mot de passe provisoire trop faible signalé');
 ok(analyse([['a', 'b']], roles, [], admin).error !== undefined, 'importation : fichier sans les bonnes colonnes refusé');
 
+// Mots de passe des autres : Administrateur et Super Administrateur seulement (règle RESTO-1)
+ok(canSetPassword(admin, 'role-admin', { id: 'v1', roleId: 'role-vendeur' }) === null && canSetPassword(admin, 'role-admin', { id: 'g1', roleId: 'role-gerante' }) === null, 'Administrateur : donne le mot de passe de la Gérante et des vendeurs');
+ok(canSetPassword(admin, 'role-admin', { id: 'sa', roleId: 'role-superadmin' }) !== null, 'Administrateur : pas celui du Super Administrateur');
+ok(canSetPassword(admin, 'role-admin', { id: 'ad2', roleId: 'role-admin' }) !== null, 'Administrateur : pas celui d’un autre Administrateur');
+ok(canSetPassword(superA, 'role-superadmin', { id: 'ad2', roleId: 'role-admin' }) === null && canSetPassword(superA, 'role-superadmin', { id: 'sa2', roleId: 'role-superadmin' }) === null, 'Super Administrateur : tout le monde');
+ok(canSetPassword(gerante, 'role-gerante', { id: 'v1', roleId: 'role-vendeur' }) !== null, 'Gérante : ne change pas le mot de passe des autres');
+const geranteAvecDroit: Actor = { id: 'ge', isSuper: false, perms: new Set([...R('role-gerante').permissions, 'users.edit']) };
+ok(canSetPassword(geranteAvecDroit, 'role-gerante', { id: 'v1', roleId: 'role-vendeur' }) !== null, 'Gérante même avec le droit « modifier les comptes » : non');
+ok(canSetPassword(admin, 'role-admin', { id: 'ad', roleId: 'role-admin' }) !== null, 'personne ne change son propre mot de passe ici (Mon compte)');
 process.exit(fail ? 1 : 0);
