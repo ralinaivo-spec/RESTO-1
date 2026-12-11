@@ -965,7 +965,7 @@ try {
   await loginAs('patron', 'Nouveau2026');
   await p.getByRole('heading', { name: 'Bonjour Rado' }).waitFor();
   const up = await p.evaluate(() => new Promise((res) => { const r = indexedDB.open('resto1'); r.onsuccess = () => { res({ v: r.result.version, copies: r.result.objectStoreNames.contains('_copies') }); r.result.close(); }; }));
-  ok(up.v === 3 && up.copies && await p.evaluate(() => window.__resto1.all('sales').length) === bf.payload.sales.length, 'mise à jour d’un appareil existant : données gardées, base passée à la nouvelle version');
+  ok(up.v === 4 && up.copies && await p.evaluate(() => window.__resto1.all('sales').length) === bf.payload.sales.length, 'mise à jour d’un appareil existant : données gardées, base passée à la nouvelle version');
   await U.ctx.close();
 
   // ---------- 20. Design : écran de connexion du restaurant, photo d'un plat ----------
@@ -1281,6 +1281,7 @@ try {
   // Lien ouvert sans demande sur cet appareil (ou d'un autre compte) : refusé.
   await p.goto(URL_ + '#/compte');
   await p.locator('main').getByRole('button', { name: 'Se déconnecter' }).click();
+  await p.getByRole('button', { name: 'Se connecter' }).waitFor();
   cloud.tokens.set('tok-autre', 'autre@test.mg');
   await p.goto(URL_ + '#access_token=tok-autre&expires_in=3600&type=magiclink');
   await p.reload();
@@ -1298,6 +1299,7 @@ try {
   await p.getByRole('button', { name: 'Se connecter' }).click();
   await p.getByRole('heading', { name: 'Bonjour Rado' }).waitFor();
   await p.goto(URL_ + '#/parametres');
+  for (let i = 0; i < 3 && !(await p.getByTestId('settings-tabs').getByRole('tab').first().waitFor({ timeout: 4000 }).then(() => true, () => false)); i++) await p.goto(URL_ + '#/parametres');
   const tabsTxt = (await p.getByTestId('settings-tabs').getByRole('tab').allInnerTexts()).map((x) => x.trim());
   ok(JSON.stringify(tabsTxt) === JSON.stringify(['Société', 'Apparence', 'Imprimantes', 'Cloud et synchronisation', 'Sauvegardes', 'Outils', 'Système']), `paramètres : onglets de TSENA-1 dans le même ordre (${tabsTxt.join(', ')})`);
   ok(await p.locator('.nav a[href="#/sauvegardes"]').count() === 0 && !(await text(p)).includes('Zones de livraison') && !(await text(p)).includes('boost'), 'paramètres : sauvegardes rangées dans Paramètres, sans les réglages propres à TSENA-1');
@@ -1316,11 +1318,15 @@ try {
   await p.locator('.sidebar .version-line a[href="#/parametres/systeme"]').click();
   await p.getByTestId('system-tab').waitFor();
   ok(true, 'ligne de version du menu → Paramètres › Système');
+  const savedCloud = await p.evaluate(() => window.__resto1.getMeta('cloud', null));
   await p.evaluate(() => window.__resto1.setMeta('cloud', null));
   await p.goto(URL_ + '#/');
+  await p.reload();
+  await p.getByRole('heading', { name: 'Bonjour Rado' }).waitFor();
   await p.getByTestId('sync-pill').first().click();
   await p.getByRole('tab', { name: 'Cloud et synchronisation', selected: true }).waitFor();
   ok(true, 'voyant « non relié » → Paramètres › Cloud et synchronisation');
+  await p.evaluate((c) => window.__resto1.setMeta('cloud', c), savedCloud);
   await ctx.setOffline(true);
   await p.reload();
   await p.getByRole('tab', { name: 'Sauvegardes' }).click(); await p.getByRole('tab', { name: 'Sauvegardes', selected: true }).waitFor();
@@ -1328,6 +1334,87 @@ try {
   ok(true, 'hors connexion : Paramètres › Sauvegardes s’ouvre');
   await ctx.setOffline(false);
   await ctx.close();
+
+  // ---------- 26. Imprimantes comme TSENA-1 : marges, poste d'impression partagé, historique et réimpression, rapport A4 ----------
+  {
+    const A = await open();
+    await mockCloud(A.ctx);
+    p = A.p;
+    await p.goto(URL_);
+    await loginAs('patron', 'Nouveau2026');
+    await p.getByRole('heading', { name: 'Bonjour Rado' }).waitFor();
+    ok(await p.evaluate(() => !!window.__resto1.getMeta('cloud', null)), 'appareil principal relié au cloud');
+    await p.goto(URL_ + '#/parametres/imprimantes');
+    await p.getByRole('button', { name: 'Ajouter une imprimante' }).click();
+    const pf = p.getByRole('dialog');
+    await pf.getByText('Tous les appareils : la fenêtre d’impression s’ouvre').click();
+    await pf.getByLabel('Nom de l’imprimante').fill('Caisse 80');
+    await pf.getByLabel('Papier').selectOption('80');
+    const w1 = N(await pf.getByTestId('margin-width').innerText());
+    await pf.getByLabel('Gauche').selectOption('0');
+    await pf.getByLabel('Droite').selectOption('0');
+    const w2 = N(await pf.getByTestId('margin-width').innerText());
+    ok(w1 !== w2 && w2.includes('48 caractères'), `marges du ticket : largeur de texte recalculée (${w1.match(/\d+ caractères/)?.[0]} → ${w2.match(/\d+ caractères/)?.[0]})`);
+    await pf.getByRole('button', { name: 'Enregistrer' }).click();
+    await p.getByTestId('printer-list').getByText('Caisse 80').waitFor();
+    ok((await p.evaluate(() => window.__resto1.getMeta('printers', []))).some((x) => x.name === 'Caisse 80' && x.margins?.left === 0), 'imprimante enregistrée avec ses marges (sur cet appareil)');
+    await p.getByTestId('make-station').click();
+    const sf = p.getByRole('dialog');
+    await sf.getByLabel('Nom du poste').fill('Caisse');
+    await sf.getByLabel('Imprimante du poste').selectOption({ label: 'Caisse 80' });
+    await sf.getByRole('button', { name: 'Enregistrer' }).click();
+    await p.getByTestId('my-station').waitFor();
+    ok(true, 'cet appareil devient le poste d’impression « Caisse »');
+    // Appareil B (téléphone sans imprimante) : imprime sur le poste partagé.
+    const B = await open({ width: 390, height: 844 }, mkdtempSync(join(tmpdir(), 'resto1-e2e-print-')));
+    await mockCloud(B.ctx);
+    const q = B.p;
+    await q.goto(URL_);
+    await q.getByRole('button', { name: /Relier cet appareil/ }).first().click();
+    await q.getByRole('button', { name: 'Réglages avancés (autre projet)' }).click();
+    await q.getByLabel('Adresse du projet').fill(CLOUD);
+    await q.getByLabel('E-mail du compte cloud du restaurant').fill('resto@test.mg');
+    await q.getByLabel('Mot de passe du compte cloud').fill('Cloud-2026!');
+    await q.getByRole('button', { name: 'Relier cet appareil' }).click();
+    await q.getByRole('button', { name: 'Se connecter' }).waitFor({ timeout: 30000 });
+    await q.getByLabel("Nom d'utilisateur").fill('patron');
+    await q.getByLabel('Mot de passe', { exact: true }).fill('Nouveau2026');
+    await q.getByRole('button', { name: 'Se connecter' }).click();
+    await q.getByRole('heading', { name: 'Bonjour Rado' }).waitFor();
+    await q.waitForFunction(() => window.__resto1.all('printStations').some((x) => x.name === 'Caisse'), null, { timeout: 30000 });
+    await q.goto(URL_ + '#/parametres/imprimantes');
+    await q.getByRole('button', { name: "Imprimer un ticket d'essai" }).click();
+    const dlg = q.getByRole('dialog');
+    await dlg.getByText('Poste d’impression partagé').first().click();
+    await dlg.getByRole('button', { name: /^Imprimer/ }).click();
+    await q.getByText(/Envoyé à « Caisse »/).first().waitFor();
+    ok(true, 'téléphone : ticket envoyé au poste « Caisse » par le cloud');
+    ok(await q.getByText('Ticket imprimé sur « Caisse »').first().waitFor({ timeout: 60000 }).then(() => true, () => false), 'le poste imprime le ticket et le téléphone est prévenu « Ticket imprimé sur « Caisse » »');
+    await shot(q, '60-telephone-poste-impression');
+    await q.getByTestId('print-history').waitFor();
+    ok((await q.getByTestId('print-history').innerText()).includes('Caisse'), 'historique des impressions de l’appareil : ticket noté avec le poste');
+    await q.getByTestId('print-history').getByRole('button', { name: 'Réimprimer' }).first().click();
+    await q.waitForFunction(() => window.__resto1.all('printJobs').length >= 2, null, { timeout: 10000 });
+    ok(await q.evaluate(() => window.__resto1.all('printJobs').some((j) => JSON.stringify(j.doc.blocks).includes('RÉIMPRESSION'))), 'réimpression depuis l’historique : renvoyée au poste avec la mention « RÉIMPRESSION »');
+    await B.ctx.close();
+    await p.getByTestId('station-jobs').getByText('Imprimé').first().waitFor({ timeout: 30000 });
+    ok(true, 'poste : liste des impressions reçues avec leur état « Imprimé »');
+    await shot(p, '61-poste-impression');
+    // Rapport A4
+    await p.goto(URL_ + '#/rapports');
+    await p.getByRole('button', { name: 'Imprimer A4 / PDF' }).click();
+    const a4 = await p.waitForFunction(() => window.__lastA4, null, { timeout: 5000 }).then((h) => h.jsonValue());
+    ok(a4.includes('Compte de résultat') && a4.includes('#8E1B2B') && a4.includes('RESTO-1') && a4.includes('Chez Fara'), 'rapport A4 / PDF : en-tête du restaurant, compte de résultat, couleurs bordeaux');
+    // Hors connexion : réglages des imprimantes toujours accessibles
+    await A.ctx.setOffline(true);
+    await p.goto(URL_ + '#/parametres/imprimantes');
+    await p.reload();
+    await p.getByTestId('printer-list').getByText('Caisse 80').waitFor();
+    ok(await p.getByTestId('my-station').count() === 1, 'hors connexion : imprimantes et poste visibles');
+    await A.ctx.setOffline(false);
+    await p.getByRole('button', { name: 'Arrêter le poste' }).click();
+    await A.ctx.close();
+  }
 } catch (e) {
   console.log('FAIL ' + (e?.message ?? e)); fail++;
 } finally {

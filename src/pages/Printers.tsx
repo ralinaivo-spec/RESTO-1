@@ -4,9 +4,15 @@ import { useState } from 'react';
 import { newId, setMeta, useMeta } from '../lib/db';
 import { useCompany } from '../lib/settings';
 import {
-  BT_SPEEDS, CHARSETS, KINDS, PAPERS, SYSTEM_PRINTER, deletePrinter, pairBluetooth, pairSerial, pairUsb, printCharsetProbe, printOn, savePrinter, support, testDoc, usePrinters,
-  type BtSpeed, type Charset, type Paper, type Printer, type PrinterKind,
+  BT_SPEEDS, CHARSETS, KINDS, PAPERS, SYSTEM_PRINTER, cancelJobs, colsOf, deletePrinter, disconnectPrinter, makeStation, marginChars, marginsOf, pairBluetooth, pairSerial, pairUsb,
+  printCharsetProbe, printOn, reconnectPrinter, reprintJob, reprintLog, retryJob, savePrinter, stopStation, support, testDoc, usePrintLog, usePrinters, useWakeState,
+  type BtSpeed, type Charset, type Margins, type Paper, type PrintJob, type PrintStation, type Printer, type PrinterKind,
 } from '../lib/print';
+import { remove, useTable } from '../lib/db';
+import { getCloud } from '../lib/sync';
+import { useCan } from '../lib/auth';
+import { perm } from '../lib/permissions';
+import { frDateTime } from '../lib/format';
 import { Icon } from '../ui/icons';
 import { Badge, Card, Notice, Select, Sheet, TextInput, Toggle, toast } from '../ui/kit';
 
@@ -34,15 +40,18 @@ export function PrintersTab() {
           {printers.map((p) => (
             <div key={p.id} className="list-item static">
               <div className="li-main"><div className="li-title">{p.name} {def === p.id && <Badge kind="brand">Par défaut</Badge>}</div>
-                <div className="li-sub">{KINDS[p.kind]} · {PAPERS[p.paper]}{p.deviceName ? ` · ${p.deviceName}` : ''}{p.kind !== 'system' && !p.ref ? ' · pas encore appairée' : ''}</div></div>
-              <button className="btn btn-ghost btn-sm" onClick={() => test(p)}>Test</button>
+                <div className="li-sub">{KINDS[p.kind]} · {PAPERS[p.paper]}{p.deviceName ? ` · ${p.deviceName}` : ''}{p.kind !== 'system' && !p.ref ? ' · pas encore appairée' : ''}{p.paused ? ' · déconnectée de cet appareil' : ''}</div></div>
+              {p.kind !== 'system' && p.ref && (p.paused
+                ? <button className="btn btn-ghost btn-sm" onClick={() => reconnectPrinter(p).then(() => toast(`« ${p.name} » reconnectée à cet appareil`), fail)}>Reconnecter</button>
+                : <button className="btn btn-ghost btn-sm" onClick={() => disconnectPrinter(p).then(() => toast(`« ${p.name} » libérée : un autre appareil peut s’y associer`), fail)}>Déconnecter</button>)}
+              {!p.paused && <button className="btn btn-ghost btn-sm" onClick={() => test(p)}>Test</button>}
               {def !== p.id && <button className="btn btn-ghost btn-sm" onClick={() => setMeta('printDefault', p.id)}>Par défaut</button>}
               <button className="btn btn-ghost btn-sm" onClick={() => setEdit(p)}>Modifier</button>
             </div>
           ))}
           <div className="list-item static">
             <div className="li-main"><div className="li-title">{SYSTEM_PRINTER.name} {(def === SYSTEM_PRINTER.id || (!def && !printers.length)) && <Badge kind="brand">Par défaut</Badge>}</div>
-              <div className="li-sub">Toujours disponible · papier selon « Ticket et impression » ({company.ticket.paper} mm)</div></div>
+              <div className="li-sub">Toujours disponible · papier du ticket réglé ci-dessus ({company.ticket.paper} mm)</div></div>
             {def !== SYSTEM_PRINTER.id && <button className="btn btn-ghost btn-sm" onClick={() => setMeta('printDefault', SYSTEM_PRINTER.id)}>Par défaut</button>}
           </div>
         </div>
@@ -51,6 +60,8 @@ export function PrintersTab() {
         <Toggle label="Imprimer le ticket automatiquement après chaque vente" checked={!!auto} onChange={(v) => setMeta('printAuto', v)}
           hint="Sur l’imprimante par défaut de cet appareil. Sinon, un bouton « Imprimer le ticket » s’affiche après chaque vente." />
       </Card>
+      <StationCard />
+      <PrintHistory />
       <details className="card printer-guide">
         <summary><strong>Brancher une imprimante à tickets 58 ou 80 mm (pas à pas)</strong></summary>
         <ol className="guide-steps small">
@@ -119,6 +130,7 @@ function PrinterForm({ printer, onClose }: { printer?: Printer; onClose: () => v
         {direct && <Select label="Jeu de caractères (accents)" value={p.charset} onChange={(e) => set({ charset: e.target.value as Charset })} options={(Object.keys(CHARSETS) as Charset[]).filter((k) => k !== 'cp858').map((k) => ({ value: k, label: CHARSETS[k] }))} />}
         {p.kind === 'bluetooth' && <Select label="Envoi Bluetooth" hint="Si le ticket s’arrête au milieu : choisissez le plus lent." value={p.btSpeed ?? 'safe'} onChange={(e) => set({ btSpeed: e.target.value as BtSpeed })} options={(Object.keys(BT_SPEEDS) as BtSpeed[]).map((k) => ({ value: k, label: BT_SPEEDS[k] }))} />}
         {p.kind === 'serial' && <Select label="Vitesse du port" value={String(p.baud ?? 9600)} onChange={(e) => set({ baud: Number(e.target.value) })} options={[9600, 19200, 38400, 115200].map((b) => ({ value: String(b), label: `${b} bauds` }))} />}
+        <MarginFields p={p} set={set} />
         <Toggle checked={p.logo} onChange={(v) => set({ logo: v })} label="Imprimer le logo en haut du ticket" />
         {direct && <Toggle checked={p.cut} onChange={(v) => set({ cut: v })} label="Couper le papier à la fin (si l’imprimante a un massicot)" />}
         <div className="row-end">
@@ -129,5 +141,126 @@ function PrinterForm({ printer, onClose }: { printer?: Printer; onClose: () => v
         </div>
       </form>
     </Sheet>
+  );
+}
+
+/** Marges du ticket (reprises de TSENA-1) : haut, bas, gauche, droite, avec la largeur de texte qui reste. */
+function MarginFields({ p, set }: { p: Printer; set: (patch: Partial<Printer>) => void }) {
+  const m = marginsOf(p);
+  const opts = (vals: number[]) => vals.map((n) => ({ value: String(n), label: n === 0 ? 'Aucune' : n < 10 ? `${n.toLocaleString('fr-FR')} mm` : `${(n / 10).toLocaleString('fr-FR')} cm` }));
+  const upd = (k: keyof Margins, v: string) => set({ margins: { ...m, [k]: Number(v) } });
+  const mc = marginChars(colsOf(p.paper), m);
+  return (
+    <div className="stack-s" data-testid="margins">
+      <strong>Marges du ticket</strong>
+      <div className="grid2">
+        <Select label="Haut" value={String(m.top)} onChange={(e) => upd('top', e.target.value)} options={opts([0, 5, 10, 15, 20, 25, 30])} />
+        <Select label="Bas (pour déchirer sans couper)" value={String(m.bottom)} onChange={(e) => upd('bottom', e.target.value)} options={opts([10, 15, 20, 25, 30, 40])} />
+        <Select label="Gauche" value={String(m.left)} onChange={(e) => upd('left', e.target.value)} options={opts([0, 1.5, 3, 5, 10, 15, 20])} />
+        <Select label="Droite" value={String(m.right)} onChange={(e) => upd('right', e.target.value)} options={opts([0, 1.5, 3, 5, 10, 15, 20])} />
+      </div>
+      <p className="small muted" data-testid="margin-width">Largeur du texte : <strong>{mc.usable} caractères</strong> par ligne.{mc.reduced ? ` Marges gauche/droite réduites automatiquement pour garder au moins ${p.paper === '80' ? 30 : 20} caractères.` : ''}</p>
+    </div>
+  );
+}
+
+const isOnline = (s: PrintStation) => !!s.lastSeen && Date.now() - new Date(s.lastSeen).getTime() < 3 * 60_000;
+const STATUS: Record<PrintJob['status'], [string, 'ok' | 'err' | 'warn']> = { done: ['Imprimé', 'ok'], error: ['Erreur', 'err'], pending: ['En attente', 'warn'] };
+
+/** Poste d'impression partagé (repris de TSENA-1) : l'appareil relié à l'imprimante imprime les tickets des autres. */
+function StationCard() {
+  const can = useCan();
+  const printers = usePrinters();
+  const stations = useTable<PrintStation>('printStations');
+  const jobs = useTable<PrintJob>('printJobs');
+  const mine = useMeta<{ stationId: string; printerId: string } | null>('myStation', null);
+  const cloud = useMeta('cloud', null);
+  const wake = useWakeState();
+  const wakeOn = useMeta<boolean>('stationWakeLock', true);
+  const [form, setForm] = useState(false);
+  const myStation = stations.find((x) => x.id === mine?.stationId);
+  const recent = [...jobs].sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 8);
+  const stuck = jobs.filter((j) => j.status !== 'done');
+  return (
+    <Card title="Poste d’impression partagé" icon="cloud">
+      <p className="small muted">Un appareil relié à l’imprimante (l’ordinateur de la caisse ou un téléphone Android avec Chrome) devient « poste d’impression ». Les autres appareils, iPhone compris, y impriment en choisissant son nom dans « Imprimer ». Les tickets passent par le cloud : le poste reste allumé, connecté, avec RESTO-1 ouvert.</p>
+      {!cloud && !getCloud() && <Notice>Reliez d’abord le cloud (onglet « Cloud et synchronisation ») pour utiliser un poste partagé.</Notice>}
+      {myStation ? (
+        <div className="stack-s" data-testid="my-station">
+          <Notice kind="ok"><b>Cet appareil est le poste « {myStation.name} ».</b> Il imprime sur « {myStation.printerName} » les tickets envoyés par les autres.</Notice>
+          <Toggle checked={wakeOn !== false} onChange={(v) => setMeta('stationWakeLock', v)} label="Garder l’écran allumé tant que RESTO-1 est ouvert (conseillé)" hint={wake === 'on' ? 'Écran maintenu allumé.' : wake === 'unsupported' ? 'Ce navigateur ne peut pas garder l’écran allumé : réglez la mise en veille sur 30 min ou « Jamais ».' : undefined} />
+          <div className="row-wrap">
+            <button className="btn btn-ghost" onClick={() => setForm(true)}>Modifier</button>
+            <button className="btn btn-ghost" onClick={async () => { await stopStation(); toast('Cet appareil n’est plus un poste d’impression'); }}>Arrêter le poste</button>
+          </div>
+        </div>
+      ) : (
+        <div><button className="btn btn-ghost" data-testid="make-station" disabled={!getCloud()} onClick={() => setForm(true)}><Icon name="cloud" /> Faire de cet appareil un poste d’impression</button></div>
+      )}
+      {stations.length > 0 && (
+        <div className="list" data-testid="station-list">
+          {stations.map((x) => (
+            <div key={x.id} className="list-item static">
+              <div className="li-main"><div className="li-title">{x.name}{x.id === mine?.stationId ? ' (cet appareil)' : ''} <Badge kind={isOnline(x) ? 'ok' : 'muted'}>{isOnline(x) ? 'En ligne' : 'Hors ligne'}</Badge></div>
+                <div className="li-sub">{x.printerName || '—'}{x.lastSeen ? ` · vu le ${frDateTime(x.lastSeen)}` : ''}{x.alert ? ' · imprimante à reconnecter sur le poste' : ''}</div></div>
+              {can(perm('company', 'edit')) && x.id !== mine?.stationId && <button className="btn btn-ghost btn-sm" onClick={async () => { await remove('printStations', x.id); toast('Poste retiré'); }}>Retirer</button>}
+            </div>
+          ))}
+        </div>
+      )}
+      {recent.length > 0 && (
+        <details open data-testid="station-jobs">
+          <summary className="small"><b>Dernières impressions envoyées aux postes</b></summary>
+          <div className="list">
+            {recent.map((j) => (
+              <div key={j.id} className="list-item static">
+                <div className="li-main"><div className="li-title">{j.doc?.title} <Badge kind={STATUS[j.status][1]}>{STATUS[j.status][0]}</Badge></div>
+                  <div className="li-sub">{frDateTime(j.createdAt)} · {j.byName || ''} → {stations.find((x) => x.id === j.stationId)?.name || 'poste retiré'}{j.error ? ` · ${j.error}` : ''}</div></div>
+                {j.status !== 'done'
+                  ? <button className="btn btn-ghost btn-sm" onClick={async () => { await retryJob(j); toast('Ticket relancé sur le poste'); }}>Réessayer</button>
+                  : <button className="btn btn-ghost btn-sm" onClick={() => reprintJob(j).then((m) => toast(m), fail)}>Réimprimer</button>}
+                {j.status !== 'done' && <button className="btn btn-ghost btn-sm" onClick={async () => { await cancelJobs([j.id]); toast(j.status === 'pending' ? 'Ticket annulé : il ne sortira pas' : 'Effacé'); }}>{j.status === 'pending' ? 'Annuler' : 'Effacer'}</button>}
+              </div>
+            ))}
+          </div>
+          {stuck.length > 0 && <button className="btn btn-ghost btn-sm" onClick={async () => { await cancelJobs(stuck.map((j) => j.id)); toast(`${stuck.length} ticket(s) effacé(s)`); }}>Effacer les tickets en attente et en erreur ({stuck.length})</button>}
+        </details>
+      )}
+      {form && <StationForm current={myStation} printers={printers} onClose={() => setForm(false)} />}
+    </Card>
+  );
+}
+
+function StationForm({ current, printers, onClose }: { current?: PrintStation; printers: Printer[]; onClose: () => void }) {
+  const usable = [...printers, SYSTEM_PRINTER];
+  const mine = useMeta<{ stationId: string; printerId: string } | null>('myStation', null);
+  const [name, setName] = useState(current?.name ?? 'Caisse');
+  const [pid, setPid] = useState(mine?.printerId ?? usable[0].id);
+  return (
+    <Sheet title="Poste d’impression" onClose={onClose}>
+      <form className="stack" onSubmit={async (e) => { e.preventDefault(); if (!name.trim()) return toast('Donnez un nom au poste.', 'error'); try { await makeStation(name.trim(), pid); toast(`Cet appareil est le poste « ${name.trim()} »`); onClose(); } catch (er) { fail(er); } }}>
+        <TextInput label="Nom du poste" hint="Le nom que les autres appareils choisiront, ex. « Caisse »." value={name} onChange={(e) => setName(e.target.value)} required />
+        <Select label="Imprimante du poste" value={pid} onChange={(e) => setPid(e.target.value)} options={usable.map((p) => ({ value: p.id, label: p.name }))} />
+        <div className="row-end"><button type="button" className="btn btn-ghost" onClick={onClose}>Annuler</button><button className="btn btn-primary">Enregistrer</button></div>
+      </form>
+    </Sheet>
+  );
+}
+
+/** Historique des impressions de cet appareil : réimpression en un clic (mention « RÉIMPRESSION »). */
+function PrintHistory() {
+  const log = usePrintLog();
+  if (!log.length) return null;
+  return (
+    <Card title="Historique des impressions de cet appareil" icon="clock">
+      <div className="list" data-testid="print-history">
+        {log.slice(0, 10).map((e) => (
+          <div key={e.id} className="list-item static">
+            <div className="li-main"><div className="li-title">{e.title}</div><div className="li-sub">{frDateTime(e.at)} · {e.targetName}{e.by ? ` · ${e.by}` : ''}{e.copies > 1 ? ` · ${e.copies} exemplaires` : ''}</div></div>
+            <button className="btn btn-ghost btn-sm" onClick={() => reprintLog(e).then((m) => toast(m), fail)}>Réimprimer</button>
+          </div>
+        ))}
+      </div>
+    </Card>
   );
 }

@@ -4,6 +4,14 @@ export interface Release { version: string; date: string; items: string[] }
 
 export const CHANGELOG: Release[] = [
   {
+    version: '1.3.4', date: '2026-12-11', items: [
+      'Imprimantes comme TSENA-1 : marges du ticket (haut, bas, gauche, droite) avec la largeur de texte qui reste.',
+      'Poste d’impression partagé : un appareil relié à l’imprimante imprime les tickets envoyés par les téléphones (iPhone compris).',
+      'Historique des impressions de l’appareil et réimpression en un clic (mention « RÉIMPRESSION »).',
+      'Rapports imprimables en A4 / PDF, aux couleurs de RESTO-1.',
+    ],
+  },
+  {
     version: '1.3.3', date: '2026-12-11', items: [
       'Paramètres rangés comme TSENA-1 : Société, Apparence, Imprimantes, Cloud et synchronisation, Sauvegardes, Outils, Système.',
       'Les sauvegardes sont maintenant dans Paramètres ; les remises à zéro dans Paramètres › Système.',

@@ -104,10 +104,11 @@ export function useCurrentUser(): User | undefined {
 setWriter(() => currentUser()?.fullName);
 
 async function startSession(u: User) {
-  await setMeta('session', { userId: u.id, since: nowIso() });
+  // Toujours l'accueil après connexion : décidé avant d'ouvrir la session, pour ne pas annuler un écran ouvert juste après.
+  if (typeof location !== 'undefined' && location.hash && location.hash !== '#/') location.hash = '/';
   await setMeta('lastActivity', Date.now());
   await setMeta('locked', false);
-  if (typeof location !== 'undefined' && location.hash && location.hash !== '#/') location.hash = '/'; // toujours l'accueil après connexion
+  await setMeta('session', { userId: u.id, since: nowIso() });
 }
 
 export function findUser(username: string): User | undefined {

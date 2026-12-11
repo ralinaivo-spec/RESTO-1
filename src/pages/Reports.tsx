@@ -16,6 +16,7 @@ import { Icon } from '../ui/icons';
 import { Card, download } from '../ui/kit';
 import { PeriodPicker, usePeriod } from '../ui/period';
 import { PrintDialog } from '../ui/print';
+import { a4Table, arA4, h, printA4 } from '../lib/a4';
 
 export function useReportData() {
   const sales = useTable<Sale>('sales');
@@ -41,7 +42,7 @@ export function ReportsPage() {
       <div className="row-between">
         <PeriodPicker p={p} />
         <div className="row-wrap no-print">
-          {can(perm('reports', 'print')) && <button className="btn btn-ghost" onClick={() => window.print()}><Icon name="printer" /> Imprimer / PDF</button>}
+          {can(perm('reports', 'print')) && <button className="btn btn-ghost" onClick={() => printReportA4(c, rep, p.label)}><Icon name="printer" /> Imprimer A4 / PDF</button>}
           {can(perm('reports', 'print')) && <button className="btn btn-ghost" onClick={() => setTicket(true)}><Icon name="receipt" /> Ticket résumé</button>}
           {can(perm('reports', 'export')) && <button className="btn btn-ghost" onClick={() => download(toCsv(reportRows(rep, p.label)), `rapport-${p.range.from}_${p.range.to}.csv`)}><Icon name="download" /> Exporter (CSV)</button>}
         </div>
@@ -116,4 +117,18 @@ export function ReportBody({ rep, cur, compact }: { rep: Report; cur: string; co
       )}
     </>
   );
+}
+
+/** Rapport au format A4 (en-tête du restaurant, chiffres clés, tableaux), comme TSENA-1. */
+export function printReportA4(c: Company, rep: Report, label: string) {
+  const cur = c.currency;
+  const A = (n: number) => arA4(n, cur);
+  const kpi = (l: string, v: number, strong = false) => `<div class="kpi${strong ? ' strong' : ''}"><span>${h(l)}</span><b>${A(v)}</b></div>`;
+  const body = `<div class="kpis">${kpi('Ventes', rep.recap.total)}${kpi('Charges de la période', rep.expenses.imputed)}${kpi(rep.result >= 0 ? 'Bénéfice' : 'Perte', rep.result, true)}${kpi('Versements', rep.payouts)}</div>`
+    + a4Table({ title: 'Compte de résultat', head: ['', 'Montant'], num: [1], rows: [['Ventes', A(rep.recap.total)], ['Recettes diverses', A(rep.expenses.income)], ['Charges imputées', A(-rep.expenses.imputed)]], foot: [rep.result >= 0 ? 'Bénéfice' : 'Perte', A(rep.result)] })
+    + a4Table({ title: 'Caisse', head: ['', 'Montant'], num: [1], rows: [['Dépenses payées par la caisse', A(rep.expenses.byCash)], ['Versements', A(rep.payouts)], ['Écarts de caisse', A(rep.gaps)], ['Journées clôturées', `${rep.closedDays} / ${rep.days}`]] })
+    + (rep.chargesByCategory.length ? a4Table({ title: 'Charges par catégorie', head: ['Catégorie', 'Montant'], num: [1], rows: rep.chargesByCategory.map((x) => [h(x.name), A(x.total)]), foot: ['Total', A(rep.chargesByCategory.reduce((s, x) => s + x.total, 0))] }) : '')
+    + (rep.recap.byItem.length ? a4Table({ title: 'Menus vendus', head: ['Menu', 'Quantité', 'Montant'], num: [1, 2], rows: rep.recap.byItem.map((i) => [h(i.name), i.qty, A(i.total)]) }) : '')
+    + a4Table({ title: rep.series[0]?.key.length === 7 ? 'Par mois' : 'Par jour', head: ['Période', 'Ventes', 'Charges imputées'], num: [1, 2], rows: rep.series.map((b) => [h(b.label), A(b.sales), A(b.charges)]) });
+  printA4('Rapport', label, body);
 }

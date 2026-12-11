@@ -23,7 +23,8 @@ import { DayCashPage, PayoutsPage } from './pages/Cash';
 import { ReportsPage } from './pages/Reports';
 import { Icon } from './ui/icons';
 import { InstallBanner, wantsInstallScreen } from './ui/installBanner';
-import { Toasts, useOnline } from './ui/kit';
+import { usePrintStationWorker, useSentJobsWatcher, useStationReconnect } from './lib/print';
+import { Toasts, toast, useOnline } from './ui/kit';
 import { markMenuNav, navigate, restoreScroll, useBackTarget, useRoute } from './ui/nav';
 import { NotifBar, NotifBell, NotificationsPage, useNotifCount } from './ui/notifications';
 
@@ -149,11 +150,27 @@ function UpdatedBanner() {
   );
 }
 
+/** Bandeau sur le poste d'impression quand l'imprimante doit être reconnectée d'un clic. */
+function StationBanner() {
+  const r = useStationReconnect();
+  const [busy, setBusy] = useState(false);
+  if (!r.need) return null;
+  return (
+    <div className="notice notice-warn station-banner" data-testid="station-banner">
+      <Icon name="printer" /><span><b>Imprimante du poste à reconnecter.</b> {r.pending ? `${r.pending} ticket(s) en attente.` : ''}</span>
+      <button className="btn btn-primary btn-sm" disabled={busy} onClick={async () => { setBusy(true); try { await r.reconnect(); toast('Imprimante reconnectée'); } catch (e: any) { toast(e?.message ?? String(e), 'error'); } finally { setBusy(false); } }}>Reconnecter l’imprimante</button>
+    </div>
+  );
+}
+
 function Shell({ user, onRecoveryCode }: { user: User; onRecoveryCode: (code: string) => void }) {
   const route = useRoute();
   const c = useCompany();
   useTable('roles');
   const [open, setOpen] = useState(false);
+  // Poste d'impression partagé (comme TSENA-1) : imprime les tickets des autres appareils ; prévient l'expéditeur.
+  usePrintStationWorker();
+  useSentJobsWatcher((t, k) => toast(t, k));
   const items = NAV.filter((n) => n.show(user));
   const current = matchOf(items, route) ?? items[0];
   // Ancienne adresse des sauvegardes (avant 1.3.3) : elles sont maintenant dans Paramètres, comme TSENA-1.
@@ -217,6 +234,7 @@ function Shell({ user, onRecoveryCode }: { user: User; onRecoveryCode: (code: st
         </header>
         <main>
           <InstallBanner />
+          <StationBanner />
           <UpdatedBanner />
           <NotifBar />
           <BackBar items={items} />

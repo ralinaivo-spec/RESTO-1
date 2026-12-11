@@ -50,7 +50,7 @@ export function PrintDialog({ docs, onClose, title = 'Imprimer' }: { docs: DocCh
             {targets.map((x) => (
               <label key={x.id} className={`choice ${x.id === target ? 'is-on' : ''}`}>
                 <input type="radio" name="printer" checked={x.id === target} onChange={() => setTarget(x.id)} />
-                <Icon name={x.kind === 'share' ? 'upload' : 'printer'} />
+                <Icon name={x.kind === 'share' ? 'upload' : x.kind === 'station' ? 'cloud' : 'printer'} />
                 <span className="choice-text"><strong>{x.label}</strong><span className="small muted">{x.detail}</span></span>
               </label>
             ))}
