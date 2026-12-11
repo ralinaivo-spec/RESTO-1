@@ -32,8 +32,6 @@ export function SalesPage() {
   const init = useMemo(hashParams, []);
   const [date, setDate] = useState(/^\d{4}-\d{2}-\d{2}$/.test(init.get('jour') ?? '') ? init.get('jour')! : ymd());
   const [pf, setPf] = useState<PayFilter>(STATUT[init.get('statut') ?? ''] ?? 'all');
-  const [find, setFind] = useState('');
-  const [found, setFound] = useState<Sale[] | null>(null);
   const [paying, setPaying] = useState<Sale | null>(null);
   const canPay = can('sales.pay');
   const [seller, setSeller] = useState('');
@@ -57,13 +55,6 @@ export function SalesPage() {
   };
   const otherUnpaid = mineAll.filter((s) => s.kind === 'sale' && !isPaid(s) && !cancels.has(s.id) && s.date !== date && s.date >= addDays(date, -7) && s.date <= date);
   const match = (s: Sale) => pf === 'all' || (!cancels.has(s.id) && (pf === 'paid' ? isPaid(s) : !isPaid(s)));
-  const doFind = (text: string) => {
-    const f = findByNumber(mineAll, text);
-    if (!f.length) { setFound([]); return; }
-    setFind('');
-    if (f.length === 1) { setFound(null); setDate(f[0].date); setOpen(f[0]); }
-    else setFound(f);
-  };
   const list = scoped.filter((s) => s.kind === 'sale' && match(s) && (!q || s.number.toLowerCase().includes(q.toLowerCase()) || s.lines.some((l) => l.name.toLowerCase().includes(q.toLowerCase())))).sort((a, b) => b.at.localeCompare(a.at));
   const r = useMemo(() => recap(scoped), [scoped]);
   const seeAll = !!me && can('sales.all');
@@ -92,18 +83,7 @@ export function SalesPage() {
         <div><h1>Ventes</h1><p className="muted">{seeAll ? 'Toutes les ventes de l’établissement.' : 'Vos ventes.'}</p></div>
         {can(perm('sales', 'add')) && <a className="btn btn-primary" href="#/caisse"><Icon name="plate" /> Nouvelle vente</a>}
       </header>
-      <form className="ticket-find" onSubmit={(e) => { e.preventDefault(); doFind(find); }}>
-        <TextInput label="Retrouver un ticket (numéro ou lecteur de code)" value={find} onChange={(e) => { setFind(e.target.value); setFound(null); }}
-          placeholder="Ex. : 245 ou C1-000245" inputMode="search" autoComplete="off" data-testid="ticket-find" enterKeyHint="search" />
-        <button className="btn btn-primary" data-testid="ticket-find-go"><Icon name="receipt" /> Ouvrir</button>
-      </form>
-      {found && found.length === 0 && <div className="field-error" role="alert" data-testid="ticket-notfound">Aucun ticket ne correspond.</div>}
-      {found && found.length > 1 && (
-        <Card title="Plusieurs tickets correspondent">
-          <div className="list">{found.slice(0, 8).map((x) => <button key={x.id} className="list-item" onClick={() => { setFound(null); setDate(x.date); setOpen(x); }}>
-            <div className="li-main"><div className="li-title">{x.number} · {frDate(x.date + 'T12:00:00')} {payBadge(x, cancels)}</div></div><strong className="num">{money(x.total, c.currency)}</strong></button>)}</div>
-        </Card>
-      )}
+      <TicketFinder onOpened={(x) => setDate(x.date)} />
       <div className="filters">
         <TextInput label="Jour" type="date" value={date} onChange={(e) => e.target.value && setDate(e.target.value)} />
         {seeAll && <Select label="Vendeur" value={seller} onChange={(e) => setSeller(e.target.value)} options={[{ value: '', label: 'Tous' }, ...sellers.map(([id, n]) => ({ value: id, label: n }))]} />}
@@ -181,6 +161,63 @@ function RecapTable({ title, head, rows, testid }: { title: string; head: string
         </table></div>
       )}
     </Card>
+  );
+}
+
+/** Tri des tickets trouvés : d'abord ceux à encaisser, puis les plus récents. */
+export function rankFound(list: Sale[], cancels: Map<string, Sale>) {
+  const todo = (s: Sale) => (!cancels.has(s.id) && !isPaid(s) ? 0 : 1);
+  return list.slice().sort((a, b) => todo(a) - todo(b) || b.at.localeCompare(a.at));
+}
+
+/**
+ * Champ « N° de ticket » (clavier numérique) : la caissière tape le numéro imprimé en grand (ex. 245, sans préfixe
+ * ni zéros) puis Entrée ; la vente s'ouvre aussitôt (« Marquer payée »). Plusieurs ventes : la liste est proposée.
+ */
+export function TicketFinder({ onOpened, compact }: { onOpened?: (s: Sale) => void; compact?: boolean }) {
+  const c = useCompany();
+  const me = useCurrentUser();
+  const all = useTable<Sale>('sales');
+  useTable('closings');
+  const cancels = cancelMap(all);
+  const [txt, setTxt] = useState('');
+  const [err, setErr] = useState('');
+  const [many, setMany] = useState<Sale[] | null>(null);
+  const [open, setOpen] = useState<Sale | null>(null);
+  const [paying, setPaying] = useState<Sale | null>(null);
+  const focus = () => setTimeout(() => (document.querySelector('[data-testid="ticket-find"]') as HTMLInputElement | null)?.focus(), 60);
+  const pick = (x: Sale) => { setMany(null); setOpen(x); onOpened?.(x); };
+  const go = () => {
+    const t = txt.trim();
+    if (!t) { setErr('Tapez le numéro du ticket.'); return; }
+    const f = rankFound(findByNumber(visibleSales(me, all), t), cancels);
+    if (!f.length) { setErr(`Aucun ticket n° ${t}.`); return; }
+    setErr(''); setTxt('');
+    if (f.length === 1) pick(f[0]); else setMany(f);
+  };
+  return (
+    <>
+      <form className={`ticket-find ${compact ? 'compact' : ''}`} data-testid="ticket-find-form" onSubmit={(e) => { e.preventDefault(); go(); }}>
+        <TextInput label="N° de ticket" value={txt} onChange={(e) => { setTxt(e.target.value.replace(/[^0-9a-z-]/gi, '')); setErr(''); }} error={err || null}
+          placeholder="Ex. : 245" inputMode="numeric" pattern="[0-9A-Za-z-]*" autoComplete="off" enterKeyHint="go" data-testid="ticket-find" aria-describedby="tf-hint" />
+        <button className="btn btn-primary" data-testid="ticket-find-go"><Icon name="receipt" /> Ouvrir</button>
+      </form>
+      {!compact && <p id="tf-hint" className="small muted tf-hint">Tapez le numéro imprimé en grand sur le ticket, puis Entrée.</p>}
+      {many && (
+        <Sheet title={`${many.length} ventes portent ce numéro`} onClose={() => setMany(null)}>
+          <p className="small muted">Choisissez la bonne vente (date, heure, serveur et montant).</p>
+          <div className="list" data-testid="ticket-many">{many.slice(0, 12).map((x) => (
+            <button key={x.id} type="button" className="list-item" onClick={() => pick(x)}>
+              <div className="li-main"><div className="li-title">{x.number} {payBadge(x, cancels)}</div>
+                <div className="li-sub">{frDate(x.date + 'T12:00:00')} · commande {time(x.at)} · {x.sellerName ?? '—'}</div></div>
+              <strong className="num">{money(x.total, c.currency)}</strong>
+            </button>))}
+          </div>
+        </Sheet>
+      )}
+      {open && <SaleSheet sale={all.find((x) => x.id === open.id) ?? open} cancel={cancels.get(open.id)} onPay={(x) => { setOpen(null); setPaying(x); }} onClose={() => { setOpen(null); focus(); }} />}
+      {paying && <PaySheet sale={all.find((x) => x.id === paying.id) ?? paying} onClose={() => { setPaying(null); focus(); }} onDone={() => { setPaying(null); focus(); }} />}
+    </>
   );
 }
 

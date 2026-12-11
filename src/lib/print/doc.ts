@@ -5,7 +5,7 @@ import type { Company } from '../settings';
 import { groupDigits } from '../format';
 
 export type Block =
-  | { k: 'text'; s: string; align?: 'left' | 'center' | 'right'; bold?: boolean; big?: boolean; tall?: boolean }
+  | { k: 'text'; s: string; align?: 'left' | 'center' | 'right'; bold?: boolean; big?: boolean; tall?: boolean; /** triple largeur et hauteur (numéro du ticket) */ huge?: boolean }
   | { k: 'pair'; l: string; r: string; bold?: boolean; big?: boolean; tall?: boolean }
   | { k: 'line'; ch?: '-' | '=' }
   | { k: 'logo'; src?: string }   // src : logo propre à ce document (ex. logo de la page), sinon celui de la société
@@ -56,7 +56,7 @@ export function wrap(s: string, width: number): string[] {
   return out;
 }
 
-export interface Row { s: string; bold?: boolean; big?: boolean; /** double hauteur, largeur normale */ tall?: boolean; logo?: boolean; logoSrc?: string; cut?: boolean; qr?: string }
+export interface Row { s: string; bold?: boolean; big?: boolean; /** double hauteur, largeur normale */ tall?: boolean; huge?: boolean; logo?: boolean; logoSrc?: string; cut?: boolean; qr?: string }
 
 /**
  * Logo à dessiner pour une ligne « logo ». `allowed` : null = logos désactivés sur cette imprimante ;
@@ -70,7 +70,8 @@ export function layout(doc: PrintDoc, paperCols: number, lc = 2, rc = 1): Row[] 
   const cols = paperCols - lc - rc;
   const M = ' '.repeat(lc);
   const rows: Row[] = [];
-  const push = (r: Row) => rows.push(r.s ? { ...r, s: M + r.s } : r);
+  const M3 = ' '.repeat(Math.round(lc / 3));   // marge en caractères triples (numéro en très grand)
+  const push = (r: Row) => rows.push(r.s ? { ...r, s: (r.huge ? M3 : M) + r.s } : r);
   for (const b of doc.blocks) {
     if (b.k === 'logo') rows.push({ s: '', logo: true, logoSrc: b.src });
     else if (b.k === 'qr') rows.push({ s: '', qr: b.data });
@@ -78,10 +79,10 @@ export function layout(doc: PrintDoc, paperCols: number, lc = 2, rc = 1): Row[] 
     else if (b.k === 'feed') for (let i = 0; i < (b.n ?? 1); i++) rows.push({ s: '' });
     else if (b.k === 'line') push({ s: (b.ch ?? '-').repeat(cols) });
     else if (b.k === 'text') {
-      const w = b.big ? Math.floor(cols / 2) : cols;
+      const w = b.huge ? Math.floor(cols / 3) : b.big ? Math.floor(cols / 2) : cols;
       for (const l of wrap(b.s, w)) {
         const pad = b.align === 'center' ? Math.floor((w - l.length) / 2) : b.align === 'right' ? w - l.length : 0;
-        push({ s: ' '.repeat(Math.max(0, pad)) + l, bold: b.bold, big: b.big, tall: b.tall });
+        push({ s: ' '.repeat(Math.max(0, pad)) + l, bold: b.bold, big: b.big && !b.huge, tall: b.tall, huge: b.huge });
       }
     } else {
       const r = clean(b.r);
@@ -144,6 +145,9 @@ export function saleTicketDoc(s: TicketSale, c: Company, opts: { duplicate?: boo
   if (s.cancelled) b.push(T('*** VENTE ANNULÉE ***', { align: 'center', bold: true }));
   const unpaid = s.payState === 'unpaid' && !s.cancelled;
   if (unpaid) b.push(T('COMMANDE - NON PAYÉE', { align: 'center', bold: true, tall: true }));
+  // Numéro en très grand (sans préfixe ni zéros) : c'est lui que la caissière tape pour retrouver la vente.
+  const short = String(Number(s.number.split('-').pop()) || s.number);
+  b.push(T(`N° ${short}`, { align: 'center', bold: true, huge: true }));
   b.push(P(`Ticket n° ${s.number}`, ''));
   if (s.payState === 'unpaid' || (s.payState === 'paid' && s.paidAt && s.paidAt !== s.at)) b.push(P(`Commande ${dtFr(s.at)}`, s.sellerName ? `Serveur : ${s.sellerName}` : ''));
   else b.push(P(dtFr(s.at), c.ticket.showSeller && s.sellerName ? s.sellerName : ''));
@@ -156,9 +160,8 @@ export function saleTicketDoc(s: TicketSale, c: Company, opts: { duplicate?: boo
   b.push(P(unpaid ? 'À PAYER' : 'TOTAL', ar(s.total, cur), { bold: true, tall: true }));
   if (unpaid) {
     b.push(L());
-    b.push(T('Présentez ce ticket à la caisse pour régler.', { align: 'center', bold: true }));
-    b.push({ k: 'qr', data: s.number });
-    b.push(T(s.number, { align: 'center' }));
+    b.push(T(`Présentez ce ticket à la caisse pour régler (N° ${short}).`, { align: 'center', bold: true }));
+    if (c.ticket.showQr) { b.push({ k: 'qr', data: s.number }); b.push(T(s.number, { align: 'center' })); }
   } else b.push(P('Paiement', 'ESPÈCES'));
   if (!unpaid && s.paidAt && s.paidAt !== s.at) b.push(P(`Payée ${dtFr(s.paidAt)}`, s.paidByName ? `Caisse : ${s.paidByName}` : ''));
   if (!unpaid && s.cashGiven != null && s.cashGiven > 0) {

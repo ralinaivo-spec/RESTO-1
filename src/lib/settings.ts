@@ -10,6 +10,7 @@ export interface TicketSettings {
   footer: string;      // message de remerciement
   copies: number;      // nombre d'exemplaires imprimés
   showSeller: boolean; // nom du vendeur sur le ticket
+  showQr?: boolean;    // code QR du numéro sur les commandes non payées (pour un lecteur 2D ; désactivé par défaut)
 }
 
 export interface Company extends BaseRecord {
@@ -28,7 +29,7 @@ export interface Company extends BaseRecord {
 }
 
 const SEED_TIME = '2000-01-01T00:00:00.000Z';
-export const DEFAULT_TICKET: TicketSettings = { paper: 58, showLogo: true, header: '', footer: 'Misaotra tompoko ! Merci de votre visite.', copies: 1, showSeller: true };
+export const DEFAULT_TICKET: TicketSettings = { paper: 58, showLogo: true, header: '', footer: 'Misaotra tompoko ! Merci de votre visite.', copies: 1, showSeller: true, showQr: false };
 export const DEFAULT_COMPANY: Company = {
   id: 'company', name: 'Mon restaurant', currency: 'Ar', brandColor: '#8E1B2B', autoLockMinutes: 15, ticket: DEFAULT_TICKET,
   createdAt: SEED_TIME, updatedAt: SEED_TIME,

@@ -64,4 +64,15 @@ ok(cashedIn([merged], D, D).total === 8000, 'compté une seule fois dans la cais
 const waiter = DEFAULT_ROLES.find((r) => r.id === WAITER_ROLE)!;
 ok(!!waiter && waiter.permissions.includes('sales.add') && !waiter.permissions.includes('sales.pay'), 'rôle Serveur : commande sans encaisser');
 ok(['role-admin', 'role-gerante', 'role-vendeur'].every((id) => DEFAULT_ROLES.find((r) => r.id === id)!.permissions.includes('sales.pay')), 'administrateur, gérante, vendeur : droit « Encaisser une vente »');
-process.exit(fail ? 1 : 0);
+// Ticket : numéro en très grand, code QR seulement si l'option est activée
+import('../src/lib/print/doc').then(({ saleTicketDoc, layout }) => import('../src/lib/settings').then(({ DEFAULT_COMPANY }) => {
+  const doc = saleTicketDoc({ ...order, number: 'C1-000245' } as any, DEFAULT_COMPANY);
+  const rows = layout(doc, 32);
+  const h = rows.find((r) => r.huge);
+  ok(!!h && h.s.trim() === 'N° 245' && h.s.length <= 10, 'ticket 58 mm : « N° 245 » en très grand, tient dans la largeur');
+  ok(!rows.some((r) => r.qr), 'pas de code QR par défaut');
+  const withQr = layout(saleTicketDoc({ ...order, number: 'C1-000245' } as any, { ...DEFAULT_COMPANY, ticket: { ...DEFAULT_COMPANY.ticket, showQr: true } }), 48);
+  ok(withQr.some((r) => r.qr === 'C1-000245'), 'option « code QR » activée : le QR revient');
+  ok(findByNumber(sales, '0003')[0]?.id === '3', 'numéro avec zéros (0003)');
+  process.exit(fail ? 1 : 0);
+}));

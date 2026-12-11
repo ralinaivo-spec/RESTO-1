@@ -269,6 +269,7 @@ table.t td.r, table.t th.r { text-align: right; }
 .ticket .tk-row { overflow: hidden; }
 .ticket .b { font-weight: 700; }
 .ticket .big { font-size: 2em; line-height: 1.15; font-weight: 700; }
+.ticket .huge { font-size: 3em; line-height: 1.1; font-weight: 800; }
 .ticket .tall { transform: scaleY(2); transform-origin: top left; margin-bottom: 1.25em; font-weight: 700; }
 .ticket .tk-logo { text-align: center; padding: 4px 0 8px; }
 .ticket .tk-logo img { max-width: 60%; max-height: 90px; filter: grayscale(1) contrast(1.4); }
@@ -684,3 +685,12 @@ main { padding: 28px clamp(16px, 3vw, 40px) 56px; max-width: 1240px; width: 100%
 .sale-row .btn-sm { flex: none; }
 @media (max-width: 520px) { .sale-row { flex-wrap: wrap; padding-bottom: 10px; } .sale-row .btn-sm { margin-left: 14px; } }
 a.list-item { text-decoration: none; color: inherit; }
+/* 1.6.1 : champ « N° de ticket » */
+.ticket-find .input[data-testid="ticket-find"] { font-size: 1.5rem; font-weight: 800; letter-spacing: .04em; min-height: 56px; }
+.ticket-find .btn { min-height: 56px; }
+.ticket-find { align-items: flex-start; }
+.ticket-find .btn { margin-top: 26px; }
+.tf-hint { margin-top: -6px; }
+.pos-find { display: flex; flex-direction: row; flex-wrap: wrap; align-items: center; gap: 4px 16px; padding: 12px 16px; margin-bottom: 12px; }
+.pos-find .ticket-find { flex: 1 1 320px; max-width: 520px; }
+.pos-find > .small { flex: 1 1 200px; }

@@ -2,7 +2,7 @@
 // Gardées sur l'appareil : chaque tablette, téléphone ou ordinateur a les siennes.
 import { useState } from 'react';
 import { newId, setMeta, useMeta } from '../lib/db';
-import { useCompany } from '../lib/settings';
+import { saveCompany, useCompany } from '../lib/settings';
 import {
   BT_SPEEDS, CHARSETS, KINDS, PAPERS, SYSTEM_PRINTER, cancelJobs, colsOf, deletePrinter, disconnectPrinter, makeStation, marginChars, marginsOf, pairBluetooth, pairSerial, pairUsb,
   printCharsetProbe, printOn, reconnectPrinter, reprintJob, reprintLog, retryJob, savePrinter, stopStation, support, testDoc, usePrintLog, usePrinters, useWakeState,
@@ -59,6 +59,8 @@ export function PrintersTab() {
       <Card title="À chaque vente" icon="receipt">
         <Toggle label="Imprimer le ticket automatiquement après chaque vente" checked={!!auto} onChange={(v) => setMeta('printAuto', v)}
           hint="Sur l’imprimante par défaut de cet appareil. Sinon, un bouton « Imprimer le ticket » s’affiche après chaque vente." />
+        <Toggle label="Code QR du numéro sur les commandes non payées" checked={!!company.ticket.showQr} onChange={(v) => saveCompany({ ticket: { ...company.ticket, showQr: v } }).then(() => toast(v ? 'Code QR ajouté aux tickets de commande' : 'Code QR retiré des tickets'))}
+          hint="À activer seulement si la caisse a un lecteur de codes QR (lecteur « 2D »). Sans lecteur, la caissière tape le numéro imprimé en grand en haut du ticket." />
       </Card>
       <StationCard />
       <PrintHistory />

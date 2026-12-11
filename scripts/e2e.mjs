@@ -1879,7 +1879,10 @@ try {
     ok(await p.getByRole('dialog', { name: 'Imprimer le ticket' }).isVisible().catch(() => false) || await p.getByText('Imprimer le ticket').first().isVisible(), 'commande : la fenêtre d’impression du ticket s’ouvre aussitôt');
     const tk = N(await p.locator('.sale-done').first().innerText() + ' ' + await p.locator('body').innerText());
     ok(tk.includes('COMMANDE - NON PAYÉE') && tk.includes('À PAYER') && tk.includes('Présentez ce ticket à la caisse') && tk.includes('Serveur : Tiana Serveur'), 'ticket : « COMMANDE - NON PAYÉE », « À PAYER », serveur, invitation à régler à la caisse');
-    ok(await p.locator('.tk-qr svg').count() > 0, 'ticket : code QR du numéro (lecteur de code à la caisse)');
+    const shortN = order.number.split('-')[1].replace(/^0+/, '');
+    ok(await p.locator('.tk-qr svg').count() === 0, 'ticket : pas de code QR par défaut (pas de lecteur au restaurant)');
+    const huge = p.locator('.ticket .tk-row.huge').first();
+    ok(N(await huge.innerText()).trim() === 'N° ' + shortN && await huge.evaluate((e) => parseFloat(getComputedStyle(e).fontSize)) >= 30, `ticket : numéro « N° ${shortN} » en très grand en haut du ticket`);
     await p.getByRole('dialog', { name: 'Imprimer le ticket' }).getByRole('button', { name: /Fermer/ }).click({ timeout: 3000 }).catch(() => p.keyboard.press('Escape'));
     await p.waitForTimeout(300);
     await p.locator('.tk-qr').first().scrollIntoViewIfNeeded().catch(() => {});
@@ -1905,10 +1908,18 @@ try {
     await p.getByTestId('pay-filters').evaluate((e) => e.scrollIntoView({ block: 'start' }));
     await shot(p, '76-ventes-non-payees');
     const short = order.number.split('-')[1].replace(/^0+/, '');
-    await p.getByTestId('ticket-find').fill(order.number);   // lecteur de code-barres : tape le numéro puis Entrée
+    ok(await p.getByTestId('ticket-find').getAttribute('inputmode') === 'numeric', 'Ventes : champ « N° de ticket » avec clavier numérique');
+    await p.getByTestId('ticket-find').fill(short);   // le numéro imprimé en grand, sans préfixe ni zéros
     await p.getByTestId('ticket-find').press('Enter');
+    await Promise.race([p.getByTestId('sale-unpaid-info').waitFor(), p.getByTestId('ticket-many').waitFor()]);
+    if (await p.getByTestId('ticket-many').isVisible().catch(() => false)) {
+      const first = N(await p.getByTestId('ticket-many').locator('.list-item').first().innerText());
+      ok(first.includes(order.number) && first.includes('Non payée'), `plusieurs ventes n° ${short} : la liste est proposée, la commande à encaisser en premier`);
+      await shot(p, '82-plusieurs-tickets-meme-numero');
+      await p.getByTestId('ticket-many').locator('.list-item', { hasText: order.number }).click();
+    }
     await p.getByTestId('sale-unpaid-info').waitFor();
-    ok(true, `numéro scanné (${order.number}) + Entrée : le ticket s’ouvre`);
+    ok(true, `numéro ${short} + Entrée : la commande ${order.number} s’ouvre`);
     await p.getByTestId('sheet-mark-paid').click();
     await p.getByTestId('pay-sheet').waitFor();
     await p.getByTestId('pay-sheet').getByLabel(/Montant reçu/).fill('10 000');
@@ -1926,12 +1937,9 @@ try {
     await shot(p, '78-ventes-payees');
     const again = await p.evaluate(async (id) => { try { await window.__resto1.markPaid(id, null); return 'ok'; } catch (e) { return e.message; } }, order.id).catch((e) => 'x ' + e.message);
     ok(/déjà payé/.test(again), `deuxième encaissement refusé (« ${again} »)`);
-    // Recherche par numéro court
-    await p.getByTestId('ticket-find').fill(short);
+    await p.getByTestId('ticket-find').fill('999999');
     await p.getByTestId('ticket-find').press('Enter');
-    const shortOk = await p.getByTestId('sale-paid-info').waitFor({ timeout: 5000 }).then(async () => N(await p.getByTestId('sale-paid-info').innerText()).includes('encaissée par Rado Rakoto'), async () => (await text(p)).includes('Plusieurs tickets correspondent') && (await text(p)).includes(order.number));
-    ok(shortOk, `numéro court (${short}) : le ticket s’ouvre (ou est proposé parmi plusieurs), « Payée … encaissée par Rado Rakoto »`);
-    await p.keyboard.press('Escape').catch(() => {});
+    ok(N(await text(p)).includes('Aucun ticket n° 999999.'), 'numéro inconnu : « Aucun ticket n° 999999. »');
     await p.goto(URL_ + '#/ventes');
 
     // Le téléphone voit le paiement
@@ -2005,6 +2013,43 @@ try {
     await p.evaluate(async ([t, k, ids]) => { const T = window.__resto1; await T.save('dayMenus', k.dm ?? { id: 'dm-' + t, deleted: true }); await T.save('closings', k.cl ?? { id: 'cl-' + t, date: t, status: 'open' }); for (const sid of ids) { const s = T.get('sales', sid); if (T.all('sales').some((x) => x.cancelOf === sid)) continue; await T.save('sales', { id: 'annul-' + sid, kind: 'cancel', number: s.number, date: s.date, at: new Date().toISOString(), lines: s.lines.map((l) => ({ ...l, qty: -l.qty, total: -l.total })), total: -s.total, cancelOf: s.id, reason: 'test', authorizedByName: 'Rado Rakoto' }); } }, [today, keep, [order.id, direct.id, legacyId]]);
     await A.ctx.close();
     await B.ctx.close();
+    // Tablette et téléphone : commande, numéro tapé dans la Caisse, encaissement
+    for (const [vp, label, tag] of [[{ width: 820, height: 1180 }, 'tablette', '83-tablette'], [{ width: 390, height: 844 }, 'téléphone', '84-telephone']]) {
+      ({ ctx, p } = await open(vp));
+      await mockCloud(ctx);
+      await p.goto(URL_);
+      await loginAs('patron', 'Nouveau2026');
+      await p.getByRole('heading', { name: 'Bonjour Rado' }).waitFor();
+      await p.evaluate(async (t) => { const T = window.__resto1; const nem = T.all('menuItems').find((i) => i.name === 'Nem'); await T.save('dayMenus', { id: 'dm-' + t, date: t, lines: [{ itemId: nem.id, price: 500 }] }); if (T.get('closings', 'cl-' + t)?.status === 'closed') await T.save('closings', { id: 'cl-' + t, status: 'open' }); }, today);
+      await p.goto(URL_ + '#/caisse');
+      await p.getByRole('button', { name: /^Nem, 500 Ar$/ }).click();
+      if (await p.getByRole('button', { name: 'Panier et encaissement' }).isVisible() && !(await p.locator('.pos-cart').getByTestId('pos-order').isVisible().catch(() => false))) await p.getByRole('button', { name: 'Panier et encaissement' }).click();
+      await p.locator('[data-testid="pos-order"]:visible').first().click();
+      await p.getByTestId('sale-done').waitFor();
+      const o3 = await p.evaluate(() => window.__resto1.all('sales').filter((s) => s.kind === 'sale').sort((a, b) => b.at.localeCompare(a.at))[0]);
+      const s3 = o3.number.split('-')[1].replace(/^0+/, '');
+      const big = N(await p.locator('.ticket .tk-row.huge').first().innerText()).trim();
+      ok(big === 'N° ' + s3, `${label} : ticket de commande avec « N° ${s3} » en très grand`);
+      await p.keyboard.press('Escape'); await p.waitForTimeout(200); await p.keyboard.press('Escape'); await p.waitForTimeout(200);
+      if (await p.getByRole('button', { name: 'Nouvelle vente' }).isVisible().catch(() => false)) await p.getByRole('button', { name: 'Nouvelle vente' }).click();
+      const f = p.locator('.pos-find').getByTestId('ticket-find');
+      const fb = await f.boundingBox(); const cb = await p.locator('.pos-find').boundingBox();
+      ok(await f.isVisible() && await f.getAttribute('inputmode') === 'numeric' && fb.height >= 48 && cb.height < 260, `${label} : champ « N° de ticket » bien visible en haut de la Caisse (cadre ${Math.round(cb.height)} px), clavier numérique`);
+      await f.fill(s3);
+      await shot(p, tag + '-caisse-numero');
+      await f.press('Enter');
+      await Promise.race([p.getByTestId('sale-unpaid-info').waitFor(), p.getByTestId('ticket-many').waitFor()]);
+      if (await p.getByTestId('ticket-many').isVisible().catch(() => false)) await p.getByTestId('ticket-many').locator('.list-item', { hasText: o3.number }).click();
+      await p.getByTestId('sale-unpaid-info').waitFor();
+      await shot(p, tag + '-ticket-ouvert');
+      await p.getByTestId('sheet-mark-paid').click();
+      await p.getByTestId('pay-sheet').getByRole('button', { name: 'Compte juste' }).click();
+      await p.getByTestId('pay-confirm').click();
+      await p.getByTestId('pay-sheet').waitFor({ state: 'detached' });
+      ok(await p.evaluate((id) => window.__resto1.get('sales', id).payState, o3.id) === 'paid', `${label} : numéro ${s3} tapé dans la Caisse + Entrée → « Marquer payée » → payée`);
+      await p.evaluate(async ([t, k, sid]) => { const T = window.__resto1; await T.save('dayMenus', k.dm ?? { id: 'dm-' + t, deleted: true }); const s = T.get('sales', sid); await T.save('sales', { id: 'annul-' + sid, kind: 'cancel', number: s.number, date: s.date, at: new Date().toISOString(), lines: s.lines.map((l) => ({ ...l, qty: -l.qty, total: -l.total })), total: -s.total, cancelOf: s.id, reason: 'test', authorizedByName: 'Rado Rakoto' }); }, [today, keep, o3.id]);
+      await ctx.close();
+    }
   }
 } catch (e) {
   console.log('FAIL ' + (e?.message ?? e)); fail++;

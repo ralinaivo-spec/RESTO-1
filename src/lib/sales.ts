@@ -150,6 +150,8 @@ export function cashedIn(pool: Sale[], from: string, to: string) {
   return { count: list.length, total: list.reduce((a, s) => a + s.total, 0), list };
 }
 export type PayFilter = 'all' | 'paid' | 'unpaid';
+/** Numéro court imprimé en grand sur le ticket : C1-000245 → 245 (sans préfixe ni zéros). */
+export const shortNumber = (number: string) => String(Number(number.split('-').pop()) || number);
 /** Retrouve un ticket par son numéro : complet (C1-000245), sans zéros (C1-245) ou seulement le nombre (245) ; lecteur de code compris. */
 export function findByNumber(sales: Sale[], text: string): Sale[] {
   const t = text.trim().toUpperCase().replace(/\s+/g, '');

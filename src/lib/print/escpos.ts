@@ -103,7 +103,7 @@ export async function encodeDoc(doc: PrintDoc, o: { cols: number; charset: Chars
     }
     if (r.cut) { one.push(...tail()); if (o.cut) one.push(GS, 0x56, 0x42, 0x00); continue; }
     if (!!r.bold !== bold) { bold = !!r.bold; one.push(ESC, 0x45, bold ? 1 : 0); }
-    const size = r.big ? 0x11 : r.tall ? 0x01 : 0x00;
+    const size = r.huge ? 0x22 : r.big ? 0x11 : r.tall ? 0x01 : 0x00;
     if (size !== big) { big = size; one.push(GS, 0x21, size); }
     one.push(...encodeText(r.s.replace(/\s+$/, ''), o.charset), 0x0a);
   }

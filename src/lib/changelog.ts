@@ -4,6 +4,13 @@ export interface Release { version: string; date: string; items: string[] }
 
 export const CHANGELOG: Release[] = [
   {
+    version: '1.6.1', date: '2026-12-11', items: [
+      'Ticket : numéro imprimé en très grand en haut (ex. « N° 245 »), sans préfixe ni zéros.',
+      'Champ « N° de ticket » (clavier numérique) dans Ventes et dans la Caisse : tapez 245 puis Entrée, la vente s’ouvre ; si plusieurs ventes portent ce numéro, elles sont proposées.',
+      'Code QR retiré des tickets par défaut ; il peut être remis dans Paramètres › Imprimantes si un lecteur est acheté.',
+    ],
+  },
+  {
     version: '1.6.0', date: '2026-12-11', items: [
       'Commande d’abord, paiement ensuite : dans la Caisse, « Commande (non payée) » enregistre la vente et imprime le ticket (avec un code QR du numéro) ; « Encaisser maintenant » reste pour le client qui paie tout de suite.',
       'Ventes : filtres « Toutes », « Payées », « Non payées » avec leur nombre et leur total ; bouton « Marquer payée » (montant reçu et monnaie rendue) ; recherche rapide par numéro de ticket ou lecteur de code.',

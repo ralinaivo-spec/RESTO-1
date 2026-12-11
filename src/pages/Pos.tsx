@@ -15,6 +15,7 @@ import { holdUpdate } from '../lib/install';
 import { Badge, Notice, Sheet, toast, useAction } from '../ui/kit';
 import { PrintDialog, TicketView } from '../ui/print';
 import { MoneyField } from './Menus';
+import { TicketFinder } from './Sales';
 
 const QUICK = [1000, 2000, 5000, 10000, 20000];
 
@@ -109,6 +110,7 @@ export function PosPage() {
         <div><h1>Caisse</h1><p className="muted">{frDate(date + 'T12:00:00')} · tickets {deviceCode()}-…</p></div>
         {can(perm('sales', 'view')) && <a className="btn btn-ghost" href="#/ventes"><Icon name="receipt" /> Ventes du jour</a>}
       </header>
+      {canPay && <div className="card pos-find"><TicketFinder compact /><span className="small muted">Client qui apporte son ticket : tapez le numéro imprimé en grand, puis Entrée.</span></div>}
       {closed && <Notice kind="warn">La caisse d’aujourd’hui est clôturée : aucune vente ne peut être ajoutée tant qu’un responsable ne l’a pas rouverte.</Notice>}
       {!groups.length ? (
         <Notice kind="warn">Le menu du jour n’est pas encore composé : rien à vendre pour l’instant.{' '}
