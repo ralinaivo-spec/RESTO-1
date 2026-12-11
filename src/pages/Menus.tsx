@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { useCan } from '../lib/auth';
 import { useTable } from '../lib/db';
 import { money, groupDigits, parseNumber } from '../lib/format';
-import { addItem, addType, loadSample, move, removeItem, removeType, updateItem, updateType, type MenuItem, type MenuType } from '../lib/menus';
+import { addItem, addType, cleanAltPrices, loadSample, move, removeItem, removeType, updateItem, updateType, type MenuItem, type MenuType } from '../lib/menus';
 import { perm } from '../lib/permissions';
 import { useCompany } from '../lib/settings';
 import { Icon } from '../ui/icons';
@@ -12,7 +12,7 @@ import { DishPhoto } from '../ui/dish';
 import { bundledFor, photoFromFile } from '../lib/photos';
 import { Badge, Card, Notice, Sheet, TextInput, toast, useAction } from '../ui/kit';
 
-export function MoneyField({ label, value, onChange, ...rest }: { label: string; value: number | null; onChange: (v: number | null) => void } & Omit<React.InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange'>) {
+export function MoneyField({ label, value, onChange, ...rest }: { label: string; value: number | null; onChange: (v: number | null) => void; hint?: string } & Omit<React.InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange'>) {
   const [txt, setTxt] = useState(value == null ? '' : groupDigits(value).replace(/ /g, ' '));
   return (
     <TextInput label={label} inputMode="numeric" value={txt} {...rest}
@@ -70,7 +70,7 @@ export function MenusPage() {
                 <div key={i.id} className={`list-item static ${i.active ? '' : 'off'}`}>
                   <DishPhoto item={i} round className="li-dish" />
                   <span className="li-main"><span className="li-title">{i.name}</span></span>
-                  {i.price > 0 ? <span className="price">{money(i.price, c.currency)}</span> : <Badge kind="warn">Prix à définir</Badge>}
+                  {i.price > 0 ? <span className="price">{money(i.price, c.currency)}{(i.altPrices ?? []).length > 0 && <span className="small muted" data-testid={`alt-${i.name}`}> · aussi {i.altPrices!.map((p) => money(p, c.currency)).join(', ')}</span>}</span> : <Badge kind="warn">Prix à définir</Badge>}
                   {!i.active && <Badge kind="err">Désactivé</Badge>}
                   {editable && <>
                     <button className="icon-btn" aria-label={`Monter ${i.name}`} disabled={k === 0} onClick={() => a.run(() => move('menuItems', i.id, -1))}>↑</button>
@@ -94,6 +94,8 @@ function ItemSheet({ item, typeId, types, onClose }: { item: MenuItem | null; ty
   const can = useCan();
   const [name, setName] = useState(item?.name ?? '');
   const [price, setPrice] = useState<number | null>(item?.price ?? null);
+  const [alts, setAlts] = useState<(number | null)[]>(item?.altPrices ?? []);
+  const [altKey, setAltKey] = useState(0);
   const [type, setType] = useState(typeId);
   const [photo, setPhoto] = useState(item?.photo ?? '');
   const a = useAction();
@@ -101,15 +103,29 @@ function ItemSheet({ item, typeId, types, onClose }: { item: MenuItem | null; ty
   const submit = () => a.run(async () => {
     if (price == null) throw new Error('Indiquez le prix (0 si pas encore connu).');
     const ph = photo !== (item?.photo ?? '') ? { photo } : {};
-    if (item) await updateItem(item.id, { name, price, typeId: type, ...ph });
-    else { const n = await addItem(type, name, price); if (photo) await updateItem(n.id, { photo }); }
+    if (alts.some((p) => p != null && p <= 0)) throw new Error('Un prix supplémentaire doit être supérieur à 0 Ar.');
+    const altPrices = cleanAltPrices(alts, price);
+    if (item) await updateItem(item.id, { name, price, typeId: type, altPrices, ...ph });
+    else { const n = await addItem(type, name, price); if (photo || altPrices.length) await updateItem(n.id, { ...(photo ? { photo } : {}), altPrices }); }
     toast('Menu enregistré'); onClose();
   });
   return (
     <Sheet title={item ? `Modifier « ${item.name} »` : 'Nouveau menu'} onClose={onClose}>
       <form className="stack" onSubmit={(e) => { e.preventDefault(); submit(); }}>
         <TextInput label="Nom du menu" value={name} onChange={(e) => setName(e.target.value)} required autoFocus placeholder="Ex. : Henakisoa" />
-        <MoneyField label="Prix de vente (Ar)" value={price} onChange={setPrice} required placeholder="Ex. : 4 000" />
+        <MoneyField label="Prix par défaut (Ar)" value={price} onChange={setPrice} required placeholder="Ex. : 4 000" hint="Proposé à la caisse ; le vendeur peut le changer au prix réellement payé." />
+        <div className="field" data-testid="alt-prices"><label>Autres prix (facultatif)</label>
+          <div className="alt-prices" key={altKey}>
+            {alts.map((p, k) => (
+              <div key={k} className="row-wrap" style={{ alignItems: 'flex-end', gap: 4 }}>
+                <MoneyField label={`Prix ${k + 2}`} value={p} onChange={(v) => setAlts(alts.map((x, j) => (j === k ? v : x)))} placeholder="Ex. : 6 000" />
+                <button type="button" className="icon-btn" aria-label={`Retirer le prix ${k + 2}`} onClick={() => { setAlts(alts.filter((_, j) => j !== k)); setAltKey((x) => x + 1); }}><Icon name="close" /></button>
+              </div>
+            ))}
+            {alts.length < 6 && <button type="button" className="btn btn-ghost btn-sm" onClick={() => setAlts([...alts, null])}>+ Ajouter un prix</button>}
+          </div>
+          <div className="field-hint">Ex. : petite et grande portion. Ces prix apparaissent comme boutons rapides dans la Caisse.</div>
+        </div>
         <div className="field"><label>Photo du plat</label>
           <div className="photo-pick">
             <DishPhoto item={{ name: name || 'plat', photo, typeId: type }} round />

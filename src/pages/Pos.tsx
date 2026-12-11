@@ -7,7 +7,7 @@ import { frDate, money, ymd } from '../lib/format';
 import { sellable, type DayMenu, type MenuItem, type MenuType } from '../lib/menus';
 import { perm } from '../lib/permissions';
 import { defaultTarget, printTo, saleTicketDoc } from '../lib/print';
-import { addToCart, cartTotal, createSale, deviceCode, isDayClosed, type CartLine, type Sale } from '../lib/sales';
+import { addToCart, cartTotal, createSale, deviceCode, isDayClosed, setLinePrice, type CartLine, type Sale } from '../lib/sales';
 import { useCompany } from '../lib/settings';
 import { Icon } from '../ui/icons';
 import { DishPhoto } from '../ui/dish';
@@ -35,6 +35,8 @@ export function PosPage() {
   const [cashKey, setCashKey] = useState(0);
   const [showCart, setShowCart] = useState(false);
   const [done, setDone] = useState<Sale | null>(null);
+  const [priceOf, setPriceOf] = useState<number | null>(null);   // ligne du panier dont on change le prix
+  const canPrice = can('sales.price');
   const a = useAction();
   const total = cartTotal(cart);
   const count = cart.reduce((s, l) => s + l.qty, 0);
@@ -55,9 +57,14 @@ export function PosPage() {
     <div className="pos-cart-body" data-testid="cart">
       {cart.length === 0 ? <div className="empty">Touchez un menu pour l’ajouter.</div> : (
         <div className="cart-lines">
-          {cart.map((l) => (
+          {cart.map((l, idx) => (
             <div key={l.itemId + l.unitPrice} className="cart-line">
-              <div className="cl-name"><strong>{l.name}</strong><span className="small muted">{money(l.unitPrice, c.currency)}</span></div>
+              <div className="cl-name"><strong>{l.name}</strong>
+                {canPrice
+                  ? <button type="button" className="cl-price" data-testid="line-price" aria-label={`Prix de ${l.name} : ${money(l.unitPrice, c.currency)}, toucher pour changer`} onClick={() => setPriceOf(idx)}>{money(l.unitPrice, c.currency)} <Icon name="edit" size={14} /></button>
+                  : <span className="small muted">{money(l.unitPrice, c.currency)}</span>}
+                {l.defaultPrice != null && l.unitPrice !== l.defaultPrice && <span className="small cl-changed" data-testid="price-changed">prix habituel {money(l.defaultPrice, c.currency)}</span>}
+              </div>
               <div className="cl-qty">
                 <button type="button" className="icon-btn" aria-label={`Retirer un ${l.name}`} onClick={() => setCart(addToCart(cart, l, -1))}>−</button>
                 <strong className="num" aria-label={`Quantité de ${l.name}`}>{l.qty}</strong>
@@ -110,14 +117,23 @@ export function PosPage() {
                 <div className="pos-items">
                   {g.items.map(({ item, price }) => {
                     const q = qtyOf(item.id);
+                    const base = { itemId: item.id, typeId: g.type.id, name: item.name, typeName: g.type.name, defaultPrice: price, altPrices: item.altPrices };
+                    const alts = canPrice ? (item.altPrices ?? []).filter((p) => p !== price) : [];
                     return (
-                      <button key={item.id} type="button" className={`pos-item ${q ? 'in' : ''}`} disabled={closed} aria-label={`${item.name}, ${money(price, c.currency)}`}
-                        onClick={() => setCart(addToCart(cart, { itemId: item.id, typeId: g.type.id, name: item.name, typeName: g.type.name, unitPrice: price }))}>
-                        <DishPhoto item={item} />
-                        <span className="pi-text"><span className="pi-name">{item.name}</span>
-                        <span className="pi-price">{money(price, c.currency)}</span></span>
-                        {q > 0 && <span className="pi-qty">{q}</span>}
-                      </button>
+                      <div key={item.id} className="pos-cell">
+                        <button type="button" className={`pos-item ${q ? 'in' : ''}`} disabled={closed} aria-label={`${item.name}, ${money(price, c.currency)}`}
+                          onClick={() => setCart(addToCart(cart, { ...base, unitPrice: price }))}>
+                          <DishPhoto item={item} />
+                          <span className="pi-text"><span className="pi-name">{item.name}</span>
+                          <span className="pi-price">{money(price, c.currency)}</span></span>
+                          {q > 0 && <span className="pi-qty">{q}</span>}
+                        </button>
+                        {alts.length > 0 && (
+                          <div className="pi-alts" data-testid={`alts-${item.name}`}>
+                            {alts.map((p) => <button key={p} type="button" className="chip" disabled={closed} aria-label={`${item.name} à ${money(p, c.currency)}`} onClick={() => setCart(addToCart(cart, { ...base, unitPrice: p }))}>{money(p, c.currency)}</button>)}
+                          </div>
+                        )}
+                      </div>
                     );
                   })}
                 </div>
@@ -135,7 +151,33 @@ export function PosPage() {
       )}
       {showCart && <Sheet title="Vente en cours" onClose={() => setShowCart(false)}>{cartView}</Sheet>}
       {done && <SaleDone sale={done} onClose={() => setDone(null)} />}
+      {priceOf != null && cart[priceOf] && <PriceSheet line={cart[priceOf]} onClose={() => setPriceOf(null)} onPick={(p) => { setCart(setLinePrice(cart, priceOf, p)); setPriceOf(null); }} />}
     </div>
+  );
+}
+
+/** Prix réellement payé pour une ligne : un des prix proposés, ou un autre montant (> 0, en Ariary). */
+function PriceSheet({ line, onClose, onPick }: { line: CartLine; onClose: () => void; onPick: (p: number) => void }) {
+  const c = useCompany();
+  const def = line.defaultPrice ?? line.unitPrice;
+  const options = [...new Set([def, ...(line.altPrices ?? [])])].sort((a, b) => a - b);
+  const [other, setOther] = useState<number | null>(null);
+  const [err, setErr] = useState('');
+  return (
+    <Sheet title={`Prix de « ${line.name} »`} onClose={onClose}>
+      <p className="muted">Choisissez le prix réellement payé{line.qty > 1 ? ` (pour les ${line.qty})` : ''}. Prix par défaut : <b>{money(def, c.currency)}</b>.</p>
+      <div className="chips" data-testid="price-options">
+        {options.map((p) => <button key={p} type="button" className={`chip ${p === line.unitPrice ? 'on' : ''}`} aria-pressed={p === line.unitPrice} onClick={() => onPick(p)}>{money(p, c.currency)}{p === def ? ' (par défaut)' : ''}</button>)}
+      </div>
+      <form className="stack" onSubmit={(e) => { e.preventDefault(); if (!other || other <= 0) { setErr('Indiquez un montant supérieur à 0 Ar.'); return; } onPick(other); }}>
+        <MoneyField label="Autre prix (Ar)" value={other} onChange={(v) => { setOther(v); setErr(''); }} placeholder="Ex. : 5 000" />
+        {err && <div className="field-error" role="alert">{err}</div>}
+        <div className="row-end">
+          <button type="button" className="btn btn-ghost" onClick={onClose}>Annuler</button>
+          <button className="btn btn-primary">Appliquer ce prix</button>
+        </div>
+      </form>
+    </Sheet>
   );
 }
 

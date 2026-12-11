@@ -6,7 +6,12 @@ import { perm } from './permissions';
 import { ymd } from './format';
 
 export interface MenuType extends BaseRecord { name: string; order: number; active: boolean }
-export interface MenuItem extends BaseRecord { typeId: string; name: string; price: number; order: number; active: boolean; photo?: string }
+export interface MenuItem extends BaseRecord { typeId: string; name: string; price: number; order: number; active: boolean; photo?: string; altPrices?: number[] }
+
+/** Prix supplémentaires (facultatifs) : entiers > 0, sans doublon ni le prix par défaut, triés. */
+export function cleanAltPrices(list: (number | null | undefined)[], base: number): number[] {
+  return [...new Set(list.filter((p): p is number => typeof p === 'number' && Number.isInteger(p) && p > 0 && p !== base))].sort((a, b) => a - b).slice(0, 6);
+}
 export interface DayMenuLine { itemId: string; price: number }
 export interface DayMenu extends BaseRecord { date: string; lines: DayMenuLine[]; byName?: string }
 
@@ -90,7 +95,7 @@ export async function addItem(typeId: string, name: string, price: number) {
   return i as MenuItem;
 }
 
-export async function updateItem(id: string, patch: Partial<Pick<MenuItem, 'name' | 'price' | 'active' | 'order' | 'typeId' | 'photo'>>) {
+export async function updateItem(id: string, patch: Partial<Pick<MenuItem, 'name' | 'price' | 'active' | 'order' | 'typeId' | 'photo' | 'altPrices'>>) {
   need(perm('menus', 'edit'), 'modifier les menus');
   const it = get<MenuItem>('menuItems', id);
   if (!it) throw new Error('Menu introuvable.');
@@ -100,12 +105,14 @@ export async function updateItem(id: string, patch: Partial<Pick<MenuItem, 'name
     if (itemsOf(patch.typeId ?? it.typeId).some((x) => x.id !== id && x.name.toLowerCase() === patch.name!.toLowerCase())) throw new Error('Ce menu existe déjà dans ce type.');
   }
   if (patch.price !== undefined && (!Number.isInteger(patch.price) || patch.price < 0)) throw new Error('Prix invalide.');
+  if (patch.altPrices !== undefined) patch.altPrices = cleanAltPrices(patch.altPrices, patch.price ?? it.price);
   await save('menuItems', { id, ...patch });
   const ch: string[] = [];
   if (patch.name !== undefined && patch.name !== it.name) ch.push(`nom : ${it.name} → ${patch.name}`);
   if (patch.price !== undefined && patch.price !== it.price) ch.push(`prix : ${it.price} → ${patch.price} Ar`);
   if (patch.active !== undefined && patch.active !== it.active) ch.push(patch.active ? 'réactivé' : 'désactivé');
   if (patch.photo !== undefined && patch.photo !== it.photo) ch.push(patch.photo ? 'nouvelle photo' : 'photo retirée');
+  if (patch.altPrices !== undefined && (patch.altPrices ?? []).join() !== (it.altPrices ?? []).join()) ch.push(`autres prix : ${(patch.altPrices ?? []).length ? patch.altPrices!.join(', ') + ' Ar' : 'aucun'}`);
   if (ch.length) await audit('menu.item.edit', `Menu « ${it.name} » : ${ch.join(', ')}`, patch.price !== undefined ? 'medium' : 'low');
 }
 

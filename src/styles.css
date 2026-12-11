@@ -634,3 +634,15 @@ main { padding: 28px clamp(16px, 3vw, 40px) 56px; max-width: 1240px; width: 100%
 .install-panel .btn-lg { width: 100%; }
 .link-btn { background: none; border: 0; padding: 8px; color: inherit; text-decoration: underline; font: inherit; cursor: pointer; }
 .mt { margin-top: 16px; }
+
+/* Caisse : prix d'une ligne modifiable, prix supplémentaires en boutons rapides */
+.pos-cell { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.pos-cell .pos-item { width: 100%; }
+.pi-alts { display: flex; flex-wrap: wrap; gap: 6px; }
+.pi-alts .chip { min-height: 36px; padding: 0 10px; font-size: .85rem; }
+.cl-price { align-self: flex-start; display: inline-flex; align-items: center; gap: 4px; border: 1px dashed var(--line); background: var(--surface-2); color: var(--text); border-radius: 8px; padding: 2px 8px; font: 600 .85rem var(--font); cursor: pointer; }
+.cl-price:hover { border-color: var(--brand); }
+.cl-changed { color: var(--warn); font-weight: 600; }
+.chip.on { background: var(--brand); color: var(--brand-ink); border-color: var(--brand); }
+.alt-prices { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; }
+.alt-prices .field { width: 140px; }

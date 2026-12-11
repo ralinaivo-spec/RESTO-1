@@ -47,9 +47,9 @@ export function SalesPage() {
     ...(seeAll && !seller ? [{ title: 'Par vendeur', rows: r.bySeller.map((s) => [`${s.name} (${s.count})`, money(s.total, c.currency)] as [string, string]) }] : []),
   ]);
   const exportCsv = () => {
-    const head = ['Date', 'Heure', 'Ticket', 'Vendeur', 'Type', 'Menu', 'Quantité', 'Prix unitaire', 'Montant', 'Statut', 'Motif annulation', 'Autorisé par'];
+    const head = ['Date', 'Heure', 'Ticket', 'Vendeur', 'Type', 'Menu', 'Quantité', 'Prix unitaire payé', 'Prix par défaut', 'Montant', 'Statut', 'Motif annulation', 'Autorisé par'];
     const rows = scoped.filter((s) => s.kind === 'sale').flatMap((s) => s.lines.map((l) => [
-      s.date, time(s.at), s.number, s.sellerName ?? '', l.typeName, l.name, l.qty, l.unitPrice, l.total,
+      s.date, time(s.at), s.number, s.sellerName ?? '', l.typeName, l.name, l.qty, l.unitPrice, l.defaultPrice ?? l.unitPrice, l.total,
       cancels.has(s.id) ? 'Annulée' : 'Payée', cancels.get(s.id)?.reason ?? '', cancels.get(s.id)?.authorizedByName ?? '',
     ]));
     download(toCsv([head, ...rows]), `ventes-${date}.csv`);
@@ -86,7 +86,7 @@ export function SalesPage() {
               return (
                 <button key={s.id} className={`list-item ${k ? 'off' : ''}`} onClick={() => setOpen(s)}>
                   <div className="li-main"><div className="li-title">{s.number} · {time(s.at)} {k && <Badge kind="err">Annulée</Badge>}</div>
-                    <div className="li-sub">{s.lines.map((l) => `${l.qty} × ${l.name}`).join(', ')}{seeAll ? ` · ${s.sellerName}` : ''}</div></div>
+                    <div className="li-sub">{s.lines.map((l) => `${l.qty} × ${l.name}`).join(', ')}{seeAll ? ` · ${s.sellerName}` : ''}{s.priceChanges?.length ? ' · prix modifié' : ''}</div></div>
                   <strong className="num">{money(s.total, c.currency)}</strong>
                 </button>
               );
@@ -138,6 +138,9 @@ function SaleSheet({ sale, cancel, onClose }: { sale: Sale; cancel?: Sale; onClo
   return (
     <Sheet title={`Ticket ${sale.number}`} onClose={onClose}>
       {cancel && <Notice kind="error">Vente annulée le {dtFr(cancel.at)} · motif : {cancel.reason} · autorisée par {cancel.authorizedByName}{cancel.sellerName && cancel.sellerName !== cancel.authorizedByName ? ` (demandée par ${cancel.sellerName})` : ''}.</Notice>}
+      {(sale.priceChanges?.length ?? 0) > 0 && (
+        <Notice kind="warn"><span data-testid="sale-price-changes">Prix modifié à la vente par {sale.sellerName ?? '—'} le {dtFr(sale.at)} : {sale.priceChanges!.map((p) => `${p.name} ${money(p.from, c.currency)} → ${money(p.to, c.currency)}${p.qty > 1 ? ` (×${p.qty})` : ''}`).join(' ; ')}.</span></Notice>
+      )}
       <TicketView doc={doc} paper={c.ticket.paper === 58 ? '58' : '80'} />
       <div className="row-end">
         {can(perm('sales', 'print')) && <button className="btn btn-ghost" onClick={() => setPrint(true)}><Icon name="printer" /> Réimprimer</button>}

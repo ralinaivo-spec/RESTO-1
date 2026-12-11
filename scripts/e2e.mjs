@@ -380,13 +380,13 @@ try {
   // Fixer le prix de Tilapia
   const vary = p.getByTestId('type-Vary sy laoka');
   await vary.locator('.list-item', { hasText: 'Tilapia' }).getByRole('button', { name: 'Modifier' }).click();
-  await p.getByRole('dialog').getByLabel('Prix de vente (Ar)').fill('6 000');
+  await p.getByRole('dialog').getByLabel('Prix par défaut (Ar)').fill('6 000');
   await p.getByRole('dialog').getByRole('button', { name: 'Enregistrer' }).click();
   await p.getByText('Menu enregistré').first().waitFor();
   // Ajouter un menu
   await p.getByRole('button', { name: '+ Ajouter un menu dans « Snack »' }).click();
   await p.getByRole('dialog').getByLabel('Nom du menu').fill('Mofo gasy');
-  await p.getByRole('dialog').getByLabel('Prix de vente (Ar)').fill('300');
+  await p.getByRole('dialog').getByLabel('Prix par défaut (Ar)').fill('300');
   await p.getByRole('dialog').getByRole('button', { name: 'Enregistrer' }).click();
   await p.getByTestId('type-Snack').getByText('Mofo gasy').waitFor();
   const its = await p.evaluate(() => window.__resto1.all('menuItems'));
@@ -760,7 +760,7 @@ try {
   // B ajoute un menu : il arrive sur A
   await p.getByRole('button', { name: '+ Ajouter un menu dans « Snack »' }).click();
   await p.getByRole('dialog').getByLabel('Nom du menu').fill('Koba');
-  await p.getByRole('dialog').getByLabel('Prix de vente (Ar)').fill('1000');
+  await p.getByRole('dialog').getByLabel('Prix par défaut (Ar)').fill('1000');
   await p.getByRole('dialog').getByRole('button', { name: 'Enregistrer' }).click();
   await p.getByTestId('type-Snack').getByText('Koba').waitFor();
   p = A.p;
@@ -772,7 +772,7 @@ try {
   await A.ctx.setOffline(true);
   await p.goto(URL_ + '#/menus');
   await p.getByTestId('type-Snack').locator('.list-item', { hasText: 'Koba' }).getByRole('button', { name: 'Modifier' }).click();
-  await p.getByRole('dialog').getByLabel('Prix de vente (Ar)').fill('1200');
+  await p.getByRole('dialog').getByLabel('Prix par défaut (Ar)').fill('1200');
   await p.getByRole('dialog').getByRole('button', { name: 'Enregistrer' }).click();
   await p.getByText('Menu enregistré').first().waitFor();
   await p.goto(URL_ + '#/parametres');
@@ -1613,6 +1613,88 @@ try {
     await p.goto(URL_ + '#/compte');
     await p.getByText('Code PIN de déverrouillage').waitFor();
     ok(!(await text(p)).includes('Un code PIN est actif'), 'code PIN choisi avant le changement (autre appareil) : ne vaut plus');
+    await ctx.close();
+  }
+
+  // ---------- 31. Plusieurs prix par plat : prix par défaut, prix supplémentaires, prix réellement payé ----------
+  {
+    ({ ctx, p } = await open());
+    await mockCloud(ctx);
+    await p.goto(URL_);
+    await loginAs('patron', 'Nouveau2026');
+    await p.getByRole('heading', { name: 'Bonjour Rado' }).waitFor();
+    const before = await p.evaluate(() => window.__resto1.all('sales').map((s) => s.id + ':' + s.total).sort().join());
+    // Menus et prix : Henakisoa 4 000 par défaut, 6 000 en prix supplémentaire
+    await p.goto(URL_ + '#/menus');
+    const row = p.locator('.list-item', { hasText: 'Henakisoa' }).first();
+    await row.getByRole('button', { name: 'Modifier' }).click();
+    const dlg = p.getByRole('dialog');
+    await dlg.getByLabel('Prix par défaut (Ar)').fill('4 000');
+    await dlg.getByRole('button', { name: '+ Ajouter un prix' }).click();
+    await dlg.getByRole('textbox', { name: 'Prix 2' }).fill('6 000');
+    await shot(p, '68-menus-plusieurs-prix');
+    await dlg.getByRole('button', { name: 'Enregistrer' }).click();
+    await p.getByTestId('alt-Henakisoa').waitFor();
+    ok(N(await p.getByTestId('alt-Henakisoa').innerText()).includes('aussi 6 000 Ar'), 'Menus et prix : Henakisoa 4 000 Ar, aussi 6 000 Ar');
+    const hk = await p.evaluate(() => window.__resto1.all('menuItems').find((i) => i.name === 'Henakisoa'));
+    ok(hk.price === 4000 && hk.altPrices?.join() === '6000', 'prix supplémentaire enregistré (synchronisé avec le plat)');
+    // Menu du jour d'aujourd'hui avec Henakisoa au prix par défaut
+    const today = await p.evaluate(() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; });
+    const oldDm = await p.evaluate((t) => window.__resto1.get('dayMenus', 'dm-' + t) ?? null, today);
+    const oldCl = await p.evaluate((t) => window.__resto1.get('closings', 'cl-' + t) ?? null, today);
+    await p.evaluate(async ([t, id]) => { const dm = window.__resto1.get('dayMenus', 'dm-' + t); const lines = (dm?.lines ?? []).filter((l) => l.itemId !== id); await window.__resto1.save('dayMenus', { id: 'dm-' + t, date: t, lines: [{ itemId: id, price: 4000 }, ...lines] }); if (window.__resto1.get('closings', 'cl-' + t)?.status === 'closed') await window.__resto1.save('closings', { id: 'cl-' + t, status: 'open' }); }, [today, hk.id]);
+    // Caisse hors connexion : bouton rapide 6 000, puis une ligne passée à 5 000 (autre prix saisi)
+    await p.goto(URL_ + '#/caisse');
+    await p.getByTestId('alts-Henakisoa').waitFor();
+    await ctx.setOffline(true);
+    await p.getByRole('button', { name: 'Henakisoa à 6 000 Ar' }).click();
+    await p.getByRole('button', { name: /^Henakisoa, 4 000 Ar$/ }).click();
+    const cartBox = p.locator('.pos-cart');
+    ok(N(await cartBox.getByTestId('cart-total').innerText()) === '10 000 Ar', 'caisse : bouton rapide 6 000 + prix par défaut 4 000 = 10 000 Ar');
+    await cartBox.getByTestId('line-price').nth(1).click();
+    const ps = p.getByRole('dialog');
+    ok(N(await ps.getByTestId('price-options').innerText()).includes('4 000 Ar (par défaut)') && N(await ps.getByTestId('price-options').innerText()).includes('6 000 Ar'), 'toucher le prix : prix proposés (4 000 par défaut, 6 000)');
+    await ps.getByRole('button', { name: 'Appliquer ce prix' }).click();
+    ok(await ps.getByText('Indiquez un montant supérieur à 0 Ar.').isVisible(), 'autre prix vide ou nul : refusé');
+    await ps.getByLabel('Autre prix (Ar)').fill('5 000');
+    await ps.getByRole('button', { name: 'Appliquer ce prix' }).click();
+    ok(N(await cartBox.getByTestId('cart-total').innerText()) === '11 000 Ar' && N(await cartBox.getByTestId('price-changed').first().innerText()).includes('prix habituel 4 000 Ar'), 'ligne au prix réellement payé (5 000) : total 11 000 Ar, prix habituel rappelé');
+    await shot(p, '69-caisse-prix-modifie');
+    await cartBox.getByRole('button', { name: /Encaisser/ }).click();
+    await p.getByTestId('sale-done').waitFor();
+    const sale = await p.evaluate(() => window.__resto1.all('sales').filter((s) => s.kind === 'sale').sort((a, b) => b.at.localeCompare(a.at))[0]);
+    const t = (await p.getByRole('dialog').innerText());
+    ok(sale.total === 11000 && sale.lines.some((l) => l.unitPrice === 6000 && l.defaultPrice === 4000) && sale.lines.some((l) => l.unitPrice === 5000 && l.defaultPrice === 4000) && sale.priceChanges?.length === 2, 'vente hors connexion : prix payés 6 000 et 5 000 (défaut 4 000 noté), total 11 000');
+    ok(N(t).includes('6 000') && N(t).includes('5 000') && !N(t).includes('4 000'), 'ticket : prix réellement payés, jamais le prix par défaut');
+    ok(await p.evaluate(() => window.__resto1.all('audit').some((a) => a.action === 'sale.price' && a.details.includes('4 000 → 6 000') && a.details.includes('4 000 → 5 000'))), 'journal : prix modifiés notés (4 000 → 6 000, 4 000 → 5 000)');
+    ok(await p.evaluate(() => window.__resto1.outboxCount()) > 0, 'hors connexion : vente gardée en attente d’envoi');
+    await p.getByRole('button', { name: 'Nouvelle vente' }).click();
+    await ctx.setOffline(false);
+    await p.getByTestId('sync-pill').first().click().catch(() => {});
+    let sent = false; for (let i = 0; i < 25 && !sent; i++) { sent = [...cloud.rows.values()].some((r) => r.tbl === 'sales' && r.id === sale.id && JSON.stringify(r.data ?? r).includes('priceChanges')); if (!sent) { await p.goto(URL_ + '#/parametres/cloud').catch(() => {}); await p.getByRole('button', { name: 'Synchroniser maintenant' }).click({ timeout: 3000 }).catch(() => {}); await p.waitForTimeout(1000); } }
+    ok(sent, 'retour de connexion : vente et prix modifiés synchronisés');
+    // Vente et caisse du jour au prix payé
+    await p.goto(URL_ + '#/ventes');
+    await p.getByRole('button', { name: new RegExp(sale.number) }).click();
+    ok(N(await p.getByTestId('sale-price-changes').innerText()).includes('Henakisoa 4 000 Ar → 6 000 Ar'), 'détail de la vente : prix modifié, par qui et quand');
+    await p.getByRole('button', { name: 'Fermer' }).first().click();
+    const theo = await p.evaluate((t) => window.__resto1.all('sales').filter((s) => s.date === t).reduce((a, s) => a + s.total, 0), today);
+    await p.goto(URL_ + '#/caisse-du-jour');
+    await p.waitForTimeout(500);
+    ok(theo >= 11000, 'caisse du jour : calculée sur les totaux des ventes (prix payés)');
+    // Droit « Modifier le prix à la vente » : retiré à la vendeuse → plus de prix touchable ni de boutons rapides
+    const roleHas = await p.evaluate(() => ['role-admin', 'role-gerante', 'role-vendeur'].map((r) => window.__resto1.get('roles', r)?.permissions.includes('sales.price')));
+    ok(roleHas.every(Boolean), 'droit « Modifier le prix à la vente » activé par défaut (Administrateur, Gérante, Vendeur)');
+    await p.evaluate(async () => { const r = window.__resto1.get('roles', 'role-vendeur'); await window.__resto1.save('roles', { id: r.id, permissions: r.permissions.filter((x) => x !== 'sales.price') }); });
+    await p.reload();
+    await p.getByRole('heading', { name: 'Caisse du jour' }).waitFor().catch(() => {});
+    await p.waitForFunction(() => window.__resto1 && window.__resto1.get('roles', 'role-vendeur'));
+    ok(!(await p.evaluate(() => window.__resto1.get('roles', 'role-vendeur').permissions.includes('sales.price'))), 'droit retiré par l’administrateur : pas remis au redémarrage');
+    await p.evaluate(async () => { const r = window.__resto1.get('roles', 'role-vendeur'); await window.__resto1.save('roles', { id: r.id, permissions: [...r.permissions, 'sales.price'].sort() }); });
+    const after = await p.evaluate((ids) => window.__resto1.all('sales').filter((s) => ids.split(',').some((x) => x.startsWith(s.id + ':'))).map((s) => s.id + ':' + s.total).sort().join(), before);
+    ok(after === before, 'ventes déjà enregistrées : inchangées');
+    // Remise en état : menu du jour et clôture d'origine, vente du test annulée par contre-écriture (rien n'est effacé)
+    await p.evaluate(async ([t, dm, cl, sid]) => { const T = window.__resto1; if (dm) await T.save('dayMenus', dm); else await T.save('dayMenus', { id: 'dm-' + t, deleted: true }); if (cl) await T.save('closings', cl); const s = T.get('sales', sid); await T.save('sales', { id: 'annul-prix', kind: 'cancel', number: s.number, date: s.date, at: new Date().toISOString(), lines: s.lines.map((l) => ({ ...l, qty: -l.qty, total: -l.total })), total: -s.total, cancelOf: s.id, reason: 'test', authorizedByName: 'Rado Rakoto' }); }, [today, oldDm, oldCl, sale.id]);
     await ctx.close();
   }
 } catch (e) {

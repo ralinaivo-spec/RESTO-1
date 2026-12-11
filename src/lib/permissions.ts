@@ -33,6 +33,7 @@ export const perm = (m: ModuleKey, a: ActionKey) => `${m}.${a}`;
 
 /** Droits particuliers, en plus de la grille modules × actions. */
 export const SPECIAL = [
+  { key: 'sales.price', label: 'Modifier le prix à la vente (prix réellement payé)' },
   { key: 'sales.all', label: 'Voir les ventes de tous les utilisateurs (sinon : seulement les siennes)' },
   { key: 'cash.reopen', label: 'Rouvrir une journée clôturée' },
   { key: 'system.reset', label: 'Réinitialiser le logiciel (Super Administrateur)' },
@@ -67,7 +68,7 @@ export const DEFAULT_ROLES: RoleSeed[] = [
       ...every('sales'), ...every('dayMenu'), ...every('menus'), ...every('expenses'), ...every('cash'), ...every('payouts'),
       ...every('reports'), ...every('dashboard'), ...every('users'), ...some('company', 'view', 'edit'),
       ...some('backup', 'view', 'add', 'export'), ...some('audit', 'view', 'print', 'export'), ...some('sync', 'view'),
-      'sales.all', 'cash.reopen',
+      'sales.all', 'sales.price', 'cash.reopen',
     ],
   },
   {
@@ -77,13 +78,13 @@ export const DEFAULT_ROLES: RoleSeed[] = [
       ...some('sales', 'view', 'add', 'validate', 'print'), ...some('dayMenu', 'view', 'add', 'edit'), ...some('menus', 'view'),
       ...some('expenses', 'view', 'add', 'print'), ...some('cash', 'view', 'add', 'validate', 'print'),
       ...some('payouts', 'view', 'add', 'print'), ...some('reports', 'view', 'print'), ...some('dashboard', 'view'),
-      ...some('company', 'view'), ...some('sync', 'view'), 'sales.all',
+      ...some('company', 'view'), ...some('sync', 'view'), 'sales.all', 'sales.price',
     ],
   },
   {
     id: SELLER_ROLE, name: 'Vendeur / Vendeuse',
     description: 'Interface de vente, tickets de caisse, ses propres ventes et son récapitulatif.',
-    permissions: [...some('sales', 'view', 'add', 'print'), ...some('dayMenu', 'view'), ...some('dashboard', 'view'), ...some('sync', 'view')],
+    permissions: [...some('sales', 'view', 'add', 'print'), ...some('dayMenu', 'view'), ...some('dashboard', 'view'), ...some('sync', 'view'), 'sales.price'],
   },
 ];
 

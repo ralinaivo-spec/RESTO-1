@@ -23,7 +23,7 @@ export interface User extends BaseRecord {
   unlockAt?: string;           // débloqué par un administrateur : les essais manqués d'avant ne comptent plus (tous appareils)
   pinResetAt?: string;         // code PIN effacé par un administrateur : les PIN choisis avant ne valent plus (tous appareils)
 }
-export interface Role extends BaseRecord { name: string; description: string; permissions: string[]; locked?: boolean }
+export interface Role extends BaseRecord { name: string; description: string; permissions: string[]; locked?: boolean; permSeeds?: string[] }
 export interface LoginLog extends BaseRecord { at: string; username: string; userId?: string; ok: boolean; reason?: string; device?: string; deviceName?: string }
 export type AuditLevel = 'high' | 'medium' | 'low';
 export interface AuditEntry extends BaseRecord { at: string; userId?: string; userName?: string; action: string; details: string; level: AuditLevel; device?: string }
@@ -42,6 +42,12 @@ export async function seedRoles() {
   const sa = get<Role>('roles', SUPERADMIN_ROLE);
   const full = DEFAULT_ROLES[0].permissions;
   if (sa && full.some((p) => !sa.permissions.includes(p))) await save('roles', { id: SUPERADMIN_ROLE, permissions: full });
+  // Nouveaux droits donnés une seule fois aux rôles existants (un administrateur peut ensuite les retirer).
+  for (const r of all<Role>('roles')) {
+    if (r.id === SUPERADMIN_ROLE || r.permSeeds?.includes('sales.price')) continue;
+    const add = r.permissions.includes('sales.add') && !r.permissions.includes('sales.price');
+    await save('roles', { id: r.id, permSeeds: [...(r.permSeeds ?? []), 'sales.price'], ...(add ? { permissions: [...r.permissions, 'sales.price'].sort() } : {}) });
+  }
 }
 export const roleOf = (u?: User) => (u ? get<Role>('roles', u.roleId) : undefined);
 
@@ -271,7 +277,7 @@ export const AUDIT_LABELS: Record<string, string> = {
   'user.password.reset': 'Mot de passe changé par un administrateur', 'user.rights': 'Droits d’une personne', 'user.import': 'Importation de comptes',
   'menu.type.add': 'Type de menu ajouté', 'menu.type.edit': 'Type de menu modifié', 'menu.type.delete': 'Type de menu supprimé',
   'menu.item.add': 'Menu ajouté', 'menu.item.edit': 'Menu modifié', 'menu.item.delete': 'Menu supprimé', 'menu.sample': 'Menus d’exemple', 'daymenu.save': 'Menu du jour',
-  'sale.cancel': 'Annulation de vente', 'sale.cancel.refused': 'Annulation refusée', 'printer': 'Imprimante',
+  'sale.cancel': 'Annulation de vente', 'sale.price': 'Prix modifié à la vente', 'sale.cancel.refused': 'Annulation refusée', 'printer': 'Imprimante',
   'expense.add': 'Dépense', 'income.add': 'Recette diverse', 'expense.cancel': 'Opération annulée', 'expense.category': 'Catégorie de dépenses',
   'cash.opening': 'Fonds de caisse', 'cash.close': 'Clôture de caisse', 'cash.reopen': 'Réouverture de caisse', 'payout.add': 'Versement', 'payout.cancel': 'Versement annulé', 'sync.connect': 'Appareil relié au cloud', 'sync.disconnect': 'Appareil délié du cloud', 'sync.restore': 'Valeur rétablie (conflit)', 'sync.repair': 'Synchronisation réparée', 'data.export': 'Export Excel complet',
   'backup.file': 'Fichier de sauvegarde', 'backup.cloud': 'Copie dans le cloud', 'backup.restore': 'Restauration', 'backup.transfer': 'Installation depuis une sauvegarde',

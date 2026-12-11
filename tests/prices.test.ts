@@ -1,0 +1,23 @@
+// Plusieurs prix par plat : prix par défaut, prix supplémentaires, prix réellement payé.
+declare const process: { exit(code?: number): never };
+import { addToCart, cartTotal, priceChangesOf, recap, setLinePrice, type CartLine } from '../src/lib/sales';
+import { cleanAltPrices } from '../src/lib/menus';
+let fail = 0;
+const ok = (c: boolean, m: string) => { console.log((c ? 'OK   ' : 'FAIL ') + m); if (!c) fail++; };
+const hk = { itemId: 'hk', typeId: 't', name: 'Henakisoa', typeName: 'Vary sy laoka', defaultPrice: 4000, altPrices: [6000] };
+let cart: CartLine[] = addToCart([], { ...hk, unitPrice: 4000 });
+cart = addToCart(cart, { ...hk, unitPrice: 4000 });
+cart = setLinePrice(cart, 0, 6000);
+ok(cart.length === 1 && cart[0].unitPrice === 6000 && cart[0].qty === 2 && cartTotal(cart) === 12000, 'prix de la ligne changé : total au prix payé (2 × 6 000 = 12 000)');
+cart = addToCart(cart, { ...hk, unitPrice: 4000 });
+ok(cart.length === 2, 'même plat à deux prix : deux lignes');
+cart = setLinePrice(cart, 1, 6000);
+ok(cart.length === 1 && cart[0].qty === 3, 'remis au même prix : lignes regroupées');
+ok(setLinePrice(cart, 0, 0) === cart && setLinePrice(cart, 0, -5) === cart && setLinePrice(cart, 0, 2.5) === cart, 'montant nul, négatif ou non entier refusé');
+const ch = priceChangesOf(cart);
+ok(ch.length === 1 && ch[0].from === 4000 && ch[0].to === 6000 && ch[0].qty === 3, 'prix modifié noté : 4 000 → 6 000 (×3)');
+ok(priceChangesOf(addToCart([], { ...hk, unitPrice: 4000 })).length === 0, 'prix par défaut : rien à noter');
+ok(cleanAltPrices([6000, 4000, 6000, 0, null, 5000.5, 3000], 4000).join() === '3000,6000', 'prix supplémentaires : sans doublon, sans le prix par défaut, > 0 et triés');
+const r = recap([{ id: 's1', kind: 'sale', number: 'C1-1', date: '2026-12-11', at: '2026-12-11T09:00:00Z', total: 6000, lines: [{ itemId: 'hk', typeId: 't', name: 'Henakisoa', typeName: 'Vary sy laoka', qty: 1, unitPrice: 6000, total: 6000, defaultPrice: 4000 }] } as any]);
+ok(r.total === 6000 && r.byItem[0].total === 6000, 'rapports : chiffre au prix réellement payé, jamais au prix par défaut');
+process.exit(fail ? 1 : 0);

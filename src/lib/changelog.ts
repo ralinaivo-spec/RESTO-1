@@ -4,6 +4,14 @@ export interface Release { version: string; date: string; items: string[] }
 
 export const CHANGELOG: Release[] = [
   {
+    version: '1.5.0', date: '2026-12-11', items: [
+      'Menus et prix : le prix saisi devient le prix par défaut, et chaque plat peut avoir d’autres prix (ex. 4 000 et 6 000 Ar).',
+      'Caisse : les autres prix sont des boutons rapides, et toucher le prix d’une ligne permet de choisir ou saisir le prix réellement payé.',
+      'Ticket, ventes, caisse du jour et rapports utilisent toujours le prix payé ; chaque prix modifié est noté dans la vente et le journal.',
+      'Nouveau droit « Modifier le prix à la vente », donné aux rôles qui vendent et que l’Administrateur peut retirer.',
+    ],
+  },
+  {
     version: '1.4.0', date: '2026-12-11', items: [
       'Utilisateurs › fiche › « Changer le mot de passe » : l’Administrateur et le Super Administrateur donnent le mot de passe des autres (saisi ou provisoire).',
       'Le changement débloque aussi le compte et efface son code PIN sur tous les appareils, avec l’option « à changer à la prochaine connexion ».',

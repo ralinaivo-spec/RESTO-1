@@ -6,7 +6,9 @@ import { audit, can, checkAuthorizer, currentUser, type User } from './auth';
 import { perm } from './permissions';
 import { ymd } from './format';
 
-export interface SaleLine { itemId: string; typeId: string; name: string; typeName: string; qty: number; unitPrice: number; total: number }
+/** unitPrice : prix réellement payé. defaultPrice : prix proposé par défaut, gardé seulement s'il a été modifié. */
+export interface SaleLine { itemId: string; typeId: string; name: string; typeName: string; qty: number; unitPrice: number; total: number; defaultPrice?: number }
+export interface PriceChange { name: string; qty: number; from: number; to: number }
 export interface Sale extends BaseRecord {
   kind: 'sale' | 'cancel';
   number: string;          // C1-000245 ; une annulation reprend le numéro de la vente
@@ -17,8 +19,9 @@ export interface Sale extends BaseRecord {
   cashGiven?: number;
   sellerId?: string; sellerName?: string; device?: string;
   cancelOf?: string; reason?: string; authorizedById?: string; authorizedByName?: string;
+  priceChanges?: PriceChange[];   // prix modifiés à la vente : prix par défaut → prix payé (qui : le vendeur, quand : la vente)
 }
-export interface CartLine { itemId: string; typeId: string; name: string; typeName: string; unitPrice: number; qty: number }
+export interface CartLine { itemId: string; typeId: string; name: string; typeName: string; unitPrice: number; qty: number; defaultPrice?: number; altPrices?: number[] }
 
 // ---------- Calculs (purs) ----------
 export const cartTotal = (lines: { qty: number; unitPrice: number }[]) => lines.reduce((s, l) => s + l.qty * l.unitPrice, 0);
@@ -30,6 +33,18 @@ export function addToCart(cart: CartLine[], it: Omit<CartLine, 'qty'>, n = 1): C
   const qty = cart[i].qty + n;
   return qty <= 0 ? cart.filter((_, k) => k !== i) : cart.map((l, k) => (k === i ? { ...l, qty } : l));
 }
+
+/** Change le prix payé d'une ligne du panier (fusionne avec une ligne du même plat au même prix). */
+export function setLinePrice(cart: CartLine[], index: number, price: number): CartLine[] {
+  const l = cart[index];
+  if (!l || !Number.isInteger(price) || price <= 0) return cart;
+  const j = cart.findIndex((x, k) => k !== index && x.itemId === l.itemId && x.unitPrice === price);
+  if (j >= 0) return cart.map((x, k) => (k === j ? { ...x, qty: x.qty + l.qty } : x)).filter((_, k) => k !== index);
+  return cart.map((x, k) => (k === index ? { ...x, unitPrice: price } : x));
+}
+/** Prix modifiés d'un panier : ceux dont le prix payé diffère du prix par défaut. */
+export const priceChangesOf = (lines: CartLine[]): PriceChange[] =>
+  lines.filter((l) => l.defaultPrice != null && l.unitPrice !== l.defaultPrice).map((l) => ({ name: l.name, qty: l.qty, from: l.defaultPrice!, to: l.unitPrice }));
 
 /** Code de l'appareil dans les numéros de ticket (C1, C2…). */
 export const deviceCode = () => getMeta<string>('deviceCode', '') || defaultDeviceCode(getMeta<string>('deviceId', ''));
@@ -117,6 +132,8 @@ export async function createSale(cart: CartLine[], cashGiven?: number | null): P
     if (!Number.isInteger(l.qty) || l.qty <= 0 || l.qty > 999) throw new Error(`Quantité invalide pour « ${l.name} ».`);
     if (!Number.isInteger(l.unitPrice) || l.unitPrice <= 0) throw new Error(`Prix invalide pour « ${l.name} ».`);
   }
+  const changes = priceChangesOf(lines);
+  if (changes.length && !can(u, 'sales.price')) throw new Error('Vous n’avez pas le droit de modifier le prix à la vente.');
   const date = ymd();
   if (isDayClosed(date)) throw new Error('La caisse du jour est clôturée : demandez à un responsable de la rouvrir.');
   const total = cartTotal(lines);
@@ -126,10 +143,16 @@ export async function createSale(cart: CartLine[], cashGiven?: number | null): P
   await setMeta('ticketSeq:' + prefix, seq); // réservé avant l'écriture : un numéro n'est jamais donné deux fois
   const [s] = await save('sales', {
     id: newId(), kind: 'sale', number, date, at: nowIso(),
-    lines: lines.map((l) => ({ itemId: l.itemId, typeId: l.typeId, name: l.name, typeName: l.typeName, qty: l.qty, unitPrice: l.unitPrice, total: l.qty * l.unitPrice })),
+    lines: lines.map((l) => ({ itemId: l.itemId, typeId: l.typeId, name: l.name, typeName: l.typeName, qty: l.qty, unitPrice: l.unitPrice, total: l.qty * l.unitPrice,
+      ...(l.defaultPrice != null && l.defaultPrice !== l.unitPrice ? { defaultPrice: l.defaultPrice } : {}) })),
     total, cashGiven: cashGiven && cashGiven > 0 ? cashGiven : undefined,
+    ...(changes.length ? { priceChanges: changes } : {}),
     sellerId: u!.id, sellerName: u!.fullName, device: getMeta('deviceId', ''),
   });
+  if (changes.length) {
+    const fr = (n: number) => n.toLocaleString('fr-FR').replace(/[\u202f\u00a0]/g, ' ');
+    await audit('sale.price', `Ticket ${number} : ${changes.map((c) => `${c.name} ${fr(c.from)} → ${fr(c.to)} Ar${c.qty > 1 ? ` (×${c.qty})` : ''}`).join(' ; ')}`, 'medium');
+  }
   return s as Sale;
 }
 
