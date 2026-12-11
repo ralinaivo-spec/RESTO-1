@@ -5,12 +5,13 @@ import { useMeta, useTable } from '../lib/db';
 import { frDateTime } from '../lib/format';
 import { perm } from '../lib/permissions';
 import {
+  BackupLockedError, restorePlan, type RestoreMode,
   cloudCopy, countsOf, countsText, downloadBackup, localCopyData, refreshCopies, fetchCloudCopy, listCloudCopies, localCopies, PHRASES, phraseOk, readBackup,
   resetAll, resetOperations, restoreData, type CloudCopyInfo, type Data,
 } from '../lib/backup';
 import { useSyncStatus } from '../lib/sync';
 import { Icon } from '../ui/icons';
-import { Badge, Card, Notice, PasswordInput, Sheet, TextInput, toast, useAction } from '../ui/kit';
+import { Badge, Card, Notice, PasswordInput, Sheet, TextInput, Toggle, toast, useAction } from '../ui/kit';
 
 const daysSince = (iso?: string | null) => (iso ? Math.floor((Date.now() - new Date(iso).getTime()) / 86400000) : null);
 
@@ -53,6 +54,8 @@ export function BackupPage({ embedded = false }: { embedded?: boolean } = {}) {
   const counts = countsOf();
   const local = localCopies();
   const [restore, setRestore] = useState<{ label: string; data: Data; counts: ReturnType<typeof countsOf>; createdAt?: string } | null>(null);
+  const [locked, setLocked] = useState<File | null>(null);
+  const [lockPwd, setLockPwd] = useState(''); const [lockPwd2, setLockPwd2] = useState(''); const [lockOn, setLockOn] = useState(false);
   const [cloudList, setCloudList] = useState<CloudCopyInfo[] | null>(null);
   const fileA = useAction(), cloudA = useAction(), dl = useAction();
   const canRestore = can(perm('backup', 'validate'));
@@ -85,7 +88,15 @@ export function BackupPage({ embedded = false }: { embedded?: boolean } = {}) {
         <Card title="Télécharger une sauvegarde" icon="download">
           <p className="small">Un seul fichier avec toutes les données : {countsText(counts)}. Il sert à restaurer ou à installer RESTO-1 sur un nouvel appareil.</p>
           {dl.error && <Notice kind="error">{dl.error}</Notice>}
-          <div><button className="btn btn-primary" disabled={dl.busy} onClick={() => dl.run(async () => { await downloadBackup(); toast('Fichier de sauvegarde téléchargé'); })}><Icon name="download" /> Télécharger la sauvegarde</button></div>
+          <Toggle checked={lockOn} onChange={setLockOn} label="Protéger le fichier par un mot de passe (facultatif)" hint="Conseillé si le fichier part sur une clé USB, par e-mail ou dans Google Drive. Sans ce mot de passe, le fichier ne peut pas être relu : notez-le." />
+          {lockOn && <div className="grid2" data-testid="lock-fields">
+            <PasswordInput label="Mot de passe du fichier" value={lockPwd} onChange={(e) => setLockPwd(e.target.value)} autoComplete="new-password" />
+            <PasswordInput label="Le même, une deuxième fois" value={lockPwd2} onChange={(e) => setLockPwd2(e.target.value)} autoComplete="new-password" />
+          </div>}
+          <div><button className="btn btn-primary" disabled={dl.busy} onClick={() => dl.run(async () => {
+            if (lockOn && lockPwd !== lockPwd2) throw new Error('Les deux mots de passe du fichier ne sont pas identiques.');
+            await downloadBackup('manuelle', lockOn ? lockPwd : undefined); toast(lockOn ? 'Fichier de sauvegarde protégé téléchargé' : 'Fichier de sauvegarde téléchargé'); setLockPwd(''); setLockPwd2('');
+          })}><Icon name="download" /> Télécharger la sauvegarde</button></div>
         </Card>
       )}
 
@@ -96,10 +107,14 @@ export function BackupPage({ embedded = false }: { embedded?: boolean } = {}) {
             <Icon name="upload" /> Choisir un fichier de sauvegarde
             <input type="file" accept=".json,application/json" hidden data-testid="restore-file" onChange={(e) => {
               const f = e.target.files?.[0]; e.target.value = '';
-              if (f) fileA.run(async () => { const b = await readBackup(f); setRestore({ label: `fichier du ${frDateTime(b.createdAt)}`, data: b.payload, counts: countsOf(b.payload), createdAt: b.createdAt }); });
+              if (f) fileA.run(async () => {
+                try { const b = await readBackup(f); setRestore({ label: `fichier du ${frDateTime(b.createdAt)}`, data: b.payload, counts: countsOf(b.payload), createdAt: b.createdAt }); }
+                catch (er) { if (er instanceof BackupLockedError) setLocked(f); else throw er; }
+              });
             }} />
           </label>
           {fileA.error && <Notice kind="error">{fileA.error}</Notice>}
+          {locked && <UnlockSheet file={locked} onClose={() => setLocked(null)} onOpen={(b) => { setLocked(null); setRestore({ label: `fichier protégé du ${frDateTime(b.createdAt)}`, data: b.payload, counts: countsOf(b.payload), createdAt: b.createdAt }); }} />}
         </Card>
       )}
 
@@ -140,14 +155,7 @@ export function BackupPage({ embedded = false }: { embedded?: boolean } = {}) {
         </ol>
       </Card>
 
-      {restore && (
-        <StrongConfirm title="Restaurer une sauvegarde" phrase={PHRASES.restore} button="Restaurer" onClose={() => setRestore(null)}
-          onConfirm={async (pwd, typed) => { await restoreData(restore.data, restore.label, pwd, typed); setRestore(null); toast('Sauvegarde restaurée'); }}>
-          <p>Sauvegarde : <b>{restore.label}</b></p>
-          <p className="small" data-testid="restore-preview">Elle contient {countsText(restore.counts)}.</p>
-          <Notice kind="warn">Les données actuelles ({countsText(counts)}) seront remplacées par celles de la sauvegarde, sur cet appareil et sur les appareils reliés. Ce qui a été saisi après la sauvegarde sera retiré. Le journal d’activité est gardé.</Notice>
-        </StrongConfirm>
-      )}
+      {restore && <RestoreSheet restore={restore} current={counts} onClose={() => setRestore(null)} />}
       {!canRestore && !canReset && <p className="small muted">Pour restaurer une sauvegarde, demandez au Super Administrateur.</p>}
       <p className="small muted">État actuel : <Badge>{countsText(counts)}</Badge></p>
     </div>
@@ -185,5 +193,52 @@ export function ResetCard() {
         </StrongConfirm>
       )}
     </>
+  );
+}
+
+/** Fichier protégé : demande son mot de passe avant d'afficher son contenu. */
+function UnlockSheet({ file, onClose, onOpen }: { file: File; onClose: () => void; onOpen: (b: Awaited<ReturnType<typeof readBackup>>) => void }) {
+  const [pwd, setPwd] = useState('');
+  const a = useAction();
+  return (
+    <Sheet title="Fichier protégé" onClose={onClose}>
+      <form className="stack" onSubmit={(e) => { e.preventDefault(); a.run(async () => onOpen(await readBackup(file, pwd))); }}>
+        <p className="small">Ce fichier de sauvegarde est protégé. Saisissez le mot de passe choisi au moment du téléchargement.</p>
+        <PasswordInput label="Mot de passe du fichier" value={pwd} onChange={(e) => setPwd(e.target.value)} autoComplete="off" />
+        {a.error && <Notice kind="error">{a.error}</Notice>}
+        <div className="row-end"><button type="button" className="btn btn-ghost" onClick={onClose}>Annuler</button><button className="btn btn-primary" disabled={!pwd || a.busy}>Ouvrir le fichier</button></div>
+      </form>
+    </Sheet>
+  );
+}
+
+/** Restauration : par défaut on complète (rien d'existant n'est remplacé) ; « revenir exactement » retire ce qui a été fait depuis.
+ *  Les actions faites depuis la sauvegarde sont montrées avant de confirmer (comme TSENA-1). */
+function RestoreSheet({ restore, current, onClose }: { restore: { label: string; data: Data; counts: ReturnType<typeof countsOf>; createdAt?: string }; current: ReturnType<typeof countsOf>; onClose: () => void }) {
+  const [mode, setMode] = useState<RestoreMode>('complete');
+  const plan = restorePlan(restore.data, restore.createdAt);
+  return (
+    <StrongConfirm title="Restaurer une sauvegarde" phrase={PHRASES.restore} button="Restaurer" danger={mode === 'replace'} onClose={onClose}
+      onConfirm={async (pwd, typed) => { const n = await restoreData(restore.data, restore.label, pwd, typed, mode); onClose(); toast(mode === 'replace' ? 'Sauvegarde restaurée' : `Sauvegarde restaurée : ${n} fiche(s) remise(s)`); }}>
+      <p>Sauvegarde : <b>{restore.label}</b></p>
+      <p className="small" data-testid="restore-preview">Elle contient {countsText(restore.counts)}.</p>
+      <div className="choice-list" role="radiogroup" aria-label="Façon de restaurer">
+        <label className={`choice ${mode === 'complete' ? 'is-on' : ''}`}>
+          <input type="radio" name="rmode" checked={mode === 'complete'} onChange={() => setMode('complete')} />
+          <span className="choice-text"><strong>Compléter (conseillé)</strong><span className="small muted">Remet seulement ce qui manque aujourd’hui ({plan.missing} fiche(s)). Tout ce qui existe est gardé, y compris {plan.added} fiche(s) créée(s) après la sauvegarde et {plan.newer} fiche(s) modifiée(s) depuis.</span></span>
+        </label>
+        <label className={`choice ${mode === 'replace' ? 'is-on' : ''}`}>
+          <input type="radio" name="rmode" checked={mode === 'replace'} onChange={() => setMode('replace')} />
+          <span className="choice-text"><strong>Revenir exactement à la sauvegarde</strong><span className="small muted">Les données actuelles ({countsText(current)}) sont remplacées : ce qui a été saisi ou modifié après la sauvegarde est retiré, sur tous les appareils reliés.</span></span>
+        </label>
+      </div>
+      {restore.createdAt && (
+        <details data-testid="restore-since" open={mode === 'replace'}>
+          <summary className="small"><b>{plan.since.length} action(s) faite(s) depuis cette sauvegarde</b>{mode === 'replace' ? ' : elles seront annulées' : ' : elles sont gardées'}</summary>
+          {plan.since.length ? <ul className="small plain stack-sm">{plan.since.slice(0, 12).map((x) => <li key={x.id}>{frDateTime(x.at)} · {x.userName ?? '—'} · {x.details}</li>)}{plan.since.length > 12 && <li className="muted">… et {plan.since.length - 12} autre(s) (voir le Journal d’activité).</li>}</ul> : <p className="small muted">Aucune action notée depuis.</p>}
+        </details>
+      )}
+      <p className="small muted">Le journal d’activité est toujours gardé.</p>
+    </StrongConfirm>
   );
 }

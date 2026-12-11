@@ -821,6 +821,8 @@ try {
   await rdlg.getByRole('button', { name: 'Restaurer' }).click();
   await rdlg.getByText('Mot de passe incorrect : rien n’a été modifié.').waitFor();
   ok(await p.evaluate(() => !!window.__resto1.get('sales', 'apres-sauvegarde')), 'mauvais mot de passe : rien n’est modifié');
+  ok(await rdlg.getByRole('radio', { name: /Compléter \(conseillé\)/ }).isChecked() && N(await rdlg.getByTestId('restore-since').innerText()).match(/[1-9]\d* action\(s\) faite\(s\) depuis/), 'restauration : « Compléter » choisi par défaut, actions faites depuis la sauvegarde affichées');
+  await rdlg.getByRole('radio', { name: /Revenir exactement/ }).check();
   await rdlg.getByLabel('Votre mot de passe').fill('Nouveau2026');
   const [dlSafety] = await Promise.all([p.waitForEvent('download'), rdlg.getByRole('button', { name: 'Restaurer' }).click()]);
   await p.getByText('Sauvegarde restaurée').first().waitFor({ timeout: 20000 });
@@ -830,6 +832,44 @@ try {
   await p.getByTestId('local-copies').getByRole('row', { name: /Avant restauration/ }).getByRole('button', { name: 'Restaurer' }).click();
   ok((await p.getByTestId('restore-preview').innerText()).includes(`${salesBefore + 1} vente(s)`), 'copie de l’appareil : son contenu (avec la vente retirée) peut être restauré');
   await p.getByRole('dialog').getByRole('button', { name: 'Annuler' }).click();
+  // Restauration « Compléter » : une modification faite après la sauvegarde n'est jamais écrasée.
+  const itemB = await p.evaluate(() => window.__resto1.all('menuItems')[0]);
+  await p.evaluate(async (it) => { await window.__resto1.save('menuItems', { id: it.id, price: it.price + 111 }); }, itemB);
+  await p.getByTestId('restore-file').setInputFiles(backupPath);
+  const cdlg = p.getByRole('dialog');
+  await cdlg.getByTestId('restore-preview').waitFor();
+  ok(N(await cdlg.innerText()).match(/[1-9]\d* fiche\(s\) modifiée\(s\) depuis/), 'Compléter : les fiches modifiées depuis la sauvegarde sont annoncées comme gardées');
+  await cdlg.getByLabel('Tapez « RESTAURER » pour confirmer').fill('RESTAURER');
+  await cdlg.getByLabel('Votre mot de passe').fill('Nouveau2026');
+  await cdlg.getByLabel('J’ai compris ce qui va se passer').check();
+  await Promise.all([p.waitForEvent('download'), cdlg.getByRole('button', { name: 'Restaurer' }).click()]);
+  await p.getByText(/Sauvegarde restaurée : \d+ fiche\(s\) remise\(s\)/).first().waitFor({ timeout: 20000 });
+  ok(await p.evaluate((it) => window.__resto1.get('menuItems', it.id).price === it.price + 111, itemB), 'Compléter : le prix modifié après la sauvegarde est gardé (rien d’écrasé)');
+  // Fichier protégé par un mot de passe
+  await p.getByText('Protéger le fichier par un mot de passe (facultatif)').click();
+  await p.getByTestId('lock-fields').getByLabel('Mot de passe du fichier').fill('Clef-USB-26');
+  await p.getByTestId('lock-fields').getByLabel('Le même, une deuxième fois').fill('Clef-USB-26');
+  const [dlL] = await Promise.all([p.waitForEvent('download'), p.getByRole('button', { name: 'Télécharger la sauvegarde' }).click()]);
+  const lockedPath = join(profile, '..', 'resto1-sauvegarde-protegee.json');
+  await dlL.saveAs(lockedPath);
+  const lf = readFileSync(lockedPath, 'utf8');
+  ok(dlL.suggestedFilename().endsWith('-protege.json') && JSON.parse(lf).locked === true && !lf.includes('Henakisoa') && !lf.includes('patron'), 'fichier protégé : contenu chiffré, illisible sans le mot de passe');
+  await p.getByTestId('restore-file').setInputFiles(lockedPath);
+  const ul = p.getByRole('dialog');
+  await ul.getByLabel('Mot de passe du fichier').fill('mauvais');
+  await ul.getByRole('button', { name: 'Ouvrir le fichier' }).click();
+  await ul.getByText('Mot de passe du fichier incorrect.').waitFor();
+  await ul.getByLabel('Mot de passe du fichier').fill('Clef-USB-26');
+  await ul.getByRole('button', { name: 'Ouvrir le fichier' }).click();
+  await p.getByTestId('restore-preview').waitFor();
+  ok(true, 'fichier protégé : refusé avec un mauvais mot de passe, ouvert avec le bon');
+  await p.getByRole('dialog').getByRole('button', { name: 'Annuler' }).click();
+  // Vérifier les données (Outils)
+  await p.goto(URL_ + '#/parametres/outils');
+  await p.getByRole('button', { name: 'Vérifier maintenant' }).click();
+  await p.getByTestId('check-result').waitFor();
+  ok(/fiche\(s\) vérifiée\(s\)/.test(N(await p.getByTestId('check-result').innerText())), 'Outils › Vérifier les données : résultat affiché (' + N(await p.getByTestId('check-result').innerText()).slice(0, 80) + ')');
+  await p.goto(URL_ + '#/parametres/sauvegarde');
   // Fichier modifié à la main : refusé
   const tampered = JSON.parse(readFileSync(backupPath, 'utf8')); tampered.payload.sales[0].total = 1;
   const tamperedPath = join(profile, '..', 'resto1-sauvegarde-modifiee.json'); writeFileSync(tamperedPath, JSON.stringify(tampered));

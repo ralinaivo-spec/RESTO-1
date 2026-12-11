@@ -2,9 +2,9 @@
 // restauration, transfert vers un autre appareil et deux remises à zéro protégées par une confirmation forte.
 // Rien n'est jamais effacé sans : 1) le mot de passe de la personne, 2) la phrase de confirmation tapée en entier,
 // 3) une sauvegarde automatique juste avant (fichier téléchargé + copie sur l'appareil + copie dans le cloud si relié).
-import { all, copiesList, copyData, copyPut, dumpAll, getMeta, restoreAll, save, setMeta, TABLES, type BaseRecord, type CopyInfo, type TableName } from './db';
+import { all, allWithDeleted, copiesList, copyData, copyPut, dumpAll, getMeta, restoreAll, save, setMeta, TABLES, type BaseRecord, type CopyInfo, type TableName } from './db';
 import { audit, can, currentUser, type User } from './auth';
-import { verifySecret } from './crypto';
+import { decryptText, encryptText, verifySecret } from './crypto';
 import { DEFAULT_ROLES, perm } from './permissions';
 import { DEFAULT_CATEGORIES } from './expenses';
 import { getCloud, syncNow, syncStatus } from './sync';
@@ -16,7 +16,7 @@ export interface BackupFile { app: typeof APP_ID; format: 1; createdAt: string; 
 export interface Counts { total: number; sales: number; expenses: number; payouts: number; closings: number; menuItems: number; users: number }
 
 /** Tables jamais remises en arrière par une restauration : la trace de ce qui s'est passé. */
-const KEEP: TableName[] = ['audit', 'logins', 'syncConflicts'];
+const KEEP: TableName[] = ['audit', 'logins', 'syncConflicts', 'printStations', 'printJobs'];
 /** Remise à zéro des opérations : ce qui est effacé (comptes, menus, catégories et paramètres sont gardés). */
 export const OPERATION_TABLES: TableName[] = ['sales', 'expenses', 'closings', 'payouts', 'dayMenus'];
 
@@ -57,18 +57,31 @@ function saveFile(text: string, name: string) {
 }
 
 /** Télécharge un fichier de sauvegarde complet. */
-export async function downloadBackup(reason = 'manuelle'): Promise<BackupFile> {
+/** Fichier chiffré (facultatif) : seul le mot de passe choisi permet de le relire. */
+export interface LockedBackup { app: typeof APP_ID; format: 2; locked: true; createdAt: string; company: string; box: { salt: string; iv: string; data: string } }
+export class BackupLockedError extends Error { constructor(msg = 'Ce fichier de sauvegarde est protégé par un mot de passe.') { super(msg); this.name = 'BackupLockedError'; } }
+
+export async function downloadBackup(reason = 'manuelle', password?: string): Promise<BackupFile> {
   const b = await buildBackup();
-  saveFile(JSON.stringify(b), backupFilename());
+  if (password) {
+    if (password.length < 6) throw new Error('Mot de passe du fichier : 6 caractères au moins.');
+    const locked: LockedBackup = { app: APP_ID, format: 2, locked: true, createdAt: b.createdAt, company: b.company, box: await encryptText(JSON.stringify(b), password) };
+    saveFile(JSON.stringify(locked), backupFilename().replace('.json', '-protege.json'));
+  } else saveFile(JSON.stringify(b), backupFilename());
   await setMeta('lastFileBackup', b.createdAt);
   await audit('backup.file', `Fichier de sauvegarde téléchargé (${reason}) : ${countsText(b.counts)}`, 'low');
   return b;
 }
 
 /** Lit et vérifie un fichier de sauvegarde (bon logiciel, fichier complet et non modifié). */
-export async function readBackup(file: File | string): Promise<BackupFile> {
+export async function readBackup(file: File | string, password?: string): Promise<BackupFile> {
   let b: BackupFile;
   try { b = JSON.parse(typeof file === 'string' ? file : await file.text()); } catch { throw new Error('Ce fichier est illisible : ce n’est pas une sauvegarde RESTO-1.'); }
+  const lk = b as unknown as LockedBackup;
+  if (lk?.app === APP_ID && lk.locked) {
+    if (!password) throw new BackupLockedError();
+    try { b = JSON.parse(await decryptText(lk.box, password)); } catch { throw new BackupLockedError('Mot de passe du fichier incorrect.'); }
+  }
   if (b?.app !== APP_ID || !b.payload || typeof b.payload !== 'object') throw new Error('Ce fichier n’est pas une sauvegarde RESTO-1.');
   if (b.sha256 !== (await sha256(JSON.stringify(b.payload)))) throw new Error('Ce fichier de sauvegarde est abîmé ou a été modifié : il ne peut pas être restauré.');
   return b;
@@ -200,15 +213,46 @@ async function safetyBackup(what: string) {
 }
 
 /** Remet les données d'une sauvegarde (le journal d'activité est gardé tel quel). */
-export async function restoreData(data: Data, label: string, password: string, typed: string) {
+/** « complete » (par défaut) : remet seulement ce qui manque, sans toucher à ce qui existe aujourd'hui.
+ *  « replace » : revient exactement à la sauvegarde (ce qui a été fait depuis est retiré). */
+export type RestoreMode = 'complete' | 'replace';
+
+/** Ce que ferait la restauration : fiches remises, fiches plus récentes gardées, actions faites depuis la sauvegarde. */
+export function restorePlan(data: Data, createdAt?: string) {
+  let missing = 0, newer = 0, added = 0;
+  for (const t of TABLES) {
+    if (KEEP.includes(t) || !Array.isArray(data[t])) continue;
+    const inBackup = new Set(data[t].map((r) => r.id));
+    const now = new Map(allWithDeleted(t).map((x) => [x.id, x]));
+    for (const r of data[t]) {
+      if (r.deleted) continue;
+      const cur = now.get(r.id);
+      if (!cur) missing++;
+      else if (cur.updatedAt > r.updatedAt) newer++;
+    }
+    added += all(t).filter((r) => !inBackup.has(r.id)).length;
+  }
+  const since = createdAt ? all<BaseRecord & { at: string; action: string; details: string; userName?: string }>('audit').filter((a) => a.at > createdAt).sort((a, b) => b.at.localeCompare(a.at)) : [];
+  return { missing, newer, added, since };
+}
+
+/** Remet les données d'une sauvegarde (le journal d'activité est gardé tel quel). */
+export async function restoreData(data: Data, label: string, password: string, typed: string, mode: RestoreMode = 'complete') {
   await confirmStrong(password, typed, PHRASES.restore, perm('backup', 'validate'));
   if (!live(data.users).length) throw new Error('Cette sauvegarde ne contient aucun compte : elle ne peut pas être restaurée.');
   await safetyBackup('restauration');
   const clean: Data = {};
-  for (const t of TABLES) if (!KEEP.includes(t) && Array.isArray(data[t])) clean[t] = data[t];
-  await restoreAll(clean, 'replace');
-  await audit('backup.restore', `Données restaurées depuis ${label} : ${countsText(countsOf(clean))}`, 'high');
+  for (const t of TABLES) {
+    if (KEEP.includes(t) || !Array.isArray(data[t])) continue;
+    // Compléter : seulement les fiches absentes aujourd'hui (jamais de remplacement silencieux d'une fiche existante).
+    const now = new Set(allWithDeleted(t).map((x) => x.id));
+    clean[t] = mode === 'replace' ? data[t] : data[t].filter((r) => !r.deleted && !now.has(r.id));
+  }
+  await restoreAll(clean, mode === 'replace' ? 'replace' : 'merge');
+  const n = Object.values(clean).reduce((s, l) => s + l.length, 0);
+  await audit('backup.restore', mode === 'replace' ? `Retour exact à ${label} : ${countsText(countsOf(clean))}` : `Restauration de ${label} en complétant : ${n} fiche(s) manquante(s) remise(s), rien d’existant n’a été remplacé`, 'high');
   syncNow();
+  return n;
 }
 
 /** Nouvel appareil (premier lancement) : reprend les données d'un fichier de sauvegarde. */

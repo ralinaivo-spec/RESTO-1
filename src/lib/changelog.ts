@@ -4,6 +4,14 @@ export interface Release { version: string; date: string; items: string[] }
 
 export const CHANGELOG: Release[] = [
   {
+    version: '1.3.5', date: '2026-12-11', items: [
+      'Restaurer une sauvegarde « en complétant » (par défaut) : seules les fiches manquantes reviennent, rien d’existant n’est écrasé.',
+      'Avant de restaurer : liste des actions faites depuis la sauvegarde, et choix « Revenir exactement » si besoin.',
+      'Fichier de sauvegarde protégé par un mot de passe (facultatif).',
+      'Outils › Vérifier les données : recherche des incohérences, sans rien modifier.',
+    ],
+  },
+  {
     version: '1.3.4', date: '2026-12-11', items: [
       'Imprimantes comme TSENA-1 : marges du ticket (haut, bas, gauche, droite) avec la largeur de texte qui reste.',
       'Poste d’impression partagé : un appareil relié à l’imprimante imprime les tickets envoyés par les téléphones (iPhone compris).',

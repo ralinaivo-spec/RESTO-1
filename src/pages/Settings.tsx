@@ -16,6 +16,7 @@ import { navigate, useRoute } from '../ui/nav';
 import { checkForUpdate } from '../lib/install';
 import { countsOf, countsText } from '../lib/backup';
 import { frDateTime } from '../lib/format';
+import { checkData, type CheckResult } from '../lib/dataCheck';
 
 const SAMPLE_SALE = {
   number: 'C1-000001', at: new Date().toISOString(), sellerName: 'Vendeuse', total: 12000, cashGiven: 15000,
@@ -242,6 +243,7 @@ function ToolsTab() {
   const mb = (n: number) => (n / 1048576).toLocaleString('fr-FR', { maximumFractionDigits: 1 }) + ' Mo';
   return (
     <div className="grid2" data-testid="tools-tab">
+      <DataCheckCard />
       <Card title="Données sur cet appareil" icon="phone">
         <p className="small">{countsText(counts)}.</p>
         {store && <p className="small muted">Place utilisée : {mb(store.used)}{store.quota ? ` sur ${mb(store.quota)} disponibles` : ''}.</p>}
@@ -275,5 +277,27 @@ function SystemTab() {
       </Card>
       <ResetCard />
     </div>
+  );
+}
+
+/** Vérifier les données (comme TSENA-1) : cherche les incohérences, rien n'est modifié. */
+function DataCheckCard() {
+  const [r, setR] = useState<CheckResult | null>(null);
+  const a = useAction();
+  return (
+    <Card title="Vérifier les données" icon="check">
+      <p className="small muted">Recalcule chaque vente à partir de ses lignes et cherche les incohérences (numéro en double, montant négatif, dépense sans catégorie…). Rien n’est modifié.</p>
+      <div><button className="btn btn-ghost" disabled={a.busy} onClick={() => a.run(async () => setR(await checkData()))}><Icon name="check" /> Vérifier maintenant</button></div>
+      {r && (
+        <div data-testid="check-result" className="stack-s">
+          {r.issues.length === 0
+            ? <Notice kind="ok">Tout est cohérent : {r.checked} fiche(s) vérifiée(s).{r.pending ? ` ${r.pending} modification(s) attendent encore l’envoi au cloud.` : ''}</Notice>
+            : <>
+                <Notice kind="warn">{r.issues.length} point(s) à regarder sur {r.checked} fiche(s) vérifiée(s).</Notice>
+                <ul className="small plain stack-sm">{r.issues.slice(0, 30).map((x, i) => <li key={i}><b>{x.what}</b> : {x.detail}</li>)}</ul>
+              </>}
+        </div>
+      )}
+    </Card>
   );
 }
