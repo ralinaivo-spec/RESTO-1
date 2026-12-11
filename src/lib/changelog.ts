@@ -4,6 +4,13 @@ export interface Release { version: string; date: string; items: string[] }
 
 export const CHANGELOG: Release[] = [
   {
+    version: '1.5.1', date: '2026-12-11', items: [
+      'Menu du jour : la photo de chaque plat est affichée dans sa carte.',
+      'Après l’enregistrement : message « Menu du jour enregistré : N plats disponibles dans la Caisse » et bouton « Aller à la Caisse ».',
+      'Le bouton grisé indique « Aucune modification à enregistrer ».',
+    ],
+  },
+  {
     version: '1.5.0', date: '2026-12-11', items: [
       'Menus et prix : le prix saisi devient le prix par défaut, et chaque plat peut avoir d’autres prix (ex. 4 000 et 6 000 Ar).',
       'Caisse : les autres prix sont des boutons rapides, et toucher le prix d’une ligne permet de choisir ou saisir le prix réellement payé.',

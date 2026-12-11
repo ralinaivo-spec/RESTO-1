@@ -1697,6 +1697,51 @@ try {
     await p.evaluate(async ([t, dm, cl, sid]) => { const T = window.__resto1; if (dm) await T.save('dayMenus', dm); else await T.save('dayMenus', { id: 'dm-' + t, deleted: true }); if (cl) await T.save('closings', cl); const s = T.get('sales', sid); await T.save('sales', { id: 'annul-prix', kind: 'cancel', number: s.number, date: s.date, at: new Date().toISOString(), lines: s.lines.map((l) => ({ ...l, qty: -l.qty, total: -l.total })), total: -s.total, cancelOf: s.id, reason: 'test', authorizedByName: 'Rado Rakoto' }); }, [today, oldDm, oldCl, sale.id]);
     await ctx.close();
   }
+
+  // ---------- 32. Menu du jour : photos, enregistrement clair, la Caisse propose exactement les plats validés ----------
+  {
+    ({ ctx, p } = await open());
+    await mockCloud(ctx);
+    await p.goto(URL_);
+    await loginAs('patron', 'Nouveau2026');
+    await p.getByRole('heading', { name: 'Bonjour Rado' }).waitFor();
+    const today = await p.evaluate(() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; });
+    const keep = await p.evaluate((t) => ({ dm: window.__resto1.get('dayMenus', 'dm-' + t) ?? null, cl: window.__resto1.get('closings', 'cl-' + t) ?? null }), today);
+    await p.evaluate(async (t) => { const T = window.__resto1; await T.save('dayMenus', { id: 'dm-' + t, date: t, lines: [] }); if (T.get('closings', 'cl-' + t)?.status === 'closed') await T.save('closings', { id: 'cl-' + t, status: 'open' }); }, today);
+    await p.goto(URL_ + '#/menu-du-jour');
+    await p.getByText('Menu du jour pas encore préparé').first().waitFor();
+    const nItems = await p.locator('.day-item').count();
+    ok(nItems > 0 && await p.locator('.day-item .day-dish').count() === nItems, `menu du jour : une photo (ou une icône) dans chacune des ${nItems} cartes, cochée ou non`);
+    await p.getByLabel('Henakisoa', { exact: true }).check();
+    await p.getByLabel('Nem', { exact: true }).check();
+    await p.getByLabel('Prix du jour de Henakisoa').fill('4 500');
+    await shot(p, '70-menu-du-jour-photos');
+    await ctx.setOffline(true);   // enregistrement hors connexion : il ne doit jamais rester bloqué
+    await p.getByRole('button', { name: 'Enregistrer le menu du jour' }).click();
+    await p.getByTestId('daymenu-done').waitFor({ timeout: 5000 });
+    ok(N(await p.getByTestId('daymenu-done').innerText()).includes('Menu du jour enregistré : 2 plats disponibles dans la Caisse'), 'après l’enregistrement (hors connexion) : « Menu du jour enregistré : 2 plats disponibles dans la Caisse »');
+    const btn = p.getByRole('button', { name: 'Enregistrer le menu du jour' });
+    ok(await btn.isDisabled() && await btn.getAttribute('title') === 'Aucune modification à enregistrer' && N(await p.getByTestId('daymenu-state').innerText()).includes('aucune modification à enregistrer'), 'bouton grisé expliqué : « Aucune modification à enregistrer »');
+    await p.waitForTimeout(400);
+    ok(!(await text(p)).includes('Menu du jour pas encore préparé'), 'notification « Menu du jour pas encore préparé » disparue');
+    await shot(p, '71-menu-du-jour-enregistre');
+    await p.getByTestId('daymenu-done').getByRole('link', { name: 'Aller à la Caisse' }).click();
+    await p.getByRole('heading', { name: 'Caisse' }).waitFor();
+    const names = await p.locator('.pos-item .pi-name').allInnerTexts();
+    ok(names.length === 2 && names.includes('Henakisoa') && names.includes('Nem') && N(await p.locator('.pos-menu').innerText()).includes('4 500 Ar'), 'Caisse : exactement les 2 plats validés, au prix indiqué (Henakisoa 4 500 Ar)');
+    await p.getByRole('button', { name: /^Henakisoa, 4 500 Ar$/ }).click();
+    await p.locator('.pos-cart').getByRole('button', { name: /Encaisser/ }).click();
+    await p.getByTestId('sale-done').waitFor();
+    const sale = await p.evaluate(() => window.__resto1.all('sales').filter((s) => s.kind === 'sale').sort((a, b) => b.at.localeCompare(a.at))[0]);
+    ok(sale.total === 4500 && sale.lines[0].name === 'Henakisoa', 'vente au prix du menu du jour (4 500 Ar)');
+    await p.getByRole('button', { name: 'Nouvelle vente' }).click();
+    await ctx.setOffline(false);
+    let synced = false; for (let i = 0; i < 25 && !synced; i++) { synced = [...cloud.rows.values()].some((r) => r.tbl === 'dayMenus' && r.id === 'dm-' + today && JSON.stringify(r.data ?? r).includes('4500')); if (!synced) { await p.goto(URL_ + '#/parametres/cloud').catch(() => {}); await p.getByRole('button', { name: 'Synchroniser maintenant' }).click({ timeout: 3000 }).catch(() => {}); await p.waitForTimeout(1000); } }
+    ok(synced, 'menu du jour envoyé au cloud : les autres appareils reçoivent les mêmes plats et prix');
+    // Remise en état (rien n'est effacé : la vente du test est annulée par contre-écriture)
+    await p.evaluate(async ([t, k, sid]) => { const T = window.__resto1; await T.save('dayMenus', k.dm ?? { id: 'dm-' + t, deleted: true }); if (k.cl) await T.save('closings', k.cl); const s = T.get('sales', sid); await T.save('sales', { id: 'annul-menujour', kind: 'cancel', number: s.number, date: s.date, at: new Date().toISOString(), lines: s.lines.map((l) => ({ ...l, qty: -l.qty, total: -l.total })), total: -s.total, cancelOf: s.id, reason: 'test', authorizedByName: 'Rado Rakoto' }); }, [today, keep, sale.id]);
+    await ctx.close();
+  }
 } catch (e) {
   console.log('FAIL ' + (e?.message ?? e)); fail++;
 } finally {

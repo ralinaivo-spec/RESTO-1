@@ -646,3 +646,13 @@ main { padding: 28px clamp(16px, 3vw, 40px) 56px; max-width: 1240px; width: 100%
 .chip.on { background: var(--brand); color: var(--brand-ink); border-color: var(--brand); }
 .alt-prices { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; }
 .alt-prices .field { width: 140px; }
+
+/* Menu du jour : photo de chaque plat, message après l'enregistrement */
+.day-head { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.day-dish { width: 52px; height: 52px; flex: none; border: 3px solid var(--cream); box-shadow: 0 0 0 1px var(--line); }
+.day-head .check { flex: 1; min-width: 0; }
+.day-done { align-items: center; flex-wrap: wrap; }
+.day-done > .icon { color: var(--ok); }
+.day-done-text { flex: 1 1 240px; font-weight: 600; }
+.day-done-bar { display: inline-flex; align-items: center; gap: 6px; color: var(--ok); font-weight: 700; flex: 1 1 260px; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
