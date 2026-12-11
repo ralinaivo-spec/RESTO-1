@@ -63,6 +63,11 @@ export function computeNotifications(d: {
     }
     if (open.length) out.push({ id: `cloture:${open.join(',')}`, level: 'urgent', title: `${open.length} journée(s) de caisse pas encore clôturée(s)`, text: open.slice(0, 4).map(frDay).join(', '), href: '#/caisse-du-jour' });
   }
+  // Écart de caisse à la clôture (7 derniers jours) : à expliquer.
+  if (d.allowed(perm('cash', 'validate'))) {
+    const gaps = d.closings.filter((c: any) => c.status === 'closed' && c.gap && Math.abs(c.gap) >= 1 && c.date >= addDays(today, -7)).sort((a: any, b: any) => b.date.localeCompare(a.date));
+    if (gaps.length) out.push({ id: `ecart:${gaps.map((g: any) => g.date + '=' + g.gap).join(',')}`, level: 'important', title: `${gaps.length} écart(s) de caisse à la clôture`, text: gaps.slice(0, 3).map((g: any) => `${frDay(g.date)} : ${g.gap > 0 ? '+' : '−'}${groupDigits(Math.abs(g.gap))} Ar`).join(' · '), href: '#/caisse-du-jour' });
+  }
   // Menu du jour pas encore préparé.
   if (d.allowed(perm('dayMenu', 'add')) && !d.dayMenus.some((m) => m.date === today && m.lines?.length)) {
     out.push({ id: `menu:${today}`, level: 'important', title: 'Menu du jour pas encore préparé', text: 'La caisse propose seulement les plats du menu du jour.', href: '#/menu-du-jour' });

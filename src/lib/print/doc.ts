@@ -172,6 +172,18 @@ export function summaryDoc(c: Company, title: string, subtitle: string, sections
   return { title, blocks: b };
 }
 
+/** Reçu de versement (mouvement de trésorerie, jamais une dépense) : deux lignes de signature. */
+export function payoutReceiptDoc(c: Company, x: { id: string; date: string; time: string; amount: number; receivedBy: string; note?: string; byName?: string }, weekLabel: string): PrintDoc {
+  const cur = c.currency || 'Ar';
+  const amt = `${Math.round(x.amount).toLocaleString('fr-FR').replace(/[\u202f\u00a0]/g, ' ')} ${cur}`;
+  const b: Block[] = [...header(c), L(), T('REÇU DE VERSEMENT', { align: 'center', bold: true }), T(`N° V-${x.id.replace(/[^a-z0-9]/gi, '').slice(-6).toUpperCase()}`, { align: 'center' }), L(),
+    P('Date', `${x.date.slice(8)}/${x.date.slice(5, 7)}/${x.date.slice(0, 4)} ${x.time}`), P('Semaine', weekLabel.replace(/(\d\d\/\d\d)\/\d{4}/g, '$1')), P('Versé par', x.byName ?? '—'), P('Reçu par', x.receivedBy),
+    ...(x.note ? [T(`Observation : ${x.note}`)] : []), L('='), P('MONTANT', amt, { bold: true, tall: true }), L('='),
+    T('Signature de la personne qui verse :'), { k: 'feed', n: 3 }, T('Signature de la personne qui reçoit :'), { k: 'feed', n: 3 }, L(),
+    T(`Imprimé le ${dtFr(new Date().toISOString())}`, { align: 'center' })];
+  return { title: `Reçu de versement ${x.date}`, blocks: b };
+}
+
 export function testDoc(c: Company, printerName: string): PrintDoc {
   return {
     title: 'Page de test',

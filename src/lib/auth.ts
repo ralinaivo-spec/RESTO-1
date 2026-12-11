@@ -259,7 +259,7 @@ export const AUDIT_LABELS: Record<string, string> = {
   'menu.item.add': 'Menu ajouté', 'menu.item.edit': 'Menu modifié', 'menu.item.delete': 'Menu supprimé', 'menu.sample': 'Menus d’exemple', 'daymenu.save': 'Menu du jour',
   'sale.cancel': 'Annulation de vente', 'sale.cancel.refused': 'Annulation refusée', 'printer': 'Imprimante',
   'expense.add': 'Dépense', 'income.add': 'Recette diverse', 'expense.cancel': 'Opération annulée', 'expense.category': 'Catégorie de dépenses',
-  'cash.opening': 'Fonds de caisse', 'cash.close': 'Clôture de caisse', 'cash.reopen': 'Réouverture de caisse', 'payout.add': 'Versement', 'payout.cancel': 'Versement annulé', 'sync.connect': 'Appareil relié au cloud', 'sync.disconnect': 'Appareil délié du cloud', 'sync.restore': 'Valeur rétablie (conflit)', 'sync.repair': 'Synchronisation réparée',
+  'cash.opening': 'Fonds de caisse', 'cash.close': 'Clôture de caisse', 'cash.reopen': 'Réouverture de caisse', 'payout.add': 'Versement', 'payout.cancel': 'Versement annulé', 'sync.connect': 'Appareil relié au cloud', 'sync.disconnect': 'Appareil délié du cloud', 'sync.restore': 'Valeur rétablie (conflit)', 'sync.repair': 'Synchronisation réparée', 'data.export': 'Export Excel complet',
   'backup.file': 'Fichier de sauvegarde', 'backup.cloud': 'Copie dans le cloud', 'backup.restore': 'Restauration', 'backup.transfer': 'Installation depuis une sauvegarde',
   'system.reset.operations': 'Remise à zéro des opérations', 'system.reset.all': 'Remise à zéro complète',
   'pin.set': 'Code PIN choisi', 'pin.remove': 'Code PIN retiré', 'pin.blocked': 'Code PIN désactivé', 'password.recover.email': 'Mot de passe oublié (e-mail)', 'password.reset.request': 'Demande de lien par e-mail',

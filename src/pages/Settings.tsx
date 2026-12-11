@@ -17,6 +17,8 @@ import { checkForUpdate } from '../lib/install';
 import { countsOf, countsText } from '../lib/backup';
 import { frDateTime } from '../lib/format';
 import { checkData, type CheckResult } from '../lib/dataCheck';
+import { exportAllXlsx } from '../lib/exportAll';
+import { downloadBlob } from '../lib/xlsx';
 
 const SAMPLE_SALE = {
   number: 'C1-000001', at: new Date().toISOString(), sellerName: 'Vendeuse', total: 12000, cashGiven: 15000,
@@ -244,6 +246,7 @@ function ToolsTab() {
   return (
     <div className="grid2" data-testid="tools-tab">
       <DataCheckCard />
+      <ExportCard />
       <Card title="Données sur cet appareil" icon="phone">
         <p className="small">{countsText(counts)}.</p>
         {store && <p className="small muted">Place utilisée : {mb(store.used)}{store.quota ? ` sur ${mb(store.quota)} disponibles` : ''}.</p>}
@@ -298,6 +301,25 @@ function DataCheckCard() {
               </>}
         </div>
       )}
+    </Card>
+  );
+}
+
+/** Export Excel complet (comme TSENA-1) : une feuille par type de données. */
+function ExportCard() {
+  const can = useCan();
+  const a = useAction();
+  if (!can(perm('reports', 'export')) && !can(perm('backup', 'export'))) return null;
+  return (
+    <Card title="Exporter toutes les données en Excel" icon="download">
+      <p className="small muted">Un classeur avec une feuille par type de données (ventes et leurs lignes, dépenses et recettes, versements, caisse, menus, catégories, utilisateurs), pour vos archives ou votre comptable. Les mots de passe et les photos ne sont pas exportés.</p>
+      <div><button className="btn btn-ghost" disabled={a.busy} data-testid="export-all" onClick={() => a.run(async () => {
+        const d = new Date(); const p = (n: number) => String(n).padStart(2, '0');
+        downloadBlob(await exportAllXlsx(), `RESTO-1-donnees-${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}.xlsx`);
+        await audit('data.export', 'Export Excel complet des données', 'medium');
+        toast('Classeur Excel téléchargé');
+      })}><Icon name="download" /> Télécharger le classeur Excel</button></div>
+      {a.error && <Notice kind="error">{a.error}</Notice>}
     </Card>
   );
 }

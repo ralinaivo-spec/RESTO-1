@@ -35,4 +35,7 @@ ok(n.some((x) => x.title === '1 action(s) importante(s) à vérifier' && x.level
 ok(newer('1.3.0', '1.2.6') && !newer('1.2.6', '1.3.0') && !newer('1.3.0', '1.3.0') && newer('1.10.0', '1.9.9'), 'comparaison des versions');
 ok(newsSince('1.2.6', '1.3.0').length >= 3 && newsSince('1.3.0', '1.3.0').length === 0, 'nouveautés depuis la version précédente seulement');
 
+n = computeNotifications({ ...base, dayMenus: [{ id: 'dm', date: '2026-12-11', lines: [{ itemId: 'a', price: 1 }] }] as any, closings: [{ id: 'cl', date: '2026-12-09', status: 'closed', gap: -2000 }, { id: 'c2', date: '2026-12-08', status: 'closed', gap: 0 }] as any });
+ok(n.some((x) => x.id.startsWith('ecart:') && x.text!.replace(/[\s\u202f\u00a0]/g, '').includes('2000') && x.title.startsWith('1 écart')), 'écart de caisse à la clôture : signalé (une seule journée, montant)');
+
 process.exit(fail ? 1 : 0);

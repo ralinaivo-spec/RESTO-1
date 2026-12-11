@@ -4,6 +4,13 @@ export interface Release { version: string; date: string; items: string[] }
 
 export const CHANGELOG: Release[] = [
   {
+    version: '1.3.7', date: '2026-12-11', items: [
+      'Versements : reçu imprimable pour chaque versement (montant, qui reçoit, signatures).',
+      'Notification « écart de caisse à la clôture » pour les responsables.',
+      'Paramètres › Outils : export Excel complet de toutes les données (sans mot de passe ni photo).',
+    ],
+  },
+  {
     version: '1.3.6', date: '2026-12-11', items: [
       'Cloud et synchronisation : conflits à vérifier, avec « Rétablir l’autre valeur » ou « C’est bon ».',
       'Liste des appareils reliés au cloud du restaurant (nom, dernière présence, version).',

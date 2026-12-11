@@ -6,7 +6,7 @@ import { frDate, frDateTime, money, ymd } from '../lib/format';
 import { toCsv } from '../lib/csv';
 import { addDays } from '../lib/period';
 import { perm } from '../lib/permissions';
-import { summaryDoc } from '../lib/print';
+import { payoutReceiptDoc, summaryDoc } from '../lib/print';
 import { addPayout, cancelPayout, closeDay, daySummary, openingOf, reopenDay, setOpening, weekSummary, type Closing, type Payout, type PayoutInput } from '../lib/cash';
 import type { Expense } from '../lib/expenses';
 import type { Sale } from '../lib/sales';
@@ -168,6 +168,7 @@ export function PayoutsPage() {
   const p = usePeriod('week');
   const w = useMemo(() => weekSummary(p.date, d), [p.date, d.sales, d.expenses, d.payouts, d.closings]);
   const [adding, setAdding] = useState(false);
+  const [receipt, setReceipt] = useState<Payout | null>(null);
   const [cancelling, setCancelling] = useState<Payout | null>(null);
   const [print, setPrint] = useState(false);
   const cur = c.currency;
@@ -220,6 +221,7 @@ export function PayoutsPage() {
             <div key={x.id} className={`list-item static ${cancelled.has(x.id) ? 'off' : ''}`}>
               <div className="li-main"><div className="li-title">{money(x.amount, cur)} · reçu par {x.receivedBy} {cancelled.has(x.id) && <Badge kind="err">Annulé</Badge>}</div>
                 <div className="li-sub">{frDate(x.date + 'T12:00:00')} {x.time} · saisi par {x.byName}{x.note ? ` · ${x.note}` : ''}</div></div>
+              {!cancelled.has(x.id) && can(perm('payouts', 'print')) && <button className="btn btn-ghost btn-sm" data-testid="payout-receipt" onClick={() => setReceipt(x)}><Icon name="printer" /> Reçu</button>}
               {!cancelled.has(x.id) && can(perm('payouts', 'delete')) && <button className="btn btn-ghost btn-sm" onClick={() => setCancelling(x)}>Annuler</button>}
             </div>
           ))}
@@ -242,6 +244,7 @@ export function PayoutsPage() {
       </div>
       {adding && <PayoutForm remaining={Math.max(0, w.remaining)} names={[...new Set(d.payouts.map((x) => x.receivedBy))]} onClose={() => setAdding(false)} />}
       {cancelling && <CancelPayoutSheet payout={cancelling} onClose={() => setCancelling(null)} />}
+      {receipt && <PrintDialog title="Reçu de versement" docs={[{ key: 'r', label: 'Reçu', build: () => payoutReceiptDoc(c, receipt, `du ${frDate(w.range.from + 'T12:00:00')} au ${frDate(w.range.to + 'T12:00:00')}`) }]} onClose={() => setReceipt(null)} />}
       {print && <PrintDialog title="Imprimer les versements" docs={[{ key: 'w', label: 'Semaine', build: doc }]} onClose={() => setPrint(false)} />}
     </div>
   );

@@ -1487,6 +1487,42 @@ try {
     await ctx.setOffline(false);
     await ctx.close();
   }
+
+  // ---------- 28. Modules du restaurant : reçu de versement, écart de caisse signalé, export Excel complet ----------
+  {
+    ({ ctx, p } = await open());
+    await mockCloud(ctx);
+    await p.goto(URL_);
+    await loginAs('patron', 'Nouveau2026');
+    await p.getByRole('heading', { name: 'Bonjour Rado' }).waitFor();
+    // Un versement cette semaine, puis son reçu
+    await p.evaluate(async () => { const d = new Date(); const ymd = d.toISOString().slice(0, 10); await window.__resto1.save('payouts', { id: 'pv-recu', date: ymd, time: '18:30', at: d.toISOString(), amount: 150000, receivedBy: 'M. Rakoto', note: 'Semaine', byName: 'Rado Rakoto' }); });
+    await p.goto(URL_ + '#/versements');
+    await p.getByTestId('payout-list').getByText('M. Rakoto').first().waitFor();
+    await p.locator('.list-item', { hasText: 'M. Rakoto' }).getByTestId('payout-receipt').first().click();
+    const rc = p.getByRole('dialog');
+    await rc.locator('.ticket').waitFor();
+    const tk = N(await rc.locator('.ticket').innerText());
+    ok(tk.includes('REÇU DE VERSEMENT') && tk.replace(/\s/g, '').includes('150000') && tk.includes('M. Rakoto') && tk.includes('Signature'), 'reçu de versement imprimable : montant, qui reçoit, signatures');
+    await shot(p, '63-recu-versement');
+    await rc.getByRole('button', { name: 'Fermer' }).click().catch(() => p.keyboard.press('Escape'));
+    // Écart de caisse à la clôture : notification
+    const gapDay = await p.evaluate(async () => { for (let i = 1; i <= 6; i++) { const d = new Date(Date.now() - i * 86400000).toISOString().slice(0, 10); if (!window.__resto1.get('closings', 'cl-' + d)) { await window.__resto1.save('closings', { id: 'cl-' + d, date: d, status: 'closed', theoretical: 50000, counted: 48000, gap: -2000, closedByName: 'Rado Rakoto' }); return d; } } return null; });
+    await p.goto(URL_ + '#/notifications');
+    ok(await p.getByText(/écart\(s\) de caisse à la clôture/).first().waitFor({ timeout: 5000 }).then(() => true, () => false), 'notification : écart de caisse à la clôture');
+    // Export Excel complet
+    await p.goto(URL_ + '#/parametres/outils');
+    const [xl] = await Promise.all([p.waitForEvent('download'), p.getByTestId('export-all').click()]);
+    const xlPath = join(profile, '..', 'resto1-export.xlsx');
+    await xl.saveAs(xlPath);
+    const JSZip = (await import('/home/user/resto-1/node_modules/jszip/lib/index.js')).default;
+    const zip = await JSZip.loadAsync(readFileSync(xlPath));
+    const wb = await zip.file('xl/workbook.xml').async('string');
+    const all = (await Promise.all(Object.keys(zip.files).filter((f) => /^xl\/worksheets\/sheet\d+\.xml$/.test(f)).map((f) => zip.file(f).async('string')))).join('');
+    ok(['Ventes', 'Lignes de vente', 'Dépenses et recettes', 'Versements', 'Caisse journalière', 'Menus et prix', 'Utilisateurs'].every((n) => wb.includes(`name="${n}"`)) && all.includes('M. Rakoto') && !all.includes('passwordHash') && !/\$2|pbkdf2|[0-9a-f]{64}/.test(all), 'export Excel complet : ' + xl.suggestedFilename() + ' (une feuille par type, sans mot de passe)');
+    await p.evaluate(async (d) => { await window.__resto1.save('payouts', { id: 'pv-recu', deleted: true }); if (d) await window.__resto1.save('closings', { id: 'cl-' + d, deleted: true }); }, gapDay);
+    await ctx.close();
+  }
 } catch (e) {
   console.log('FAIL ' + (e?.message ?? e)); fail++;
 } finally {
