@@ -87,7 +87,7 @@ export function computeNotifications(d: {
   }
   if (d.allowed(perm('backup', 'view'))) {
     const last = [d.lastFile, d.lastCloud].filter(Boolean).sort().pop() as string | undefined;
-    if (!last || d.now - new Date(last).getTime() > 7 * 86400_000) out.push({ id: 'sauvegarde', level: 'info', title: last ? 'Pas de sauvegarde hors de l’appareil depuis plus de 7 jours' : 'Aucune sauvegarde hors de l’appareil', text: 'Téléchargez un fichier de sauvegarde ou reliez l’appareil au cloud.', href: '#/sauvegardes' });
+    if (!last || d.now - new Date(last).getTime() > 7 * 86400_000) out.push({ id: 'sauvegarde', level: 'info', title: last ? 'Pas de sauvegarde hors de l’appareil depuis plus de 7 jours' : 'Aucune sauvegarde hors de l’appareil', text: 'Téléchargez un fichier de sauvegarde ou reliez l’appareil au cloud.', href: '#/parametres/sauvegarde' });
   }
   const rank: Record<Level, number> = { urgent: 0, important: 1, info: 2 };
   return out.sort((a, b) => rank[a.level] - rank[b.level]);

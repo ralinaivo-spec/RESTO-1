@@ -55,7 +55,7 @@ export function PrintDialog({ docs, onClose, title = 'Imprimer' }: { docs: DocCh
               </label>
             ))}
           </div>
-          <a className="link small" href="#/parametres" onClick={() => { sessionStorage.setItem('settingsTab', 'printers'); onClose(); }}>Ajouter ou régler une imprimante</a>
+          <a className="link small" href="#/parametres/imprimantes" onClick={() => onClose()}>Ajouter ou régler une imprimante</a>
           {t?.kind !== 'share' && (
             <div className="row qty-row">
               <span>Exemplaires</span>

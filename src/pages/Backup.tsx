@@ -42,7 +42,7 @@ function StrongConfirm({ title, phrase, danger, children, button, onConfirm, onC
   );
 }
 
-export function BackupPage() {
+export function BackupPage({ embedded = false }: { embedded?: boolean } = {}) {
   const can = useCan();
   useTable('sales'); useTable('expenses'); useTable('payouts'); useTable('users');
   const lastFile = useMeta<string | null>('lastFileBackup', null);
@@ -53,7 +53,6 @@ export function BackupPage() {
   const counts = countsOf();
   const local = localCopies();
   const [restore, setRestore] = useState<{ label: string; data: Data; counts: ReturnType<typeof countsOf>; createdAt?: string } | null>(null);
-  const [reset, setReset] = useState<'operations' | 'all' | null>(null);
   const [cloudList, setCloudList] = useState<CloudCopyInfo[] | null>(null);
   const fileA = useAction(), cloudA = useAction(), dl = useAction();
   const canRestore = can(perm('backup', 'validate'));
@@ -67,8 +66,9 @@ export function BackupPage() {
   useEffect(() => { refreshCopies().then(() => setTick((x) => x + 1)); }, []);
 
   return (
-    <div className="page stack">
-      <header className="page-head"><h1>Sauvegardes</h1><p className="muted">Vos données sont protégées de plusieurs façons. Gardez aussi régulièrement un fichier de sauvegarde hors de l’appareil (clé USB, Google Drive, e-mail).</p></header>
+    <div className={embedded ? 'stack' : 'page stack'}>
+      {!embedded && <header className="page-head"><h1>Sauvegardes</h1></header>}
+      <p className="muted">Vos données sont protégées de plusieurs façons. Gardez aussi régulièrement un fichier de sauvegarde hors de l’appareil (clé USB, Google Drive, e-mail).</p>
 
       <Card title="État de la protection" icon="shield">
         <ul className="plain stack-sm" data-testid="backup-status">
@@ -140,7 +140,29 @@ export function BackupPage() {
         </ol>
       </Card>
 
-      {canReset && (
+      {restore && (
+        <StrongConfirm title="Restaurer une sauvegarde" phrase={PHRASES.restore} button="Restaurer" onClose={() => setRestore(null)}
+          onConfirm={async (pwd, typed) => { await restoreData(restore.data, restore.label, pwd, typed); setRestore(null); toast('Sauvegarde restaurée'); }}>
+          <p>Sauvegarde : <b>{restore.label}</b></p>
+          <p className="small" data-testid="restore-preview">Elle contient {countsText(restore.counts)}.</p>
+          <Notice kind="warn">Les données actuelles ({countsText(counts)}) seront remplacées par celles de la sauvegarde, sur cet appareil et sur les appareils reliés. Ce qui a été saisi après la sauvegarde sera retiré. Le journal d’activité est gardé.</Notice>
+        </StrongConfirm>
+      )}
+      {!canRestore && !canReset && <p className="small muted">Pour restaurer une sauvegarde, demandez au Super Administrateur.</p>}
+      <p className="small muted">État actuel : <Badge>{countsText(counts)}</Badge></p>
+    </div>
+  );
+}
+
+/** Remises à zéro (Super Administrateur) : dans Paramètres › Système, comme TSENA-1. */
+export function ResetCard() {
+  const can = useCan();
+  useTable('sales'); useTable('expenses'); useTable('payouts'); useTable('users');
+  const counts = countsOf();
+  const [reset, setReset] = useState<'operations' | 'all' | null>(null);
+  if (!can('system.reset')) return null;
+  return (
+    <>
         <Card title="Remises à zéro (Super Administrateur)" icon="alert">
           <Notice kind="warn">Ces actions effacent des données sur cet appareil et sur tous les appareils reliés. Une sauvegarde est faite automatiquement juste avant, et vous pourrez la restaurer.</Notice>
           <div className="stack-sm">
@@ -150,16 +172,6 @@ export function BackupPage() {
               <button className="btn btn-ghost danger" onClick={() => setReset('all')}><Icon name="trash" /> Tout effacer…</button></div>
           </div>
         </Card>
-      )}
-
-      {restore && (
-        <StrongConfirm title="Restaurer une sauvegarde" phrase={PHRASES.restore} button="Restaurer" onClose={() => setRestore(null)}
-          onConfirm={async (pwd, typed) => { await restoreData(restore.data, restore.label, pwd, typed); setRestore(null); toast('Sauvegarde restaurée'); }}>
-          <p>Sauvegarde : <b>{restore.label}</b></p>
-          <p className="small" data-testid="restore-preview">Elle contient {countsText(restore.counts)}.</p>
-          <Notice kind="warn">Les données actuelles ({countsText(counts)}) seront remplacées par celles de la sauvegarde, sur cet appareil et sur les appareils reliés. Ce qui a été saisi après la sauvegarde sera retiré. Le journal d’activité est gardé.</Notice>
-        </StrongConfirm>
-      )}
       {reset === 'operations' && (
         <StrongConfirm title="Effacer les opérations" phrase={PHRASES.operations} danger button="Effacer les opérations" onClose={() => setReset(null)}
           onConfirm={async (pwd, typed) => { await resetOperations(pwd, typed); setReset(null); toast('Opérations effacées (sauvegarde faite juste avant)'); }}>
@@ -172,8 +184,6 @@ export function BackupPage() {
           <Notice kind="error">Tout sera effacé : {countsText(counts)}, ainsi que les paramètres du restaurant. RESTO-1 reviendra au premier lancement et il faudra recréer le compte Super Administrateur.</Notice>
         </StrongConfirm>
       )}
-      {!canRestore && !canReset && <p className="small muted">Pour restaurer une sauvegarde, demandez au Super Administrateur.</p>}
-      <p className="small muted">État actuel : <Badge>{countsText(counts)}</Badge></p>
-    </div>
+    </>
   );
 }

@@ -1,4 +1,4 @@
-// Paramètres de l'entreprise : identité, apparence, ticket et impression, sécurité.
+// Paramètres : Société, Apparence, Imprimantes, Cloud et synchronisation, Sauvegardes, Outils, Système (comme TSENA-1).
 import { useEffect, useState } from 'react';
 import { audit, useCan } from '../lib/auth';
 import { setMeta, useMeta } from '../lib/db';
@@ -11,21 +11,33 @@ import { PrintDialog, TicketView } from '../ui/print';
 import { PrintersTab } from './Printers';
 import { CloudTab } from './Cloud';
 import { InstallButton } from '../ui/installBanner';
+import { BackupPage, ResetCard } from './Backup';
+import { navigate, useRoute } from '../ui/nav';
+import { checkForUpdate } from '../lib/install';
+import { countsOf, countsText } from '../lib/backup';
+import { frDateTime } from '../lib/format';
 
 const SAMPLE_SALE = {
   number: 'C1-000001', at: new Date().toISOString(), sellerName: 'Vendeuse', total: 12000, cashGiven: 15000,
   lines: [{ name: 'Henakisoa', qty: 2, unitPrice: 4000, total: 8000 }, { name: 'Nem', qty: 4, unitPrice: 500, total: 2000 }, { name: 'Jus naturel', qty: 1, unitPrice: 2000, total: 2000 }],
 };
 
-type Tab = 'company' | 'look' | 'ticket' | 'printers' | 'sync' | 'security';
-const TABS: { key: Tab; label: string; icon: string }[] = [
-  { key: 'company', label: 'Entreprise', icon: 'store' },
-  { key: 'sync', label: 'Synchronisation', icon: 'cloud' },
-  { key: 'look', label: 'Apparence', icon: 'palette' },
-  { key: 'ticket', label: 'Ticket et impression', icon: 'receipt' },
-  { key: 'printers', label: 'Imprimantes', icon: 'printer' },
-  { key: 'security', label: 'Sécurité', icon: 'shield' },
+// Mêmes onglets que TSENA-1 (Société, Apparence, Imprimantes, Cloud et synchronisation, Sauvegardes, Outils, Système),
+// sans les réglages propres à TSENA-1 (zones de livraison, horaires, boosts).
+type Tab = 'societe' | 'apparence' | 'imprimantes' | 'cloud' | 'sauvegarde' | 'outils' | 'systeme';
+const TABS: { key: Tab; label: string; icon: string; perm: string }[] = [
+  { key: 'societe', label: 'Société', icon: 'store', perm: perm('company', 'view') },
+  { key: 'apparence', label: 'Apparence', icon: 'palette', perm: '' },
+  { key: 'imprimantes', label: 'Imprimantes', icon: 'printer', perm: perm('company', 'view') },
+  { key: 'cloud', label: 'Cloud et synchronisation', icon: 'cloud', perm: perm('sync', 'view') },
+  { key: 'sauvegarde', label: 'Sauvegardes', icon: 'shield', perm: perm('backup', 'view') },
+  { key: 'outils', label: 'Outils', icon: 'tools', perm: perm('backup', 'view') },
+  { key: 'systeme', label: 'Système', icon: 'settings', perm: perm('company', 'view') },
 ];
+/** Anciens noms d'onglets (liens enregistrés avant la 1.3.3). */
+const OLD: Record<string, Tab> = { company: 'societe', look: 'apparence', ticket: 'imprimantes', printers: 'imprimantes', sync: 'cloud', security: 'systeme' };
+/** Ouvre Paramètres sur un onglet : #/parametres/<onglet>, comme TSENA-1. */
+export const settingsPath = (t: Tab) => '/parametres/' + t;
 
 /** Brouillon local du formulaire : rien n'est enregistré avant « Enregistrer ». */
 function useDraft() {
@@ -40,12 +52,19 @@ function useDraft() {
 }
 
 export function SettingsPage() {
-  const [tab, setTab] = useState<Tab>((sessionStorage.getItem('settingsTab') as Tab) || 'company');
+  const route = useRoute();
   const can = useCan();
+  const tabs = TABS.filter((t) => !t.perm || can(t.perm));
+  const asked = route.split('/')[2]?.split('?')[0] ?? '';
+  const old = sessionStorage.getItem('settingsTab');
+  const key = (OLD[asked] ?? asked) || (old ? OLD[old] ?? old : '');
+  const tab = (tabs.find((t) => t.key === key) ?? tabs[0]).key;
+  useEffect(() => { if (old) sessionStorage.removeItem('settingsTab'); }, [old]);
   const editable = can(perm('company', 'edit'));
   const d = useDraft();
   const a = useAction();
-  const go = (t: Tab) => { setTab(t); sessionStorage.setItem('settingsTab', t); };
+  const go = (t: Tab) => navigate(settingsPath(t));
+  const draftTab = tab === 'societe' || tab === 'imprimantes' || tab === 'systeme';
 
   const saveAll = () => a.run(async () => {
     if (!d.draft.name.trim()) throw new Error('Le nom du restaurant est obligatoire.');
@@ -60,22 +79,25 @@ export function SettingsPage() {
     <div className="page">
       <header className="page-head">
         <div className="row-between"><h1>Paramètres</h1><InstallButton /></div>
-        {!editable && <Notice>Consultation seulement : vous n'avez pas le droit de modifier ces paramètres.</Notice>}
+        {!editable && draftTab && <Notice>Consultation seulement : vous n'avez pas le droit de modifier ces paramètres.</Notice>}
       </header>
-      <nav className="tabs" role="tablist">
-        {TABS.map((t) => <button key={t.key} role="tab" aria-selected={tab === t.key} className={tab === t.key ? 'on' : ''} onClick={() => go(t.key)}><Icon name={t.icon} size={18} /> {t.label}</button>)}
+      <nav className="tabs" role="tablist" data-testid="settings-tabs">
+        {tabs.map((t) => <button key={t.key} role="tab" aria-selected={tab === t.key} className={tab === t.key ? 'on' : ''} onClick={() => go(t.key)}><Icon name={t.icon} size={18} /> {t.label}</button>)}
       </nav>
 
       <fieldset disabled={!editable} className="plain">
-        {tab === 'company' && <CompanyTab d={d} />}
-        {tab === 'look' && <LookTab d={d} />}
-        {tab === 'ticket' && <TicketTab d={d} />}
-        {tab === 'security' && <SecurityTab d={d} />}
+        {tab === 'societe' && <CompanyTab d={d} />}
+        {tab === 'imprimantes' && <TicketTab d={d} />}
+        {tab === 'systeme' && <SecurityTab d={d} />}
       </fieldset>
-      {tab === 'printers' && <PrintersTab />}
-      {tab === 'sync' && <CloudTab />}
+      {tab === 'apparence' && <LookTab />}
+      {tab === 'imprimantes' && <div className="mt"><PrintersTab /></div>}
+      {tab === 'cloud' && <CloudTab />}
+      {tab === 'sauvegarde' && <BackupPage embedded />}
+      {tab === 'outils' && <ToolsTab />}
+      {tab === 'systeme' && <SystemTab />}
 
-      {editable && tab !== 'printers' && tab !== 'sync' ? (
+      {editable && draftTab ? (
         <div className={`savebar ${d.dirty ? 'show' : ''}`}>
           {a.error && <span className="field-error">{a.error}</span>}
           <span className="muted">{d.dirty ? 'Modifications non enregistrées' : 'Tout est enregistré'}</span>
@@ -131,9 +153,8 @@ function CompanyTab({ d }: { d: D }) {
   );
 }
 
-function LookTab({ d }: { d: D }) {
+function LookTab() {
   const theme = useMeta<ThemeMode>('theme', 'auto');
-  const c = d.draft;
   return (
     <div className="grid2">
       <Card title="Thème de cet appareil" icon="sun">
@@ -145,7 +166,7 @@ function LookTab({ d }: { d: D }) {
       </Card>
       <Card title="Couleur de RESTO-1" icon="palette">
         <p className="muted">Le bordeaux de l’écran d’entrée est la couleur de RESTO-1 sur tous les appareils : menu, boutons, en-têtes.</p>
-        <div className="preview-brand" data-testid="brand-fixed">
+        <div className="preview-brand" data-testid="brand-fixed" style={{ ['--p' as any]: '#8E1B2B' }}>
           <span className="preview-btn">Bordeaux RESTO-1</span>
         </div>
       </Card>
@@ -203,6 +224,56 @@ function SecurityTab({ d }: { d: D }) {
           <li>Chaque connexion, réussie ou non, est notée dans le journal des connexions.</li>
         </ul>
       </Card>
+    </div>
+  );
+}
+
+/** Outils : ce que contient cet appareil et la place utilisée (repris de TSENA-1). */
+function ToolsTab() {
+  const counts = countsOf();
+  const [store, setStore] = useState<{ used: number; quota: number; persisted: boolean } | null>(null);
+  const a = useAction();
+  const load = async () => {
+    const e = await navigator.storage?.estimate?.().catch(() => undefined);
+    const persisted = (await navigator.storage?.persisted?.().catch(() => false)) ?? false;
+    setStore({ used: e?.usage ?? 0, quota: e?.quota ?? 0, persisted });
+  };
+  useEffect(() => { void load(); }, []);
+  const mb = (n: number) => (n / 1048576).toLocaleString('fr-FR', { maximumFractionDigits: 1 }) + ' Mo';
+  return (
+    <div className="grid2" data-testid="tools-tab">
+      <Card title="Données sur cet appareil" icon="phone">
+        <p className="small">{countsText(counts)}.</p>
+        {store && <p className="small muted">Place utilisée : {mb(store.used)}{store.quota ? ` sur ${mb(store.quota)} disponibles` : ''}.</p>}
+        {store && (store.persisted
+          ? <Notice kind="ok">Stockage protégé : le navigateur ne videra pas ces données de lui-même.</Notice>
+          : <div className="stack-s">
+              <Notice kind="warn">Stockage non protégé : si l’appareil manque de place, le navigateur pourrait effacer des données. Installez l’application ou demandez la protection.</Notice>
+              <div><button className="btn btn-ghost" disabled={a.busy} onClick={() => a.run(async () => {
+                const ok = await navigator.storage?.persist?.().catch(() => false);
+                await load();
+                toast(ok ? 'Stockage protégé' : 'Le navigateur a refusé : installez l’application puis réessayez');
+              })}><Icon name="shield" /> Protéger les données de cet appareil</button></div>
+            </div>)}
+      </Card>
+    </div>
+  );
+}
+
+/** Système : version installée, recherche de mise à jour, remises à zéro (Super Administrateur). */
+function SystemTab() {
+  const a = useAction();
+  return (
+    <div className="stack mt" data-testid="system-tab">
+      <Card title="Version" icon="info">
+        <p className="small">RESTO-1 version <b data-testid="app-version">{__APP_VERSION__}</b>, construite le {frDateTime(__BUILD_DATE__)}.</p>
+        <div><button className="btn btn-ghost" disabled={a.busy} onClick={() => a.run(async () => {
+          if (!navigator.onLine) throw new Error('Pas d’Internet : la recherche se fera au retour de la connexion.');
+          toast(await checkForUpdate() ? 'Nouvelle version trouvée : elle s’installe toute seule' : 'Vous avez la dernière version');
+        })}><Icon name="refresh" /> Chercher une mise à jour</button></div>
+        {a.error && <Notice kind="warn">{a.error}</Notice>}
+      </Card>
+      <ResetCard />
     </div>
   );
 }

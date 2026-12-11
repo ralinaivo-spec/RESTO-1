@@ -137,14 +137,14 @@ try {
   await p.getByRole('button', { name: 'Enregistrer' }).click();
   await p.getByText('Tout est enregistré').waitFor();
   await shot(p, '05-parametres-entreprise');
-  await p.getByRole('tab', { name: 'Apparence' }).click();
+  await p.getByRole('tab', { name: 'Apparence' }).click(); await p.getByRole('tab', { name: 'Apparence', selected: true }).waitFor();
   await p.getByRole('radio', { name: 'Sombre' }).click();
   ok(await p.waitForFunction(() => document.documentElement.dataset.theme === 'dark', null, { timeout: 3000 }).then(() => true, () => false), 'thème sombre appliqué tout de suite');
   await p.getByTestId('brand-fixed').waitFor();
   ok(await p.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--nav-bg').trim().toLowerCase()) === '#470e16', 'intérieur : menu foncé teinté bordeaux (couleur de RESTO-1)');
   await shot(p, '06-apparence-sombre');
   await p.getByRole('radio', { name: 'Clair' }).click();
-  await p.getByRole('tab', { name: 'Ticket et impression' }).click();
+  await p.getByRole('tab', { name: 'Imprimantes' }).click(); await p.getByRole('tab', { name: 'Imprimantes', selected: true }).waitFor();
   await p.getByRole('radio', { name: '80 mm' }).click();
   await p.getByLabel('Message de remerciement').fill('Misaotra betsaka !');
   await p.getByRole('button', { name: 'Enregistrer' }).click();
@@ -154,7 +154,7 @@ try {
   ok(tk.includes('TOTAL') && tk.includes('12 000 Ar'), 'aperçu du ticket : total calculé (2×4 000 + 4×500 + 2 000 = 12 000 Ar)');
   ok(await p.locator('.ticket.paper-80').count() === 1, 'largeur 80 mm appliquée');
   await shot(p, '07-ticket');
-  await p.getByRole('tab', { name: 'Sécurité' }).click();
+  await p.getByRole('tab', { name: 'Système' }).click(); await p.getByRole('tab', { name: 'Système', selected: true }).waitFor();
   await p.getByRole('radio', { name: '5 min', exact: true }).click();
   await p.getByRole('button', { name: 'Enregistrer' }).click();
   await p.getByText('Tout est enregistré').waitFor();
@@ -502,7 +502,7 @@ try {
   const jt = await text(p);
   ok(jt.includes('Annulation de vente') && jt.includes('Annulation refusée'), 'journal : annulation et tentative refusée enregistrées');
   await p.goto(URL_ + '#/parametres');
-  await p.getByRole('tab', { name: 'Imprimantes' }).click();
+  await p.getByRole('tab', { name: 'Imprimantes' }).click(); await p.getByRole('tab', { name: 'Imprimantes', selected: true }).waitFor();
   ok((await text(p)).includes('Fenêtre d’impression de l’appareil') && (await text(p)).includes('Imprimer le ticket automatiquement'), 'paramètres : onglet Imprimantes');
   await shot(p, '22-imprimantes');
   await p.evaluate(async () => { const t = window.__resto1; await t.setMeta('session', { userId: 'u-vendeuse', since: new Date().toISOString() }); await t.setMeta('lastActivity', Date.now()); await t.setMeta('locked', false); });
@@ -710,7 +710,7 @@ try {
   await loginAs('patron', 'Nouveau2026');
   await p.getByRole('heading', { name: 'Bonjour Rado' }).waitFor();
   await p.goto(URL_ + '#/parametres');
-  await p.getByRole('tab', { name: 'Synchronisation' }).click();
+  await p.getByRole('tab', { name: 'Cloud et synchronisation' }).click(); await p.getByRole('tab', { name: 'Cloud et synchronisation', selected: true }).waitFor();
   ok((await text(p)).includes('Non relié'), 'appareil A : « Non relié » avant la connexion');
   await p.getByRole('button', { name: 'Réglages avancés (autre projet)' }).click();
   await p.getByLabel('Adresse du projet').fill(CLOUD);
@@ -763,7 +763,7 @@ try {
   await p.getByTestId('type-Snack').getByText('Koba').waitFor();
   p = A.p;
   await p.goto(URL_ + '#/parametres');
-  await p.getByRole('tab', { name: 'Synchronisation' }).click();
+  await p.getByRole('tab', { name: 'Cloud et synchronisation' }).click(); await p.getByRole('tab', { name: 'Cloud et synchronisation', selected: true }).waitFor();
   await p.getByRole('button', { name: 'Synchroniser maintenant' }).click({ timeout: 5000 }).catch(() => {});
   ok(await p.waitForFunction(() => window.__resto1.all('menuItems').some((i) => i.name === 'Koba' && i.price === 1000), null, { timeout: 20000 }).then(() => true, () => false), 'menu ajouté sur B reçu sur A');
   // Hors connexion : A modifie un prix, la modification attend puis part au retour d'Internet
@@ -774,7 +774,7 @@ try {
   await p.getByRole('dialog').getByRole('button', { name: 'Enregistrer' }).click();
   await p.getByText('Menu enregistré').first().waitFor();
   await p.goto(URL_ + '#/parametres');
-  await p.getByRole('tab', { name: 'Synchronisation' }).click();
+  await p.getByRole('tab', { name: 'Cloud et synchronisation' }).click(); await p.getByRole('tab', { name: 'Cloud et synchronisation', selected: true }).waitFor();
   await p.getByText(/modification\(s\) en attente d’envoi/).waitFor({ timeout: 10000 });
   ok(await p.getByText('Hors connexion', { exact: true }).waitFor({ timeout: 10000 }).then(() => true, () => false), 'hors connexion : modification gardée en attente, rien n’est perdu');
   await shot(p, '33-synchro-hors-connexion');
@@ -792,7 +792,8 @@ try {
   await loginAs('patron', 'Nouveau2026');
   await p.getByRole('heading', { name: 'Bonjour Rado' }).waitFor();
   await p.goto(URL_ + '#/sauvegardes');
-  await p.getByRole('heading', { name: 'Sauvegardes' }).waitFor();
+  await p.getByRole('tab', { name: 'Sauvegardes', selected: true }).waitFor();
+  ok(p.url().includes('#/parametres/sauvegarde'), 'ancienne adresse des sauvegardes : ouvre Paramètres › Sauvegardes (comme TSENA-1)');
   await p.getByTestId('local-copies').getByText('Copie du jour').waitFor({ timeout: 20000 });
   ok(true, 'copie complète du jour faite automatiquement sur l’appareil');
   const salesBefore = await p.evaluate(() => window.__resto1.all('sales').length);
@@ -851,7 +852,7 @@ try {
   await p.getByRole('heading', { name: 'Bonjour Rado' }).waitFor();
   ok(await p.evaluate(() => window.__resto1.all('sales').length) === salesBefore, 'transfert par fichier : nouvel appareil installé avec toutes les ventes');
   // Remise à zéro complète (sur cet appareil non relié)
-  await p.goto(URL_ + '#/sauvegardes');
+  await p.goto(URL_ + '#/parametres/systeme');
   await p.getByRole('button', { name: 'Tout effacer…' }).click();
   let d2 = p.getByRole('dialog');
   await d2.getByLabel('Tapez « TOUT EFFACER » pour confirmer').fill('TOUT EFFACER');
@@ -871,7 +872,7 @@ try {
   await p.goto(URL_);
   await loginAs('patron', 'Nouveau2026');
   await p.getByRole('heading', { name: 'Bonjour Rado' }).waitFor();
-  await p.goto(URL_ + '#/sauvegardes');
+  await p.goto(URL_ + '#/parametres/systeme');
   await p.getByRole('button', { name: 'Effacer les opérations…' }).click();
   d2 = p.getByRole('dialog');
   await d2.getByLabel('Tapez « EFFACER LES OPÉRATIONS » pour confirmer').fill('effacer les operations');
@@ -1070,7 +1071,7 @@ try {
   await p.getByRole('heading', { name: 'Bonjour Rado' }).waitFor();
   ok(linked || await p.getByTestId('cloud-banner').count() === 1, 'accueil : bandeau « Relier cet appareil au cloud » tant que l’appareil n’est pas relié');
   await p.goto(URL_ + '#/parametres');
-  ok(await p.getByRole('tab', { name: 'Synchronisation' }).isVisible(), 'Super Administrateur : onglet Paramètres → Synchronisation visible');
+  ok(await p.getByRole('tab', { name: 'Cloud et synchronisation' }).isVisible(), 'Super Administrateur : onglet Paramètres → Cloud et synchronisation visible');
   ok(await p.getByTestId('install-button').isVisible(), 'Paramètres : bouton « Installer l’application » tant que l’application n’est pas installée');
   await ctx.close();
   // iPhone (Safari) : fenêtre illustrée « Partager → Sur l'écran d'accueil ».
@@ -1285,6 +1286,47 @@ try {
   await p.reload();
   await p.getByRole('button', { name: 'Se connecter' }).waitFor();
   ok(await p.getByTestId('email-reset').count() === 0 && N(await text(p)).includes('Ouvrez le lien sur l’appareil où vous avez demandé'), 'lien sans demande sur cet appareil : refusé avec un message clair');
+  await ctx.close();
+
+  // ---------- 25. Paramètres organisés comme TSENA-1 ----------
+  ({ ctx, p } = await open());
+  await mockCloud(ctx);
+  await p.goto(URL_);
+  await p.getByRole('button', { name: 'Se connecter' }).waitFor();
+  await p.getByLabel("Nom d'utilisateur").fill('patron');
+  await p.getByLabel('Mot de passe', { exact: true }).fill('Nouveau2026');
+  await p.getByRole('button', { name: 'Se connecter' }).click();
+  await p.getByRole('heading', { name: 'Bonjour Rado' }).waitFor();
+  await p.goto(URL_ + '#/parametres');
+  const tabsTxt = (await p.getByTestId('settings-tabs').getByRole('tab').allInnerTexts()).map((x) => x.trim());
+  ok(JSON.stringify(tabsTxt) === JSON.stringify(['Société', 'Apparence', 'Imprimantes', 'Cloud et synchronisation', 'Sauvegardes', 'Outils', 'Système']), `paramètres : onglets de TSENA-1 dans le même ordre (${tabsTxt.join(', ')})`);
+  ok(await p.locator('.nav a[href="#/sauvegardes"]').count() === 0 && !(await text(p)).includes('Zones de livraison') && !(await text(p)).includes('boost'), 'paramètres : sauvegardes rangées dans Paramètres, sans les réglages propres à TSENA-1');
+  await p.getByRole('tab', { name: 'Imprimantes' }).click(); await p.getByRole('tab', { name: 'Imprimantes', selected: true }).waitFor();
+  ok(p.url().endsWith('#/parametres/imprimantes') && await p.getByLabel('Largeur du papier').count() + await p.getByRole('radio', { name: '58 mm' }).count() > 0 && (await text(p)).includes('Fenêtre d’impression de l’appareil'), 'Imprimantes : réglages du ticket et imprimantes au même endroit, adresse #/parametres/imprimantes');
+  await p.getByRole('tab', { name: 'Système' }).click(); await p.getByRole('tab', { name: 'Système', selected: true }).waitFor();
+  await p.getByTestId('system-tab').waitFor();
+  ok((await p.getByTestId('app-version').innerText()).length > 0 && await p.getByRole('button', { name: 'Chercher une mise à jour' }).count() === 1 && await p.getByRole('button', { name: 'Tout effacer…' }).count() === 1 && await p.getByRole('radio', { name: '15 min', exact: true }).count() + await p.getByRole('radio', { name: '5 min', exact: true }).count() > 0, 'Système : version, mise à jour, verrouillage automatique et remises à zéro');
+  await p.getByRole('tab', { name: 'Outils' }).click(); await p.getByRole('tab', { name: 'Outils', selected: true }).waitFor();
+  await p.getByTestId('tools-tab').waitFor();
+  ok((await p.getByTestId('tools-tab').innerText()).includes('Données sur cet appareil'), 'Outils : données et place utilisée sur cet appareil');
+  await p.getByRole('tab', { name: 'Apparence' }).click(); await p.getByRole('tab', { name: 'Apparence', selected: true }).waitFor();
+  await p.getByTestId('brand-fixed').waitFor();
+  ok(await p.locator('.swatch').count() === 0, 'Apparence : plus de choix de couleur, RESTO-1 reste bordeaux');
+  await shot(p, '59-parametres-onglets');
+  await p.locator('.sidebar .version-line a[href="#/parametres/systeme"]').click();
+  await p.getByTestId('system-tab').waitFor();
+  ok(true, 'ligne de version du menu → Paramètres › Système');
+  await p.evaluate(() => window.__resto1.setMeta('cloud', null));
+  await p.goto(URL_ + '#/');
+  await p.getByTestId('sync-pill').first().click();
+  await p.getByRole('tab', { name: 'Cloud et synchronisation', selected: true }).waitFor();
+  ok(true, 'voyant « non relié » → Paramètres › Cloud et synchronisation');
+  await ctx.setOffline(true);
+  await p.reload();
+  await p.getByRole('tab', { name: 'Sauvegardes' }).click(); await p.getByRole('tab', { name: 'Sauvegardes', selected: true }).waitFor();
+  await p.getByTestId('backup-status').waitFor();
+  ok(true, 'hors connexion : Paramètres › Sauvegardes s’ouvre');
+  await ctx.setOffline(false);
   await ctx.close();
 } catch (e) {
   console.log('FAIL ' + (e?.message ?? e)); fail++;

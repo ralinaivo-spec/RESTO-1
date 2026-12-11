@@ -8,7 +8,6 @@ import { applyUpdate, useInstallState } from './lib/install';
 import { perm } from './lib/permissions';
 import { useApplyAppearance, useCompany } from './lib/settings';
 import { AccountPage } from './pages/Account';
-import { BackupPage } from './pages/Backup';
 import { CreditsPage } from './pages/Credits';
 import { EmailResetScreen, ForcedPasswordChange, InstallScreen, LockScreen, LoginScreen, RecoveryCodeScreen, SetupWizard } from './pages/Auth';
 import { HomePage } from './pages/Home';
@@ -43,8 +42,7 @@ const NAV: NavItem[] = [
   { path: '/rapports', label: 'Rapports', icon: 'chart', group: 'Analyse', show: (u) => can(u, perm('reports', 'view')), mobile: true },
   { path: '/utilisateurs', label: 'Utilisateurs', icon: 'users', group: 'Administration', show: (u) => can(u, perm('users', 'view')) },
   { path: '/journal', label: "Journal d'activité", icon: 'journal', group: 'Administration', show: (u) => can(u, perm('audit', 'view')) },
-  { path: '/sauvegardes', label: 'Sauvegardes', icon: 'shield', group: 'Administration', show: (u) => can(u, perm('backup', 'view')) },
-  { path: '/parametres', label: 'Paramètres', icon: 'settings', group: 'Administration', show: (u) => can(u, perm('company', 'view')) },
+  { path: '/parametres', label: 'Paramètres', icon: 'settings', group: 'Administration', show: (u) => can(u, perm('company', 'view')) || can(u, perm('backup', 'view')) },
   { path: '/compte', label: 'Mon compte', icon: 'user', group: 'hidden', show: () => true },
   { path: '/credits', label: 'Crédits photos', icon: 'info', group: 'hidden', show: () => true },
 ];
@@ -110,7 +108,7 @@ function SyncPill() {
     : s.state === 'offline' && raw.state === 'off' ? 'Hors connexion : tout reste enregistré sur cet appareil.' : s.pending ? `${s.pending} modification(s) en attente d’envoi` : s.state === 'offline' ? 'Hors connexion : tout reste enregistré sur l’appareil et partira au retour d’Internet.' : text);
   return (
     <button type="button" className={`sync sync-${s.state}`} data-testid="sync-pill" title={title} aria-label={`Synchronisation : ${text}${s.pending ? `, ${s.pending} en attente` : ''}`}
-      onClick={() => { if (raw.state === 'off') { sessionStorage.setItem('settingsTab', 'sync'); navigate('/parametres'); } else void syncNow(); }}>
+      onClick={() => { if (raw.state === 'off') { navigate('/parametres/cloud'); } else void syncNow(); }}>
       <span className="sync-dot" /><span className="sync-label">{text}</span>{s.pending > 0 && s.state !== 'ok' && s.state !== 'off' ? <span className="sync-count">{s.pending}</span> : null}
     </button>
   );
@@ -158,6 +156,8 @@ function Shell({ user, onRecoveryCode }: { user: User; onRecoveryCode: (code: st
   const [open, setOpen] = useState(false);
   const items = NAV.filter((n) => n.show(user));
   const current = matchOf(items, route) ?? items[0];
+  // Ancienne adresse des sauvegardes (avant 1.3.3) : elles sont maintenant dans Paramètres, comme TSENA-1.
+  useEffect(() => { if (route === '/sauvegardes' || route.startsWith('/sauvegardes?')) location.replace('#/parametres/sauvegarde'); }, [route]);
   useEffect(() => { setOpen(false); restoreScroll(route); }, [route]);
   // Menu ouvert sur téléphone : la page derrière ne défile plus.
   useEffect(() => { document.body.classList.toggle('nav-lock', open); return () => document.body.classList.remove('nav-lock'); }, [open]);
@@ -178,7 +178,6 @@ function Shell({ user, onRecoveryCode }: { user: User; onRecoveryCode: (code: st
     case '/rapports': page = <ReportsPage />; break;
     case '/menu-du-jour': page = <DayMenuPage />; break;
     case '/journal': page = <JournalPage />; break;
-    case '/sauvegardes': page = <BackupPage />; break;
     case '/compte': page = <AccountPage onRecoveryCode={onRecoveryCode} />; break;
     default: page = <HomePage />;
   }
@@ -205,7 +204,7 @@ function Shell({ user, onRecoveryCode }: { user: User; onRecoveryCode: (code: st
             <span className="me-text"><span className="me-name">{user.fullName}</span><span className="me-role">{roleOf(user)?.name}</span></span>
           </a>
           <button type="button" className="btn btn-quiet" onClick={() => logout()}><Icon name="logout" /> Se déconnecter</button>
-          <span className="version-line small">RESTO-1 · version {__APP_VERSION__} · <a href="#/credits">Crédits photos</a></span>
+          <span className="version-line small"><a href="#/parametres/systeme" title="Version installée sur cet appareil">RESTO-1 · version {__APP_VERSION__}</a> · <a href="#/credits">Crédits photos</a></span>
         </div>
       </aside>
       {open && <div className="scrim" onClick={() => setOpen(false)} />}

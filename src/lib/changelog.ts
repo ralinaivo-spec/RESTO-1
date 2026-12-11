@@ -4,6 +4,13 @@ export interface Release { version: string; date: string; items: string[] }
 
 export const CHANGELOG: Release[] = [
   {
+    version: '1.3.3', date: '2026-12-11', items: [
+      'Paramètres rangés comme TSENA-1 : Société, Apparence, Imprimantes, Cloud et synchronisation, Sauvegardes, Outils, Système.',
+      'Les sauvegardes sont maintenant dans Paramètres ; les remises à zéro dans Paramètres › Système.',
+      'Système : version installée et bouton « Chercher une mise à jour ». Outils : données et place utilisée sur l’appareil.',
+    ],
+  },
+  {
     version: '1.3.2', date: '2026-12-11', items: [
       'Page d’installation dans la même composition que l’écran de connexion (photos des plats, panneau crème, bordeaux).',
       'Intérieur toujours au bordeaux de RESTO-1 : menu foncé teinté bordeaux et boutons bordeaux.',

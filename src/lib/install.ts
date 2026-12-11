@@ -134,3 +134,11 @@ export async function storageInfo() {
   try { const e = await navigator.storage?.estimate?.(); usage = e?.usage ?? 0; quota = e?.quota ?? 0; } catch { /* */ }
   return { persisted, usage, quota };
 }
+
+/** Cherche tout de suite une nouvelle version (Paramètres › Système). Renvoie vrai si une mise à jour arrive. */
+export async function checkForUpdate(): Promise<boolean> {
+  const reg = await navigator.serviceWorker?.getRegistration?.();
+  if (!reg) return false;
+  await reg.update();
+  return !!(reg.installing || reg.waiting);
+}
