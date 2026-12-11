@@ -192,7 +192,7 @@ try {
 
   // ---------- 6. Connexion, erreurs et blocage ----------
   await p.goto(URL_ + '#/compte');
-  await p.getByRole('button', { name: 'Se déconnecter' }).click();
+  await p.locator('main').getByRole('button', { name: 'Se déconnecter' }).click();
   await p.getByRole('button', { name: 'Se connecter' }).waitFor();
   await shot(p, '10-connexion');
   await p.getByLabel("Nom d'utilisateur").fill('patron');
@@ -234,7 +234,7 @@ try {
     await t.save('users', { id: 'u-vendeuse', username: 'soa', fullName: 'Soa Vendeuse', roleId: 'role-vendeur', active: true, passwordHash: await t.hashSecret('Provisoire1'), mustChangePassword: true });
   });
   await p.goto(URL_ + '#/compte');
-  await p.getByRole('button', { name: 'Se déconnecter' }).click();
+  await p.locator('main').getByRole('button', { name: 'Se déconnecter' }).click();
   await p.getByLabel("Nom d'utilisateur").fill('soa');
   await p.getByLabel('Mot de passe', { exact: true }).fill('Provisoire1');
   await p.getByRole('button', { name: 'Se connecter' }).click();
@@ -256,7 +256,7 @@ try {
   const loginAs = async (u, pwd) => {
     if (await p.getByRole('button', { name: 'Se connecter' }).count() === 0) {
       await p.goto(URL_ + '#/compte');
-      await p.getByRole('button', { name: 'Se déconnecter' }).click();
+      await p.locator('main').getByRole('button', { name: 'Se déconnecter' }).click();
     }
     await p.getByLabel("Nom d'utilisateur").fill(u);
     await p.getByLabel('Mot de passe', { exact: true }).fill(pwd);
@@ -627,7 +627,7 @@ try {
   await p.getByRole('button', { name: 'Confirmer la clôture' }).click();
   await p.getByText('Il y a un écart').waitFor();
   ok(true, 'clôture refusée sans explication de l’écart');
-  await p.getByRole('button', { name: 'Retour' }).click();
+  await p.getByRole('button', { name: 'Retour', exact: true }).click();
   await p.getByLabel(/^Remarque/).fill('Erreur de monnaie');
   await p.getByRole('button', { name: /^Clôturer la caisse/ }).click();
   await p.getByRole('button', { name: 'Confirmer la clôture' }).click();
@@ -1003,7 +1003,7 @@ try {
   ok(await p.getByTestId('restaurant-credits').locator('li').count() === 9 && N(await p.getByTestId('restaurant-credits').innerText()).includes('Visuel fourni par le restaurant'), 'Crédits photos : visuels fournis par le restaurant');
   ok(await p.getByTestId('photo-credits').locator('li').count() === 10 && cred.includes('lovarakotomalala') && cred.includes('CC BY-SA 4.0') && cred.includes('Ayshamarjana'), 'À propos : page « Crédits photos » avec les 10 photos, auteurs et licences');
   await p.goto(URL_ + '#/compte');
-  await p.getByRole('button', { name: 'Se déconnecter' }).click();
+  await p.locator('main').getByRole('button', { name: 'Se déconnecter' }).click();
   await p.getByTestId('login-banner').waitFor();
   const ban = N(await p.getByTestId('login-banner').innerText());
   ok(await p.getByTestId('login-contact').isVisible() && /contact :/i.test(N(await p.getByTestId('login-contact').innerText())), 'écran de connexion : ligne « Contact : … Adresse : … » visible');
@@ -1093,6 +1093,82 @@ try {
     ok(N(await ip.getByTestId('cloud-join').innerText()).includes('Adresse e-mail invalide'), 'relier au cloud : un identifiant local à la place de l’e-mail est refusé avec un message clair');
     await b.close();
   }
+
+  // ---------- 22. Habillage commun avec TSENA-1 : menu groupé, voyant de synchro, notifications, Retour, nouveautés ----------
+  ({ ctx, p } = await open());
+  await p.goto(URL_);
+  if (await p.getByRole('button', { name: 'Se connecter' }).count()) {
+    await p.getByLabel("Nom d'utilisateur").fill('patron');
+    await p.getByLabel('Mot de passe', { exact: true }).fill('Nouveau2026');
+    await p.getByRole('button', { name: 'Se connecter' }).click();
+  }
+  await p.locator('.sidebar').waitFor();
+  const groups = await p.locator('.sidebar .nav-group').allInnerTexts();
+  ok(groups.join('|') === 'Ventes|Argent|Menus|Analyse|Administration', `menu latéral groupé comme TSENA-1 (${groups.join(', ')})`);
+  const meTxt = N(await p.locator('.sidebar .me').innerText());
+  ok(meTxt.includes('Rado') && N(await p.locator('.sidebar .me-role').innerText()).length > 3 && await p.locator('.sidebar').getByRole('button', { name: 'Se déconnecter' }).isVisible(), `pied du menu : nom, rôle, « Se déconnecter » (${meTxt.replace(/\n/g, ' / ')})`);
+  const pill = p.locator('.sidebar').getByTestId('sync-pill');
+  ok(/sync-(off|ok|syncing|offline|error)/.test(await pill.getAttribute('class')) && (await pill.innerText()).length > 3, `voyant de synchronisation dans le menu (${N(await pill.innerText())})`);
+  ok(await p.locator('.topbar').isHidden() && await p.locator('.bottomnav').isHidden(), 'ordinateur : pas de barre du haut ni du bas (tout est dans le menu latéral)');
+  // Notifications : la cloche compte, la page liste, « Plus tard » reporte.
+  await p.evaluate(async () => { const t = window.__resto1; await t.setMeta('notifSnooze', {}); await t.setMeta('notifHidden', {}); await t.setMeta('lastFileBackup', null); await t.setMeta('lastCloudCopy', null); });
+  await p.goto(URL_ + '#/notifications');
+  await p.getByRole('heading', { name: 'Notifications' }).waitFor();
+  const nb = await p.locator('main [data-testid=notif]').count();
+  const bell = N(await p.locator('.sidebar').getByTestId('notif-bell').getAttribute('aria-label'));
+  ok(nb >= 1 && bell === `Notifications (${nb})` && N(await p.locator('main').innerText()).includes('Aucune sauvegarde hors de l’appareil'), `page Notifications : ${nb} notification(s), même nombre sur la cloche, sauvegarde manquante signalée`);
+  await shot(p, '50-notifications');
+  const first = p.locator('main [data-testid=notif]').filter({ hasText: 'sauvegarde' }).first();
+  await first.getByRole('button', { name: 'Plus tard' }).click();
+  await first.getByRole('button', { name: 'Demain 8 h' }).click();
+  await p.getByRole('heading', { name: /Reportées/ }).waitFor();
+  const bell2 = N(await p.locator('.sidebar').getByTestId('notif-bell').getAttribute('aria-label'));
+  ok(bell2 === `Notifications (${nb - 1})`, `« Plus tard → Demain 8 h » : notification reportée, cloche mise à jour (${bell2})`);
+  await p.getByRole('button', { name: 'Réafficher' }).click();
+  // Bandeau en haut des pages, et lien « Ouvrir » → flèche « Retour ».
+  await p.locator('.sidebar').getByRole('link', { name: 'Accueil' }).click();
+  await p.getByTestId('notif-bar').waitFor();
+  ok(await p.getByTestId('notif-bar').locator('[data-testid=notif]').count() >= 1, 'accueil : bandeau des notifications en haut de la page');
+  await p.getByTestId('notif-bar').getByRole('link', { name: 'Ouvrir' }).first().click();
+  await p.locator('.back-bar').waitFor();
+  ok(N(await p.locator('.back-bar').innerText()).includes('Retour : Accueil'), 'arrivé par un lien : flèche « Retour : Accueil »');
+  await p.locator('.back-bar button').click();
+  await p.getByRole('heading', { name: 'Bonjour Rado' }).waitFor();
+  ok(await p.locator('.back-bar').count() === 0, '« Retour » ramène à l’accueil ; pas de flèche quand on vient du menu');
+  // Bandeau « Logiciel mis à jour » : une fois après la mise à jour, puis « Compris ».
+  await p.evaluate(async () => { await window.__resto1.setMeta('seenVersion', '1.2.6'); });
+  await p.getByTestId('updated-banner').waitFor();
+  ok(N(await p.getByTestId('updated-banner').innerText()).includes('Logiciel mis à jour — version 1.3.0') && await p.getByTestId('updated-banner').locator('li').count() >= 3, 'après une mise à jour : bandeau « Logiciel mis à jour » avec les nouveautés');
+  await shot(p, '51-menu-groupe-nouveautes');
+  await p.getByTestId('updated-banner').getByRole('button', { name: 'Compris' }).click();
+  await p.getByTestId('updated-banner').waitFor({ state: 'detached', timeout: 3000 }).catch(() => {});
+  await p.reload(); await p.getByRole('heading', { name: 'Bonjour Rado' }).waitFor();
+  ok(await p.getByTestId('updated-banner').count() === 0, '« Compris » : le bandeau ne revient plus, même après rechargement');
+  await ctx.close();
+  // Téléphone : barre du haut (menu, cloche, voyant), barre du bas avec 4 raccourcis + Menu, menu latéral qui glisse.
+  ({ ctx, p } = await open({ width: 390, height: 844 }));
+  await p.goto(URL_);
+  await p.getByRole('heading', { name: 'Bonjour Rado' }).waitFor();
+  ok(await p.locator('.topbar').isVisible() && await p.locator('.topbar').getByTestId('sync-pill').isVisible() && await p.locator('.topbar').getByTestId('notif-bell').isVisible(), 'téléphone : barre du haut avec menu, cloche et voyant de synchro');
+  ok(await p.locator('.bottomnav a').count() === 4 && await p.locator('.bottomnav').getByRole('button', { name: 'Menu' }).isVisible(), 'téléphone : barre du bas avec 4 raccourcis + « Menu »');
+  ok(!(await p.locator('.sidebar').evaluate((el) => el.getBoundingClientRect().right > 0)), 'téléphone : menu latéral caché au départ');
+  await p.locator('.bottomnav').getByRole('button', { name: 'Menu' }).click();
+  await p.waitForTimeout(350);
+  ok(await p.locator('.sidebar').evaluate((el) => el.getBoundingClientRect().left >= 0) && await p.locator('.scrim').isVisible(), 'téléphone : « Menu » ouvre le menu complet');
+  await shot(p, '52-telephone-menu');
+  await p.locator('.sidebar').getByRole('link', { name: 'Versements' }).click();
+  await p.waitForTimeout(350);
+  ok(p.url().endsWith('#/versements') && await p.locator('.scrim').count() === 0, 'téléphone : choisir une rubrique ferme le menu');
+  await shot(p, '53-telephone-versements');
+  // Hors connexion : l'application reste utilisable, le voyant l'indique.
+  await ctx.setOffline(true);
+  await p.evaluate(() => window.dispatchEvent(new Event('offline')));
+  await p.goto(URL_ + '#/caisse').catch(() => {});
+  await p.waitForTimeout(500);
+  const offTxt = N(await p.locator('.topbar').getByTestId('sync-pill').getAttribute('aria-label'));
+  ok(p.url().endsWith('#/caisse') && await p.locator('main h1').count() > 0 && offTxt.startsWith('Synchronisation : Hors ligne'), `hors connexion : la caisse s’ouvre, le voyant indique « ${offTxt} »`);
+  await ctx.setOffline(false);
+  await ctx.close();
 } catch (e) {
   console.log('FAIL ' + (e?.message ?? e)); fail++;
 } finally {

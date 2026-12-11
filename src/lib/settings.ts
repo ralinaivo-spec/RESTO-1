@@ -100,6 +100,10 @@ export function useApplyAppearance() {
       // Fond de la navigation et de l'écran de connexion : la couleur du restaurant, assombrie.
       const deep = dark ? mix(brand, '#0d0a0b', 0.55) : mix(brand, '#000000', 0.22);
       root.style.setProperty('--brand-deep', deep);
+      // Menu latéral et barre du haut (comme TSENA-1) : un ton riche de la couleur du restaurant.
+      root.style.setProperty('--nav-bg', mix(brand, '#000000', dark ? 0.5 : 0.34));
+      root.style.setProperty('--nav-bg-2', dark ? mix(brand, '#000000', 0.2) : brand);
+      root.style.setProperty('--nav-glow', mix(brand, '#ffffff', 0.35));
       document.querySelector('meta[name=theme-color]')?.setAttribute('content', deep);
     };
     apply();

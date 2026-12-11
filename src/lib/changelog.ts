@@ -1,0 +1,27 @@
+// Nouveautés de chaque version : affichées une fois après la mise à jour (bandeau « Logiciel mis à jour »,
+// comme TSENA-1). La plus récente en premier.
+export interface Release { version: string; date: string; items: string[] }
+
+export const CHANGELOG: Release[] = [
+  {
+    version: '1.3.0', date: '2026-12-11', items: [
+      'Nouvelle présentation commune avec TSENA-1 : menu groupé par rubriques, barre du haut et du bas sur téléphone.',
+      'Voyant de synchronisation détaillé (synchronisé, en cours, hors ligne, erreur, nombre de modifications en attente).',
+      'Cloche et page Notifications : caisse non clôturée, menu du jour à préparer, semaine à verser, sauvegarde en retard.',
+      'Flèche « Retour » vers l’écran précédent et ce bandeau des nouveautés après chaque mise à jour.',
+    ],
+  },
+  { version: '1.2.6', date: '2026-12-10', items: ['Écrans d’entrée : photos des plats du restaurant.'] },
+];
+
+const num = (v: string) => v.split(/[.-]/).slice(0, 3).map((x) => Number(x) || 0);
+/** a > b (versions « 1.2.6 »). */
+export function newer(a: string, b: string) {
+  const x = num(a), y = num(b);
+  for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] > y[i];
+  return false;
+}
+/** Nouveautés arrivées depuis la version `since` (exclue) jusqu'à `current` (incluse). */
+export function newsSince(since: string, current: string): string[] {
+  return CHANGELOG.filter((r) => newer(r.version, since) && !newer(r.version, current)).flatMap((r) => r.items);
+}
