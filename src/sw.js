@@ -77,7 +77,10 @@ self.addEventListener('fetch', (event) => {
   }
   // Fichiers de l'application : cache d'abord, sinon réseau (et mise en cache).
   event.respondWith((async () => {
-    const hit = await caches.match(req, { ignoreSearch: url.pathname.includes('/assets/') });
+    // Toujours le cache de CETTE version d'abord : pendant une mise à jour, l'ancien cache existe encore
+    // et caches.match() pourrait renvoyer l'ancien app.css / app.js (affichage de la version précédente).
+    const opts = { ignoreSearch: url.pathname.includes('/assets/') };
+    const hit = (await (await caches.open(APP_CACHE)).match(req, opts)) || (url.pathname.includes('/assets/') ? undefined : await caches.match(req, opts));
     if (hit) return hit;
     const res = await fetch(req);
     if (res.ok && url.pathname.includes('/assets/')) (await caches.open(APP_CACHE)).put(req, res.clone());

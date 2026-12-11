@@ -204,7 +204,7 @@ function Shell({ user, onRecoveryCode }: { user: User; onRecoveryCode: (code: st
   return (
     <div className={`shell ${open ? 'nav-open' : ''}`}>
       <aside className="sidebar" aria-label="Menu principal">
-        <a href="#/" className="brand" onClick={markMenuNav}><BrandMark /><span className={brandNameClass(c.name)} title={c.name}>{c.name}</span></a>
+        <a href="#/" className="brand" onClick={markMenuNav}><BrandMark /><span className={brandNameClass(c.name)} title={c.name} style={{ whiteSpace: "normal", overflow: "visible", textOverflow: "clip", overflowWrap: "anywhere" }}>{c.name}</span></a>
         <nav className="nav">
           {groups.map((g) => (
             <div key={g || 'main'} className="nav">
@@ -231,7 +231,7 @@ function Shell({ user, onRecoveryCode }: { user: User; onRecoveryCode: (code: st
       <div className="main">
         <header className="topbar">
           <button type="button" className="icon-btn" aria-label="Ouvrir le menu" onClick={() => setOpen(true)}><Icon name="menu" /></button>
-          <a href="#/" className="brand" onClick={markMenuNav}><BrandMark /><span className={brandNameClass(c.name)} title={c.name}>{c.name}</span></a>
+          <a href="#/" className="brand" onClick={markMenuNav}><BrandMark /><span className={brandNameClass(c.name)} title={c.name} style={{ whiteSpace: "normal", overflow: "visible", textOverflow: "clip", overflowWrap: "anywhere" }}>{c.name}</span></a>
           <NotifBell />
           <SyncPill />
         </header>

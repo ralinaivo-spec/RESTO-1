@@ -4,6 +4,12 @@ export interface Release { version: string; date: string; items: string[] }
 
 export const CHANGELOG: Release[] = [
   {
+    version: '1.3.9', date: '2026-12-11', items: [
+      'Menu : le nom du restaurant reste affiché en entier, même juste après une mise à jour.',
+      'Mise à jour plus sûre : l’application n’utilise plus l’ancienne mise en page gardée en mémoire.',
+    ],
+  },
+  {
     version: '1.3.8', date: '2026-12-11', items: [
       'Utilisateurs : un compte créé en double sur deux appareils (même identifiant) est fusionné automatiquement, sans rien effacer ; le mot de passe du compte réellement utilisé est gardé.',
       'Menu : le nom du restaurant est toujours affiché en entier, même long.',
