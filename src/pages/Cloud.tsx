@@ -1,11 +1,11 @@
 // Synchronisation en ligne : relier l'appareil au cloud du restaurant, état, envoi en attente, historique.
 import { useState } from 'react';
 import { audit, useCan } from '../lib/auth';
-import { useMeta } from '../lib/db';
+import { get, save, useMeta, useTable, type BaseRecord, type TableName } from '../lib/db';
 import { CLOUD_EMAIL, CLOUD_KEY, CLOUD_URL } from '../lib/cloudDefaults';
 import { frDateTime } from '../lib/format';
 import { perm } from '../lib/permissions';
-import { connectCloud, disconnectCloud, syncNow, useSyncStatus, type SyncLogLine } from '../lib/sync';
+import { connectCloud, disconnectCloud, repairSync, syncNow, useSyncStatus, type DeviceRec, type SyncLogLine } from '../lib/sync';
 import { Icon } from '../ui/icons';
 import { Badge, Card, Notice, PasswordInput, Sheet, TextInput, toast, useAction } from '../ui/kit';
 
@@ -74,6 +74,9 @@ export function CloudTab() {
           </div>
         ) : <Notice>Cet appareil n’est pas relié au cloud. Demandez à un responsable de le relier.</Notice>}
       </Card>
+      {cloud && <ConflictsCard />}
+      {cloud && <DevicesCard />}
+      {cloud && manage && <RepairCard />}
       <Card title="Travailler sans Internet" icon="info">
         <p className="small">Tout est d’abord enregistré sur l’appareil : vous pouvez vendre et saisir sans connexion. Les modifications attendent dans une file d’envoi et partent toutes seules au retour d’Internet. Les modifications des différents appareils sont fusionnées information par information, sans doublon.</p>
       </Card>
@@ -116,5 +119,107 @@ export function CloudBanner() {
         <CloudJoinForm onDone={() => { audit('sync.connect', 'Appareil relié au cloud', 'medium'); setOpen(false); }} />
       </Sheet>}
     </div>
+  );
+}
+
+// ---------- Repris de TSENA-1 : conflits avec « Rétablir », appareils reliés, réparation ----------
+const TBL: Record<string, string> = {
+  sales: 'Vente', expenses: 'Dépense', payouts: 'Versement', closings: 'Journée de caisse', menuItems: 'Menu', menuTypes: 'Type de menu', dayMenus: 'Menu du jour',
+  expenseCategories: 'Catégorie', users: 'Utilisateur', roles: 'Rôle', settings: 'Paramètres',
+};
+const FLD: Record<string, string> = {
+  name: 'nom', price: 'prix', active: 'actif', order: 'ordre', typeId: 'type', photo: 'photo', lines: 'plats', total: 'total', amount: 'montant', note: 'note',
+  description: 'description', qty: 'quantité', unitPrice: 'prix unitaire', categoryId: 'catégorie', fullName: 'nom', roleId: 'rôle', email: 'e-mail', status: 'état',
+  counted: 'montant compté', gap: 'écart', receivedBy: 'reçu par', permissions: 'droits', deleted: 'suppression',
+};
+const show = (v: any): string => {
+  if (v == null || v === '') return '(vide)';
+  if (typeof v === 'boolean') return v ? 'Oui' : 'Non';
+  if (typeof v === 'number') return v.toLocaleString('fr-FR');
+  if (Array.isArray(v)) return `${v.length} élément(s)`;
+  if (typeof v === 'object') return JSON.stringify(v).slice(0, 80);
+  return String(v).slice(0, 120);
+};
+const recLabel = (tbl: string, id: string) => {
+  const r = get<any>(tbl as TableName, id);
+  return r ? (r.number || r.name || r.fullName || r.description || r.date || id.slice(0, 8)) : `${id.slice(0, 8)} (supprimé)`;
+};
+const devName = (id?: string) => (id ? get<DeviceRec>('devices', id)?.name || 'autre appareil' : '');
+
+interface ConflictRec extends BaseRecord { tbl: string; recId: string; field: string; kept: any; lost: any; keptBy?: string; lostBy?: string; keptDev?: string; lostDev?: string; keptAt: string; lostAt: string; resolved?: boolean; resolution?: string }
+
+function ConflictsCard() {
+  const can = useCan();
+  const rows = useTable<ConflictRec>('syncConflicts');
+  const [showAll, setShowAll] = useState(false);
+  const open = rows.filter((c) => !c.resolved).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  const done = rows.filter((c) => c.resolved).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, 20);
+  const list = showAll ? [...open, ...done] : open;
+  const admin = can(perm('sync', 'edit')) || can(perm('company', 'edit'));
+  const close = (c: ConflictRec, resolution: string) => save('syncConflicts', { id: c.id, resolved: true, resolution });
+  return (
+    <Card title="Conflits de synchronisation" icon="alert" actions={done.length > 0 ? <button className="btn btn-ghost btn-sm" onClick={() => setShowAll(!showAll)}>{showAll ? 'Masquer les conflits réglés' : 'Voir aussi les conflits réglés'}</button> : undefined}>
+      <p className="small muted">Quand la même information est modifiée sur deux appareils avant la synchronisation, la modification la plus récente est gardée partout. L’autre valeur n’est pas perdue : elle est notée ici et peut être rétablie.</p>
+      {list.length === 0 ? <Notice kind="ok">Aucun conflit à vérifier : toutes les modifications ont été fusionnées.</Notice> : (
+        <div className="list" data-testid="conflicts">
+          {list.map((c) => {
+            const scalar = c.lost == null || typeof c.lost !== 'object';
+            return (
+              <div key={c.id} className="list-item static" style={{ alignItems: 'flex-start', opacity: c.resolved ? 0.6 : 1 }}>
+                <div className="li-main">
+                  <div className="li-title">{TBL[c.tbl] ?? c.tbl} {recLabel(c.tbl, c.recId)} — {FLD[c.field] ?? c.field}</div>
+                  <div className="small">Gardé : <b>{show(c.kept)}</b> <span className="muted">({c.keptBy || '?'}{c.keptDev ? `, ${devName(c.keptDev)}` : ''}, {frDateTime(c.keptAt)})</span></div>
+                  <div className="small">Écarté : <b>{show(c.lost)}</b> <span className="muted">({c.lostBy || '?'}{c.lostDev ? `, ${devName(c.lostDev)}` : ''}, {frDateTime(c.lostAt)})</span></div>
+                  {c.resolved && <div className="small muted">Réglé : {c.resolution}</div>}
+                </div>
+                {!c.resolved && admin && (
+                  <div className="row-wrap">
+                    {scalar && get(c.tbl as TableName, c.recId) && <button className="btn btn-ghost btn-sm" onClick={async () => {
+                      await save(c.tbl as TableName, { id: c.recId, [c.field]: c.lost });
+                      await close(c, `valeur écartée rétablie (${show(c.lost)})`);
+                      await audit('sync.restore', `${TBL[c.tbl] ?? c.tbl} ${recLabel(c.tbl, c.recId)} : ${FLD[c.field] ?? c.field} rétabli à « ${show(c.lost)} »`, 'medium');
+                      toast('Valeur rétablie');
+                    }}>Rétablir l’autre valeur</button>}
+                    <button className="btn btn-ghost btn-sm" onClick={() => close(c, 'valeur gardée confirmée')}>C’est bon</button>
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </Card>
+  );
+}
+
+function DevicesCard() {
+  const devices = useTable<DeviceRec>('devices');
+  const me = useMeta<string>('deviceId', '');
+  const list = [...devices].sort((a, b) => (b.lastSeen ?? '').localeCompare(a.lastSeen ?? ''));
+  return (
+    <Card title="Appareils reliés" icon="phone">
+      <p className="small muted">Les appareils qui se sont synchronisés avec le cloud du restaurant. Le nom de cet appareil se change dans « Mon compte ».</p>
+      {list.length === 0 ? <p className="small muted">Cet appareil apparaîtra ici après sa première synchronisation.</p> : (
+        <div className="list" data-testid="devices">
+          {list.map((d) => (
+            <div key={d.id} className="list-item static">
+              <div className="li-main"><div className="li-title">{d.name || 'Appareil sans nom'}{d.id === me ? ' — cet appareil' : ''}</div>
+                <div className="li-sub">{d.lastSeen ? `vu le ${frDateTime(d.lastSeen)}` : ''}{d.version ? ` · version ${d.version}` : ''}</div></div>
+            </div>
+          ))}
+        </div>
+      )}
+    </Card>
+  );
+}
+
+function RepairCard() {
+  const a = useAction();
+  return (
+    <Card title="Réparer la synchronisation" icon="refresh">
+      <p className="small muted">Renvoie toutes les fiches de cet appareil et retélécharge tout le cloud. À utiliser si un appareil semble ne pas avoir les mêmes données que les autres. Rien n’est effacé : tout est fusionné comme d’habitude.</p>
+      <div><button className="btn btn-ghost" disabled={a.busy} onClick={() => a.run(async () => { await repairSync(); await audit('sync.repair', 'Resynchronisation complète de l’appareil', 'low'); toast('Synchronisation réparée : tout est à jour'); })}><Icon name="refresh" /> {a.busy ? 'Réparation en cours…' : 'Tout resynchroniser'}</button></div>
+      {a.error && <Notice kind="error">{a.error}</Notice>}
+    </Card>
   );
 }

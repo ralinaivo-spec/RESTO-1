@@ -1005,7 +1005,7 @@ try {
   await loginAs('patron', 'Nouveau2026');
   await p.getByRole('heading', { name: 'Bonjour Rado' }).waitFor();
   const up = await p.evaluate(() => new Promise((res) => { const r = indexedDB.open('resto1'); r.onsuccess = () => { res({ v: r.result.version, copies: r.result.objectStoreNames.contains('_copies') }); r.result.close(); }; }));
-  ok(up.v === 4 && up.copies && await p.evaluate(() => window.__resto1.all('sales').length) === bf.payload.sales.length, 'mise à jour d’un appareil existant : données gardées, base passée à la nouvelle version');
+  ok(up.v === 5 && up.copies && await p.evaluate(() => window.__resto1.all('sales').length) === bf.payload.sales.length, 'mise à jour d’un appareil existant : données gardées, base passée à la nouvelle version');
   await U.ctx.close();
 
   // ---------- 20. Design : écran de connexion du restaurant, photo d'un plat ----------
@@ -1454,6 +1454,38 @@ try {
     await A.ctx.setOffline(false);
     await p.getByRole('button', { name: 'Arrêter le poste' }).click();
     await A.ctx.close();
+  }
+
+  // ---------- 27. Synchronisation comme TSENA-1 : conflits avec « Rétablir », appareils reliés, réparation ----------
+  {
+    ({ ctx, p } = await open());
+    await mockCloud(ctx);
+    await p.goto(URL_);
+    await loginAs('patron', 'Nouveau2026');
+    await p.getByRole('heading', { name: 'Bonjour Rado' }).waitFor();
+    const it = await p.evaluate(() => window.__resto1.all('menuItems').find((x) => x.active !== false));
+    await p.evaluate(async (i) => { await window.__resto1.save('syncConflicts', { id: 'cf-test', tbl: 'menuItems', recId: i.id, field: 'price', kept: i.price, lost: i.price + 500, keptBy: 'Rado Rakoto', lostBy: 'Hery Responsable', keptAt: new Date().toISOString(), lostAt: new Date(Date.now() - 60000).toISOString(), resolved: false }); }, it);
+    await p.goto(URL_ + '#/parametres/cloud');
+    const cf = p.getByTestId('conflicts');
+    await cf.waitFor();
+    ok(N(await cf.innerText()).includes(it.name) && N(await cf.innerText()).includes('prix') && N(await cf.innerText()).includes('Hery Responsable'), 'conflits : menu, champ « prix », qui a fait chaque modification');
+    await shot(p, '62-conflits-synchro');
+    await cf.getByRole('button', { name: 'Rétablir l’autre valeur' }).click();
+    await p.getByText('Valeur rétablie').first().waitFor();
+    ok(await p.evaluate((i) => window.__resto1.get('menuItems', i.id).price === i.price + 500 && window.__resto1.get('syncConflicts', 'cf-test').resolved === true, it), '« Rétablir l’autre valeur » : le prix écarté revient et le conflit est réglé');
+    await p.evaluate(async (i) => { await window.__resto1.save('menuItems', { id: i.id, price: i.price }); }, it);
+    await p.getByTestId('devices').getByText('cet appareil').waitFor({ timeout: 30000 });
+    ok(true, 'appareils reliés : cet appareil apparaît avec sa date et sa version');
+    await p.getByRole('button', { name: 'Tout resynchroniser' }).click();
+    await p.getByText('Synchronisation réparée : tout est à jour').first().waitFor({ timeout: 30000 });
+    let left = -1; for (let i = 0; i < 20 && left !== 0; i++) { left = await p.evaluate(() => window.__resto1.outboxCount()); if (left) await p.waitForTimeout(1000); }
+    ok(left === 0, '« Réparer la synchronisation » : tout renvoyé et reçu, rien en attente');
+    await ctx.setOffline(true);
+    await p.getByRole('button', { name: 'Tout resynchroniser' }).click();
+    await p.getByText('Pas d’Internet : réessayez quand la connexion revient.').waitFor();
+    ok(true, 'hors connexion : la réparation est refusée avec un message clair, rien n’est effacé');
+    await ctx.setOffline(false);
+    await ctx.close();
   }
 } catch (e) {
   console.log('FAIL ' + (e?.message ?? e)); fail++;

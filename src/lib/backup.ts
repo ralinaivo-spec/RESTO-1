@@ -16,7 +16,7 @@ export interface BackupFile { app: typeof APP_ID; format: 1; createdAt: string; 
 export interface Counts { total: number; sales: number; expenses: number; payouts: number; closings: number; menuItems: number; users: number }
 
 /** Tables jamais remises en arrière par une restauration : la trace de ce qui s'est passé. */
-const KEEP: TableName[] = ['audit', 'logins', 'syncConflicts', 'printStations', 'printJobs'];
+const KEEP: TableName[] = ['audit', 'logins', 'syncConflicts', 'printStations', 'printJobs', 'devices'];
 /** Remise à zéro des opérations : ce qui est effacé (comptes, menus, catégories et paramètres sont gardés). */
 export const OPERATION_TABLES: TableName[] = ['sales', 'expenses', 'closings', 'payouts', 'dayMenus'];
 

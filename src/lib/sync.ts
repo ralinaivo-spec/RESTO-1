@@ -1,7 +1,7 @@
 // Synchronisation avec le cloud (Supabase), reprise de TSENA-1 : envoie les modifications locales,
 // récupère celles des autres appareils. Toutes les 15 s, et juste après chaque saisie.
 import { useSyncExternalStore } from 'react';
-import { all, applyRemote, getMeta, outboxClear, outboxCount, outboxEntries, getRaw, save, setMeta, setWriteHook, type BaseRecord, type SyncConflictLog } from './db';
+import { all, applyRemote, get, getMeta, outboxClear, outboxCount, outboxEntries, getRaw, requeueAll, save, setMeta, setWriteHook, type BaseRecord, type SyncConflictLog } from './db';
 
 export interface CloudConfig {
   url: string;
@@ -201,6 +201,7 @@ export async function syncNow(): Promise<void> {
       })));
     }
 
+    await registerDevice();
     if (sent || received || conflicts.length) await logSync({ sent, received, conflicts: conflicts.length });
     setStatus({ state: 'ok', pending: await outboxCount(), lastSync: new Date().toISOString(), error: undefined });
   } catch (e: any) {
@@ -233,4 +234,27 @@ export function startSync() {
   document.addEventListener('visibilitychange', () => { if (!document.hidden) syncNow(); });
   setInterval(syncNow, INTERVAL);
   syncNow();
+}
+
+// ---------- Appareils reliés (comme TSENA-1) : nom et dernière présence, mis à jour au plus une fois par heure ----------
+export interface DeviceRec extends BaseRecord { name?: string; lastSeen?: string; version?: string }
+async function registerDevice() {
+  const me = getMeta<string>('deviceId', '');
+  if (!me) return;
+  const mine = get<DeviceRec>('devices', me);
+  const name = getMeta<string>('deviceName', '');
+  if (mine && mine.name === name && mine.version === __APP_VERSION__ && Date.now() - Date.parse(mine.lastSeen ?? '') < 3600_000) return;
+  await save('devices', { id: me, name, lastSeen: new Date().toISOString(), version: __APP_VERSION__ });
+}
+
+/** Réparer la synchronisation : renvoie toutes les fiches de cet appareil et retélécharge tout le cloud.
+ *  Rien n'est effacé : les fiches sont fusionnées champ par champ, comme d'habitude. */
+export async function repairSync() {
+  if (!getCloud()) throw new Error('Cet appareil n’est pas relié au cloud.');
+  if (!navigator.onLine) throw new Error('Pas d’Internet : réessayez quand la connexion revient.');
+  while (running) await new Promise((r) => setTimeout(r, 200));
+  await requeueAll();
+  await setMeta('lastRev', 0);
+  await syncNow();
+  if (status.state === 'error') throw new Error(status.error ?? 'La synchronisation a échoué.');
 }

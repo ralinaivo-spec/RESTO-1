@@ -83,7 +83,7 @@ export function computeNotifications(d: {
   }
   if (d.allowed(perm('sync', 'view'))) {
     const n = d.conflicts.filter((c) => !c.resolved).length;
-    if (n) out.push({ id: 'conflits', level: 'important', title: `${n} conflit(s) de synchronisation à vérifier`, href: '#/parametres' });
+    if (n) out.push({ id: 'conflits', level: 'important', title: `${n} conflit(s) de synchronisation à vérifier`, href: '#/parametres/cloud' });
   }
   if (d.allowed(perm('backup', 'view'))) {
     const last = [d.lastFile, d.lastCloud].filter(Boolean).sort().pop() as string | undefined;

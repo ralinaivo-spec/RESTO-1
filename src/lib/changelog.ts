@@ -4,6 +4,13 @@ export interface Release { version: string; date: string; items: string[] }
 
 export const CHANGELOG: Release[] = [
   {
+    version: '1.3.6', date: '2026-12-11', items: [
+      'Cloud et synchronisation : conflits à vérifier, avec « Rétablir l’autre valeur » ou « C’est bon ».',
+      'Liste des appareils reliés au cloud du restaurant (nom, dernière présence, version).',
+      'Bouton « Réparer la synchronisation » : tout renvoyer et tout retélécharger, sans rien effacer.',
+    ],
+  },
+  {
     version: '1.3.5', date: '2026-12-11', items: [
       'Restaurer une sauvegarde « en complétant » (par défaut) : seules les fiches manquantes reviennent, rien d’existant n’est écrasé.',
       'Avant de restaurer : liste des actions faites depuis la sauvegarde, et choix « Revenir exactement » si besoin.',
