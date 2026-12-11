@@ -7,7 +7,7 @@ import { frDate, money, ymd } from '../lib/format';
 import { sellable, type DayMenu, type MenuItem, type MenuType } from '../lib/menus';
 import { perm } from '../lib/permissions';
 import { defaultTarget, printTo, saleTicketDoc } from '../lib/print';
-import { addToCart, cartTotal, createSale, deviceCode, isDayClosed, parseQty, setLineQty, setLinePrice, type CartLine, type Sale } from '../lib/sales';
+import { addToCart, cartTotal, createSale, deviceCode, usedDeviceCodes, isDayClosed, parseQty, setLineQty, setLinePrice, type CartLine, type Sale } from '../lib/sales';
 import { useCompany } from '../lib/settings';
 import { Icon } from '../ui/icons';
 import { DishPhoto } from '../ui/dish';
@@ -28,6 +28,10 @@ export function PosPage() {
   const dayMenus = useTable<DayMenu>('dayMenus');
   useTable('closings');
   useMeta('deviceCode', '');
+  const myId = useMeta<string>('deviceId', '');
+  const devTable = useTable<{ id: string; name?: string; code?: string; createdAt: string; updatedAt: string }>('devices');
+  const salesTable = useTable<Sale>('sales');
+  const codeDup = useMemo(() => usedDeviceCodes(myId, devTable, salesTable).get(deviceCode()), [myId, devTable, salesTable]);
   const groups = useMemo(() => sellable(date, dayMenus.find((d) => d.date === date), items.slice().sort((a, b) => a.order - b.order), types.slice().sort((a, b) => a.order - b.order)), [date, dayMenus, items, types]);
   const [typeId, setTypeId] = useState<string>('all');
   const [cart, setCart] = useState<CartLine[]>([]);
@@ -107,10 +111,11 @@ export function PosPage() {
   return (
     <div className="page pos">
       <header className="page-head row-between">
-        <div><h1>Caisse</h1><p className="muted">{frDate(date + 'T12:00:00')} · tickets {deviceCode()}-…</p></div>
+        <div><h1>Caisse</h1><p className="muted">{frDate(date + 'T12:00:00')} · tickets <strong data-testid="pos-code">{deviceCode()}-…</strong></p></div>
         {can(perm('sales', 'view')) && <a className="btn btn-ghost" href="#/ventes"><Icon name="receipt" /> Ventes du jour</a>}
       </header>
       {canPay && <div className="card pos-find"><TicketFinder compact /><span className="small muted">Client qui apporte son ticket : tapez le numéro imprimé en grand, puis Entrée.</span></div>}
+      {codeDup && <Notice kind="warn"><span data-testid="pos-code-dup">La lettre de ticket <strong>{deviceCode()}</strong> est aussi utilisée par « {codeDup} » : changez-la dans <a href="#/parametres/imprimantes">Paramètres › Imprimantes</a> pour ne pas avoir deux tickets identiques.</span></Notice>}
       {closed && <Notice kind="warn">La caisse d’aujourd’hui est clôturée : aucune vente ne peut être ajoutée tant qu’un responsable ne l’a pas rouverte.</Notice>}
       {!groups.length ? (
         <Notice kind="warn">Le menu du jour n’est pas encore composé : rien à vendre pour l’instant.{' '}

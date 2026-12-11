@@ -239,14 +239,15 @@ export function startSync() {
 }
 
 // ---------- Appareils reliés (comme TSENA-1) : nom et dernière présence, mis à jour au plus une fois par heure ----------
-export interface DeviceRec extends BaseRecord { name?: string; lastSeen?: string; version?: string }
+export interface DeviceRec extends BaseRecord { name?: string; lastSeen?: string; version?: string; code?: string }
 async function registerDevice() {
   const me = getMeta<string>('deviceId', '');
   if (!me) return;
   const mine = get<DeviceRec>('devices', me);
   const name = getMeta<string>('deviceName', '');
-  if (mine && mine.name === name && mine.version === __APP_VERSION__ && Date.now() - Date.parse(mine.lastSeen ?? '') < 3600_000) return;
-  await save('devices', { id: me, name, lastSeen: new Date().toISOString(), version: __APP_VERSION__ });
+  const code = getMeta<string>('deviceCode', '') || undefined; // lettre des tickets : sert à proposer une lettre libre aux autres appareils
+  if (mine && mine.name === name && mine.code === code && mine.version === __APP_VERSION__ && Date.now() - Date.parse(mine.lastSeen ?? '') < 3600_000) return;
+  await save('devices', { id: me, name, lastSeen: new Date().toISOString(), version: __APP_VERSION__, ...(code ? { code } : {}) });
 }
 
 /** Réparer la synchronisation : renvoie toutes les fiches de cet appareil et retélécharge tout le cloud.

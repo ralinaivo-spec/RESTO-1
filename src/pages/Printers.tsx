@@ -13,6 +13,7 @@ import { getCloud } from '../lib/sync';
 import { useCan } from '../lib/auth';
 import { perm } from '../lib/permissions';
 import { frDateTime } from '../lib/format';
+import { checkDeviceCode, deviceCode, proposeDeviceCode, usedDeviceCodes, type Sale } from '../lib/sales';
 import { Icon } from '../ui/icons';
 import { Badge, Card, Notice, Select, Sheet, TextInput, Toggle, toast } from '../ui/kit';
 
@@ -56,6 +57,7 @@ export function PrintersTab() {
           </div>
         </div>
       </Card>
+      <DeviceCodeCard />
       <Card title="À chaque vente" icon="receipt">
         <Toggle label="Imprimer le ticket automatiquement après chaque vente" checked={!!auto} onChange={(v) => setMeta('printAuto', v)}
           hint="Sur l’imprimante par défaut de cet appareil. Sinon, un bouton « Imprimer le ticket » s’affiche après chaque vente." />
@@ -262,6 +264,55 @@ function PrintHistory() {
             <button className="btn btn-ghost btn-sm" onClick={() => reprintLog(e).then((m) => toast(m), fail)}>Réimprimer</button>
           </div>
         ))}
+      </div>
+    </Card>
+  );
+}
+
+/**
+ * Lettre de cet appareil devant les numéros de ticket (T-245 tablette, P-245 téléphone) : deux appareils n'impriment
+ * jamais le même numéro, même hors connexion. Proposée automatiquement, libre parmi les appareils reliés au cloud.
+ */
+export function DeviceCodeCard() {
+  const can = useCan();
+  const me = useMeta<string>('deviceId', '');
+  const saved = useMeta<string>('deviceCode', '');
+  const name = useMeta<string>('deviceName', '');
+  const devices = useTable<{ id: string; name?: string; code?: string; createdAt: string; updatedAt: string }>('devices');
+  const sales = useTable<Sale>('sales');
+  const used = usedDeviceCodes(me, devices, sales);
+  const current = saved || deviceCode();
+  const [code, setCode] = useState(current);
+  const editable = can(perm('company', 'edit'));
+  const v = code.trim().toUpperCase();
+  const dupOf = used.get(v);
+  const curDup = used.get(current);
+  const others = [...used.entries()].filter(([c]) => c !== v);
+  const submit = async () => {
+    const err = checkDeviceCode(v);
+    if (err) return toast(err, 'error');
+    if (dupOf) return toast(`La lettre ${v} est déjà utilisée par « ${dupOf} ». Choisissez-en une autre.`, 'error');
+    await setMeta('deviceCode', v);
+    toast(`Lettre enregistrée : les prochains tickets de cet appareil seront ${v}-1, ${v}-2…`);
+  };
+  return (
+    <Card title="Lettre des tickets de cet appareil" icon="receipt">
+      <div data-testid="device-code-card" className="stack">
+        <p className="small muted">Chaque appareil qui prend des commandes a sa lettre, imprimée devant le numéro : <strong>T-245</strong> pour la tablette, <strong>P-245</strong> pour le téléphone. Ainsi deux tickets n’ont jamais le même numéro, même sans Internet. Les tickets déjà imprimés gardent leur numéro.</p>
+        <p>Tickets de cet appareil : <strong data-testid="device-code-current" className="code-big">{current}-…</strong>{!saved && <span className="small muted"> (proposée automatiquement, fixée à la première vente)</span>}</p>
+        {curDup && <Notice kind="warn"><span data-testid="device-code-dup">La lettre <strong>{current}</strong> est aussi utilisée par « {curDup} ». Donnez une autre lettre à l’un des deux appareils pour ne pas avoir deux tickets {current}-245.</span></Notice>}
+        {editable ? (
+          <form className="stack" onSubmit={(e) => { e.preventDefault(); submit(); }}>
+            <div className="row" style={{ gap: 8, alignItems: 'flex-end', flexWrap: 'wrap' }}>
+              <div style={{ width: 140 }}><TextInput label="Lettre (1 ou 2 caractères)" value={code} maxLength={2} autoComplete="off" autoCapitalize="characters" data-testid="device-code-input"
+                onChange={(e) => setCode(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 2))} /></div>
+              <button className="btn btn-primary" data-testid="device-code-save" disabled={!v || v === saved}>Utiliser cette lettre</button>
+              <button type="button" className="btn btn-ghost" data-testid="device-code-propose" onClick={() => setCode(proposeDeviceCode(name, used))}>Proposer une lettre libre</button>
+            </div>
+            {v && v !== current && dupOf && <Notice kind="warn"><span data-testid="device-code-dup-input">La lettre {v} est déjà utilisée par « {dupOf} ».</span></Notice>}
+          </form>
+        ) : <p className="small muted">Seul un responsable (droit « Société : modifier ») peut changer la lettre.</p>}
+        <p className="small muted" data-testid="device-code-others">{others.length ? <>Déjà prises par les autres appareils : {others.map(([c, n]) => `${c} (${n})`).join(', ')}.</> : 'Aucune autre lettre connue pour l’instant (les autres appareils apparaissent après leur synchronisation).'}{!getCloud() && ' Cet appareil n’est pas relié au cloud : la vérification ne voit que ses propres données.'}</p>
       </div>
     </Card>
   );

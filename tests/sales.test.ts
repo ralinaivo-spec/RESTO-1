@@ -21,7 +21,7 @@ ok(nextTicketNumber('C1', 0, []).number === 'C1-000001', 'premier ticket : C1-00
 ok(nextTicketNumber('C1', 244, []).number === 'C1-000245', 'compteur de l’appareil : C1-000245');
 const old = [{ number: 'C1-000300', kind: 'sale' as const }, { number: 'C2-000900', kind: 'sale' as const }, { number: 'C1-000999', kind: 'cancel' as const }];
 ok(nextTicketNumber('C1', 12, old).number === 'C1-000301', 'compteur perdu : reprend après le plus grand numéro déjà vendu (jamais deux fois le même)');
-ok(checkDeviceCode('C1') === null && checkDeviceCode('BAR') === null && checkDeviceCode('1C') !== null && checkDeviceCode('CAISSE') !== null, 'code de caisse : 1 à 4 caractères, commence par une lettre');
+ok(checkDeviceCode('C1') === null && checkDeviceCode('T') === null && checkDeviceCode('BAR') !== null && checkDeviceCode('1C') !== null && checkDeviceCode('t') !== null && checkDeviceCode('CAISSE') !== null, 'lettre de ticket : 1 ou 2 caractères majuscules, commence par une lettre');
 ok(defaultDeviceCode('k7x-91') === 'CK7', 'code de caisse par défaut tiré de l’appareil');
 
 // Récapitulatif et annulations

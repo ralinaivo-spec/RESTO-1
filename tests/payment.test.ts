@@ -69,7 +69,7 @@ import('../src/lib/print/doc').then(({ saleTicketDoc, layout }) => import('../sr
   const doc = saleTicketDoc({ ...order, number: 'C1-000245' } as any, DEFAULT_COMPANY);
   const rows = layout(doc, 32);
   const h = rows.find((r) => r.huge);
-  ok(!!h && h.s.trim() === 'N° 245' && h.s.length <= 10, 'ticket 58 mm : « N° 245 » en très grand, tient dans la largeur');
+  ok(!!h && h.s.trim() === 'N° C1-245' && h.s.length <= 10, 'ticket 58 mm : « N° C1-245 » en très grand, tient dans la largeur');
   ok(!rows.some((r) => r.qr), 'pas de code QR par défaut');
   const withQr = layout(saleTicketDoc({ ...order, number: 'C1-000245' } as any, { ...DEFAULT_COMPANY, ticket: { ...DEFAULT_COMPANY.ticket, showQr: true } }), 48);
   ok(withQr.some((r) => r.qr === 'C1-000245'), 'option « code QR » activée : le QR revient');

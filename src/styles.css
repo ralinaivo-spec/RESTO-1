@@ -694,3 +694,8 @@ a.list-item { text-decoration: none; color: inherit; }
 .pos-find { display: flex; flex-direction: row; flex-wrap: wrap; align-items: center; gap: 4px 16px; padding: 12px 16px; margin-bottom: 12px; }
 .pos-find .ticket-find { flex: 1 1 320px; max-width: 520px; }
 .pos-find > .small { flex: 1 1 200px; }
+/* 1.6.2 : lettres des appareils devant le numéro de ticket */
+.tf-letters { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 6px; }
+.tf-letters .chip { min-height: 40px; min-width: 48px; font-size: 1.1rem; font-weight: 800; }
+.pos-find .tf-letters { flex: 1 1 100%; margin-top: 0; }
+.code-big { font-size: 1.4rem; letter-spacing: .04em; color: var(--brand); }

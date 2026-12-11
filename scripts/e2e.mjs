@@ -443,7 +443,7 @@ try {
   await p.getByTestId('sale-done').waitFor();
   const sales1 = await p.evaluate(() => window.__resto1.all('sales'));
   const s1 = sales1[0];
-  ok(sales1.length === 1 && s1.total === 10500 && s1.cashGiven === 20000 && s1.lines.length === 2 && /^C[A-Z0-9]+-000001$/.test(s1.number) && s1.sellerName.startsWith('Soa'), `vente enregistrée : ticket ${s1?.number}, 10 500 Ar, reçu 20 000 Ar, vendeuse Soa`);
+  ok(sales1.length === 1 && s1.total === 10500 && s1.cashGiven === 20000 && s1.lines.length === 2 && /^[A-Z][A-Z0-9]?-000001$/.test(s1.number) && s1.sellerName.startsWith('Soa'), `vente enregistrée : ticket ${s1?.number}, 10 500 Ar, reçu 20 000 Ar, vendeuse Soa`);
   ok((await text(p)).includes(s1.number) && N(await p.locator('.ticket').innerText()).includes('Rendu'), 'après la vente : numéro du ticket et aperçu avec la monnaie rendue');
   await shot(p, '19-vente-enregistree');
   // Impression par la fenêtre du système (window.print remplacé pour le test)
@@ -1879,7 +1879,7 @@ try {
     ok(await p.getByRole('dialog', { name: 'Imprimer le ticket' }).isVisible().catch(() => false) || await p.getByText('Imprimer le ticket').first().isVisible(), 'commande : la fenêtre d’impression du ticket s’ouvre aussitôt');
     const tk = N(await p.locator('.sale-done').first().innerText() + ' ' + await p.locator('body').innerText());
     ok(tk.includes('COMMANDE - NON PAYÉE') && tk.includes('À PAYER') && tk.includes('Présentez ce ticket à la caisse') && tk.includes('Serveur : Tiana Serveur'), 'ticket : « COMMANDE - NON PAYÉE », « À PAYER », serveur, invitation à régler à la caisse');
-    const shortN = order.number.split('-')[1].replace(/^0+/, '');
+    const shortN = order.number.replace(/-0+/, '-');
     ok(await p.locator('.tk-qr svg').count() === 0, 'ticket : pas de code QR par défaut (pas de lecteur au restaurant)');
     const huge = p.locator('.ticket .tk-row.huge').first();
     ok(N(await huge.innerText()).trim() === 'N° ' + shortN && await huge.evaluate((e) => parseFloat(getComputedStyle(e).fontSize)) >= 30, `ticket : numéro « N° ${shortN} » en très grand en haut du ticket`);
@@ -2029,7 +2029,7 @@ try {
       const o3 = await p.evaluate(() => window.__resto1.all('sales').filter((s) => s.kind === 'sale').sort((a, b) => b.at.localeCompare(a.at))[0]);
       const s3 = o3.number.split('-')[1].replace(/^0+/, '');
       const big = N(await p.locator('.ticket .tk-row.huge').first().innerText()).trim();
-      ok(big === 'N° ' + s3, `${label} : ticket de commande avec « N° ${s3} » en très grand`);
+      ok(big === 'N° ' + o3.number.replace(/-0+/, '-'), `${label} : ticket de commande avec « ${big} » en très grand`);
       await p.keyboard.press('Escape'); await p.waitForTimeout(200); await p.keyboard.press('Escape'); await p.waitForTimeout(200);
       if (await p.getByRole('button', { name: 'Nouvelle vente' }).isVisible().catch(() => false)) await p.getByRole('button', { name: 'Nouvelle vente' }).click();
       const f = p.locator('.pos-find').getByTestId('ticket-find');
@@ -2050,6 +2050,141 @@ try {
       await p.evaluate(async ([t, k, sid]) => { const T = window.__resto1; await T.save('dayMenus', k.dm ?? { id: 'dm-' + t, deleted: true }); const s = T.get('sales', sid); await T.save('sales', { id: 'annul-' + sid, kind: 'cancel', number: s.number, date: s.date, at: new Date().toISOString(), lines: s.lines.map((l) => ({ ...l, qty: -l.qty, total: -l.total })), total: -s.total, cancelOf: s.id, reason: 'test', authorizedByName: 'Rado Rakoto' }); }, [today, keep, o3.id]);
       await ctx.close();
     }
+  }
+  // ---------- 35. Lettre de l'appareil devant le numéro : T-245 (tablette) et P-245 (téléphone hors connexion) ----------
+  {
+    const today = await (async () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; })();
+    const link = async (vp, dir, devName) => {
+      const D = await open(vp, mkdtempSync(join(tmpdir(), dir)));
+      await mockCloud(D.ctx);
+      p = D.p;
+      await p.goto(URL_);
+      await p.getByRole('heading', { name: 'Bienvenue dans RESTO-1' }).waitFor();
+      await p.getByRole('button', { name: /Relier cet appareil/ }).click();
+      await p.getByRole('button', { name: 'Réglages avancés (autre projet)' }).click();
+      await p.getByLabel('Adresse du projet').fill(CLOUD);
+      await p.getByLabel('E-mail du compte cloud du restaurant').fill('resto@test.mg');
+      await p.getByLabel('Mot de passe du compte cloud').fill('Cloud-2026!');
+      await p.getByRole('button', { name: 'Relier cet appareil' }).click();
+      await p.getByRole('button', { name: 'Se connecter' }).waitFor({ timeout: 20000 });
+      await loginAs('patron', 'Nouveau2026');
+      await p.getByRole('heading', { name: 'Bonjour Rado' }).waitFor();
+      await p.goto(URL_ + '#/compte');
+      await p.getByLabel("Nom de l'appareil").fill(devName);
+      await p.getByRole('button', { name: 'Enregistrer le nom' }).click();
+      await p.waitForFunction((n) => window.__resto1.getMeta('deviceName') === n, devName);
+      return D;
+    };
+    const syncHere = async () => { await p.goto(URL_ + '#/parametres/cloud'); await p.getByRole('button', { name: 'Synchroniser maintenant' }).click({ timeout: 5000 }).catch(() => {}); await p.waitForTimeout(800); };
+    // Tablette : lettre « T » proposée d'après son nom, enregistrée et envoyée au cloud
+    const Tb = await link({ width: 820, height: 1180 }, 'resto1-e2e-tab-', 'Tablette salle');
+    const takenBefore = [...cloud.rows.values()].filter((r) => r.tbl === 'devices').map((r) => (r.data ?? r).code).filter(Boolean);
+    await p.goto(URL_ + '#/parametres/imprimantes');
+    await p.getByTestId('device-code-card').waitFor();
+    const propT = N(await p.getByTestId('device-code-current').innerText()).trim();
+    ok(propT === 'T-…' && !takenBefore.includes('T'), `tablette « Tablette salle » : lettre proposée automatiquement « ${propT} » (lettres déjà prises : ${takenBefore.join(', ') || 'aucune'})`);
+    await p.getByTestId('device-code-save').click();
+    await p.waitForFunction(() => window.__resto1.getMeta('deviceCode') === 'T');
+    await p.getByTestId('device-code-card').scrollIntoViewIfNeeded();
+    await shot(p, '90-tablette-lettre-T');
+    let upT = false; for (let i = 0; i < 20 && !upT; i++) { upT = [...cloud.rows.values()].some((r) => r.tbl === 'devices' && JSON.stringify(r).includes('"code":"T"')); if (!upT) await syncHere(); }
+    ok(upT, 'la lettre T de la tablette est connue du cloud');
+    // Téléphone : T est refusé (déjà pris), P proposé
+    const Ph = await link({ width: 390, height: 844 }, 'resto1-e2e-tel2-', 'Téléphone serveur');
+    await p.waitForFunction(() => window.__resto1.all('devices').some((d) => d.code === 'T'), null, { timeout: 25000 });
+    await p.goto(URL_ + '#/parametres/imprimantes');
+    await p.getByTestId('device-code-card').waitFor();
+    const propP = N(await p.getByTestId('device-code-current').innerText()).trim();
+    ok(propP === 'P-…', `téléphone « Téléphone serveur » : lettre proposée « ${propP} »`);
+    ok(N(await p.getByTestId('device-code-others').innerText()).includes('T (Tablette salle)'), 'Paramètres › Imprimantes : « Déjà prises : T (Tablette salle) »');
+    await p.getByTestId('device-code-input').fill('t');
+    ok(await p.getByTestId('device-code-input').inputValue() === 'T' && await p.getByTestId('device-code-dup-input').isVisible(), 'taper « t » : mis en majuscule, avertissement « déjà utilisée par Tablette salle »');
+    await p.waitForFunction(() => !document.querySelector('.toast'), null, { timeout: 10000 }).catch(() => {});
+    await p.getByTestId('device-code-card').evaluate((e) => e.closest('.card')?.scrollIntoView({ block: 'start' }));
+    await shot(p, '91-telephone-lettre-doublon');
+    await p.getByTestId('device-code-save').click();
+    await p.waitForTimeout(400);
+    ok(await p.evaluate(() => window.__resto1.getMeta('deviceCode', '')) !== 'T', 'lettre en double refusée à l’enregistrement');
+    await p.getByTestId('device-code-input').fill('BAR');
+    ok((await p.getByTestId('device-code-input').inputValue()).length <= 2, '2 caractères au plus');
+    await p.getByTestId('device-code-propose').click();
+    ok(await p.getByTestId('device-code-input').inputValue() === 'P', '« Proposer une lettre libre » : P');
+    await p.getByTestId('device-code-save').click();
+    await p.waitForFunction(() => window.__resto1.getMeta('deviceCode') === 'P');
+    // Doublon arrivé par la synchronisation (deux appareils réglés hors connexion) : avertissement dans la Caisse
+    await p.evaluate(() => window.__resto1.setMeta('deviceCode', 'T'));
+    await p.goto(URL_ + '#/caisse');
+    ok(await p.getByTestId('pos-code-dup').waitFor({ timeout: 5000 }).then(() => true, () => false), 'même lettre qu’un autre appareil : avertissement dans la Caisse');
+    await p.evaluate(() => window.__resto1.setMeta('deviceCode', 'P'));
+    // Même numéro 245 sur les deux appareils, le téléphone hors connexion
+    for (const D of [Tb, Ph]) await D.p.evaluate(async (t) => { const T = window.__resto1; const code = T.getMeta('deviceCode'); await T.setMeta('ticketSeq:' + code, 244); const nem = T.all('menuItems').find((i) => i.name === 'Nem'); await T.save('dayMenus', { id: 'dm-' + t, date: t, lines: [{ itemId: nem.id, price: 500 }] }); if (T.get('closings', 'cl-' + t)?.status === 'closed') await T.save('closings', { id: 'cl-' + t, status: 'open' }); }, today);
+    const order = async (D, offline) => {
+      p = D.p;
+      await p.goto(URL_ + '#/caisse');
+      await p.getByRole('button', { name: /^Nem, 500 Ar$/ }).waitFor({ timeout: 15000 });
+      if (offline) await D.ctx.setOffline(true);
+      await p.getByRole('button', { name: /^Nem, 500 Ar$/ }).click();
+      if (await p.getByRole('button', { name: 'Panier et encaissement' }).isVisible() && !(await p.locator('.pos-cart').getByTestId('pos-order').isVisible().catch(() => false))) await p.getByRole('button', { name: 'Panier et encaissement' }).click();
+      await p.locator('[data-testid="pos-order"]:visible').first().click();
+      await p.getByTestId('sale-done').waitFor();
+      return p.evaluate(() => window.__resto1.all('sales').filter((s) => s.kind === 'sale').sort((a, b) => b.at.localeCompare(a.at))[0]);
+    };
+    const oT = await order(Tb, false);
+    const bigT = N(await Tb.p.locator('.ticket .tk-row.huge').first().innerText()).trim();
+    ok(oT.number === 'T-000245' && bigT === 'N° T-245', `tablette : commande ${oT.number}, ticket « ${bigT} » en très grand`);
+    await shot(Tb.p, '92-tablette-ticket-T-245');
+    const oP = await order(Ph, true);
+    const bigP = N(await Ph.p.locator('.ticket .tk-row.huge').first().innerText()).trim();
+    ok(oP.number === 'P-000245' && bigP === 'N° P-245', `téléphone HORS CONNEXION : commande ${oP.number}, ticket « ${bigP} » : jamais deux tickets identiques`);
+    await shot(Ph.p, '93-telephone-ticket-P-245');
+    await Ph.ctx.setOffline(false);
+    let upP = false; for (let i = 0; i < 30 && !upP; i++) { upP = cloud.rows.has('sales|' + oP.id); if (!upP) await Ph.p.waitForTimeout(1000); }
+    ok(upP, 'retour d’Internet : la commande P-000245 part au cloud');
+    // Sur la tablette : recherche par numéro
+    p = Tb.p;
+    await p.keyboard.press('Escape').catch(() => {});
+    await syncHere();
+    ok(await p.waitForFunction((id) => !!window.__resto1.get('sales', id), oP.id, { timeout: 25000 }).then(() => true, () => false), 'la commande du téléphone arrive sur la tablette');
+    await p.goto(URL_ + '#/caisse');
+    const f = p.locator('.pos-find').getByTestId('ticket-find');
+    const openBy = async (q) => {
+      await f.fill(q); await f.press('Enter');
+      await Promise.race([p.getByTestId('sale-unpaid-info').waitFor({ timeout: 5000 }), p.getByTestId('ticket-many').waitFor({ timeout: 5000 })]).catch(() => {});
+      const many = await p.getByTestId('ticket-many').isVisible().catch(() => false);
+      const title = many ? '' : N(await p.getByRole('dialog').first().innerText().catch(() => ''));
+      return { many, title };
+    };
+    const closeSheet = async () => { await p.keyboard.press('Escape'); await p.waitForTimeout(250); };
+    for (const [q, num] of [['T245', 'T-000245'], ['t-245', 'T-000245'], ['T 245', 'T-000245'], ['P245', 'P-000245'], ['p-245', 'P-000245']]) {
+      if (q === 'T 245') await f.fill('');
+      const r = await openBy(q);
+      ok(!r.many && r.title.includes(num), `« ${q} » + Entrée : la vente ${num} s’ouvre directement`);
+      if (q === 'T245') await shot(p, '94-tablette-recherche-T245-ouverte');
+      await closeSheet();
+    }
+    const r245 = await openBy('245');
+    const items = r245.many ? N(await p.getByTestId('ticket-many').innerText()) : '';
+    ok(r245.many && items.includes('T-000245') && items.includes('P-000245'), '« 245 » seul : la liste propose T-000245 et P-000245');
+    await shot(p, '95-tablette-recherche-245-liste');
+    await closeSheet();
+    ok(await p.getByTestId('ticket-letter-P').isVisible() && await p.getByTestId('ticket-letter-T').isVisible(), 'boutons de lettre T et P sous le champ (clavier numérique)');
+    await p.getByTestId('ticket-letter-P').click();
+    await f.press('End'); await f.type('245');
+    ok(await f.inputValue() === 'P-245', 'bouton « P » puis 245 : « P-245 »');
+    await shot(p, '96-tablette-bouton-lettre');
+    await f.press('Enter');
+    await p.getByTestId('sale-unpaid-info').waitFor();
+    ok(N(await p.getByRole('dialog').first().innerText()).includes('P-000245'), 'P-245 + Entrée : la vente du téléphone s’ouvre');
+    await closeSheet();
+    // Anciens tickets : aucun renuméroté
+    const old = await p.evaluate(() => window.__resto1.all('sales').filter((s) => s.kind === 'sale' && !/^[TP]-/.test(s.number)).length);
+    const oldCloud = [...cloud.rows.values()].filter((r) => r.tbl === 'sales' && !JSON.stringify(r).match(/"number":"[TP]-/)).length;
+    ok(old > 0 && await p.evaluate(() => window.__resto1.all('sales').some((s) => s.number === 'C9-000001')), `anciens tickets gardés avec leur numéro (${old} ventes, ex. C9-000001)`);
+    // Remise en état (rien n'est effacé : annulation des deux commandes de test)
+    await p.evaluate(async ([t, ids]) => { const T = window.__resto1; await T.save('dayMenus', { id: 'dm-' + t, deleted: true }); for (const sid of ids) { const s = T.get('sales', sid); await T.save('sales', { id: 'annul-' + sid, kind: 'cancel', number: s.number, date: s.date, at: new Date().toISOString(), lines: s.lines.map((l) => ({ ...l, qty: -l.qty, total: -l.total })), total: -s.total, cancelOf: s.id, reason: 'test', authorizedByName: 'Rado Rakoto' }); } }, [today, [oT.id, oP.id]]);
+    void oldCloud;
+    await Tb.ctx.close();
+    await Ph.ctx.close();
   }
 } catch (e) {
   console.log('FAIL ' + (e?.message ?? e)); fail++;

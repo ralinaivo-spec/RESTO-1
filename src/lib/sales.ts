@@ -5,6 +5,8 @@ import { all, get, getMeta, newId, nowIso, save, setMeta, type BaseRecord } from
 import { audit, can, checkAuthorizer, currentUser, type User } from './auth';
 import { perm } from './permissions';
 import { ymd } from './format';
+import { prefixOf } from './ticketNo';
+export { prefixOf, shortNumber } from './ticketNo';
 
 /** unitPrice : prix réellement payé. defaultPrice : prix proposé par défaut, gardé seulement s'il a été modifié. */
 export interface SaleLine { itemId: string; typeId: string; name: string; typeName: string; qty: number; unitPrice: number; total: number; defaultPrice?: number }
@@ -65,10 +67,54 @@ export function setLinePrice(cart: CartLine[], index: number, price: number): Ca
 export const priceChangesOf = (lines: CartLine[]): PriceChange[] =>
   lines.filter((l) => l.defaultPrice != null && l.unitPrice !== l.defaultPrice).map((l) => ({ name: l.name, qty: l.qty, from: l.defaultPrice!, to: l.unitPrice }));
 
-/** Code de l'appareil dans les numéros de ticket (C1, C2…). */
-export const deviceCode = () => getMeta<string>('deviceCode', '') || defaultDeviceCode(getMeta<string>('deviceId', ''));
+/** Lettre de l'appareil devant les numéros de ticket (T-245 tablette, P-245 téléphone) : jamais deux tickets identiques, même hors connexion. */
+export const deviceCode = () => getMeta<string>('deviceCode', '') || proposeDeviceCode(getMeta<string>('deviceName', ''), usedDeviceCodes(getMeta<string>('deviceId', '')));
+/** Ancien code par défaut (avant 1.6.2), gardé pour les tests et les anciens tickets. */
 export const defaultDeviceCode = (deviceId: string) => 'C' + (deviceId.replace(/[^a-z0-9]/gi, '').slice(0, 2).toUpperCase() || '1');
-export const checkDeviceCode = (s: string) => (/^[A-Z][A-Z0-9]{0,3}$/.test(s) ? null : 'De 1 à 4 caractères : une lettre, puis des lettres ou des chiffres (ex. C1, C2, BAR).');
+export const checkDeviceCode = (s: string) => (/^[A-Z][A-Z0-9]?$/.test(s) ? null : '1 ou 2 caractères en majuscules : une lettre, puis éventuellement une lettre ou un chiffre (ex. T, P, C2).');
+
+interface DeviceInfo extends BaseRecord { name?: string; code?: string; lastSeen?: string }
+/** Lettres déjà prises par les AUTRES appareils : celles déclarées dans le cloud, et celles vues sur leurs tickets. */
+export function usedDeviceCodes(me: string, devices: Pick<DeviceInfo, 'id' | 'name' | 'code'>[] = all<DeviceInfo>('devices'), sales: Pick<Sale, 'kind' | 'number' | 'device'>[] = all<Sale>('sales')): Map<string, string> {
+  const used = new Map<string, string>();
+  for (const d of devices) if (d.id !== me && d.code) used.set(d.code.toUpperCase(), d.name || 'un autre appareil');
+  const names = new Map(devices.map((d) => [d.id, d.name] as const));
+  for (const x of sales) {
+    if (x.kind !== 'sale' || !x.device || x.device === me) continue;
+    const p = prefixOf(x.number);
+    if (p && !used.has(p)) used.set(p, names.get(x.device) || 'un autre appareil');
+  }
+  return used;
+}
+/** Type d'appareil deviné (nom donné, sinon écran) : T tablette, P téléphone, C caisse / ordinateur. */
+export function guessDeviceLetter(name: string, ua = typeof navigator !== 'undefined' ? navigator.userAgent : '', wide = typeof screen !== 'undefined' ? Math.min(screen.width, screen.height) : 1000): string {
+  const n = name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  if (/tablette|tablet|ipad|tab\b/.test(n)) return 'T';
+  if (/telephone|phone|portable|mobile|smartphone/.test(n)) return 'P';
+  if (/caisse|comptoir|ordi|pc\b|mac|laptop/.test(n)) return 'C';
+  if (/bar\b|buvette/.test(n)) return 'B';
+  if (/cuisine/.test(n)) return 'K';
+  const first = n.replace(/[^a-z]/g, '').charAt(0).toUpperCase();
+  if (first) return first;
+  if (/iPad|Tablet/.test(ua) || (/Android/.test(ua) && !/Mobile/.test(ua))) return 'T';
+  if (/iPhone|Mobile|Android/.test(ua)) return wide >= 600 ? 'T' : 'P';
+  return 'C';
+}
+/** Lettre proposée, différente de celles des autres appareils : la lettre devinée, puis A, B, C…, puis T2, T3… */
+export function proposeDeviceCode(name: string, used: Map<string, string> | Set<string>, ua?: string, wide?: number): string {
+  const first = guessDeviceLetter(name, ua, wide);
+  const letters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('');
+  const tries = [first, ...letters.filter((l) => l !== first), ...[2, 3, 4, 5, 6, 7, 8, 9].map((d) => first + d), ...letters.flatMap((l) => [2, 3, 4, 5, 6, 7, 8, 9].map((d) => l + d))];
+  return tries.find((c) => !used.has(c)) ?? first;
+}
+/** Fixe la lettre de l'appareil à la première vente (elle ne change plus ensuite toute seule). */
+export async function ensureDeviceCode(): Promise<string> {
+  const saved = getMeta<string>('deviceCode', '');
+  if (saved) return saved;
+  const c = deviceCode();
+  await setMeta('deviceCode', c);
+  return c;
+}
 
 /** Numéro suivant pour ce préfixe : jamais réutilisé, même si le compteur de l'appareil a été perdu. */
 export function nextTicketNumber(prefix: string, counter: number, sales: Pick<Sale, 'number' | 'kind'>[]): { number: string; seq: number } {
@@ -150,20 +196,28 @@ export function cashedIn(pool: Sale[], from: string, to: string) {
   return { count: list.length, total: list.reduce((a, s) => a + s.total, 0), list };
 }
 export type PayFilter = 'all' | 'paid' | 'unpaid';
-/** Numéro court imprimé en grand sur le ticket : C1-000245 → 245 (sans préfixe ni zéros). */
-export const shortNumber = (number: string) => String(Number(number.split('-').pop()) || number);
-/** Retrouve un ticket par son numéro : complet (C1-000245), sans zéros (C1-245) ou seulement le nombre (245) ; lecteur de code compris. */
+/**
+ * Retrouve un ticket par son numéro : complet (T-000245), court (T-245, T245, t 245) ou seulement le nombre (245,
+ * tous appareils : plusieurs ventes possibles). Lecteur de code compris.
+ */
 export function findByNumber(sales: Sale[], text: string): Sale[] {
-  const t = text.trim().toUpperCase().replace(/\s+/g, '');
+  const t = text.trim().toUpperCase().replace(/[\s.]+/g, '');
   if (!t) return [];
   const list = sales.filter((s) => s.kind === 'sale');
   const exact = list.filter((s) => s.number.toUpperCase() === t);
   if (exact.length) return exact;
-  const m = /^(?:([A-Z][A-Z0-9]{0,3})-?)?0*(\d+)$/.exec(t);
-  if (!m) return [];
-  const n = Number(m[2]);
-  return list.filter((s) => { const [p, k] = s.number.toUpperCase().split('-'); return Number(k) === n && (!m[1] || p === m[1]); })
-    .sort((a, b) => b.at.localeCompare(a.at));
+  const dash = t.lastIndexOf('-');
+  const want = dash >= 0 ? { p: t.slice(0, dash).replace(/-/g, ''), n: t.slice(dash + 1) } : null;
+  if (want && !(/^\d+$/.test(want.n) && /^[A-Z][A-Z0-9]*$/.test(want.p))) return [];
+  if (!want && !/^([A-Z][A-Z0-9]*)?\d+$/.test(t)) return [];
+  return list.filter((s) => {
+    const p = prefixOf(s.number), n = Number(s.number.slice(s.number.lastIndexOf('-') + 1));
+    if (!Number.isFinite(n)) return false;
+    if (want) return want.p === p.replace(/-/g, '') && Number(want.n) === n;
+    if (/^\d+$/.test(t)) return Number(t) === n;
+    const rest = t.startsWith(p) ? t.slice(p.length) : '';
+    return /^\d+$/.test(rest) && Number(rest) === n;
+  }).sort((a, b) => b.at.localeCompare(a.at));
 }
 
 // ---------- Lecture ----------
@@ -204,7 +258,7 @@ export async function createSale(cart: CartLine[], cashGiven?: number | null, mo
   if (isDayClosed(date)) throw new Error('La caisse du jour est clôturée : demandez à un responsable de la rouvrir.');
   const total = cartTotal(lines);
   if (cashGiven != null && cashGiven > 0 && cashGiven < total) throw new Error('Le montant reçu est inférieur au total.');
-  const prefix = deviceCode();
+  const prefix = await ensureDeviceCode();
   const { number, seq } = nextTicketNumber(prefix, getMeta<number>('ticketSeq:' + prefix, 0), all<Sale>('sales'));
   await setMeta('ticketSeq:' + prefix, seq); // réservé avant l'écriture : un numéro n'est jamais donné deux fois
   const at = nowIso();

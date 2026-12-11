@@ -9,7 +9,7 @@ import { addDays } from '../lib/period';
 import { toCsv } from '../lib/csv';
 import { perm } from '../lib/permissions';
 import { dtFr, saleTicketDoc, summaryDoc } from '../lib/print';
-import { canAuthorizeCancel, cancelMap, cancelSale, cashDateOf, findByNumber, isDayClosed, isPaid, markPaid, recap, visibleSales, type PayFilter, type Sale } from '../lib/sales';
+import { canAuthorizeCancel, cancelMap, cancelSale, cashDateOf, findByNumber, isDayClosed, isPaid, markPaid, prefixOf, recap, visibleSales, type PayFilter, type Sale } from '../lib/sales';
 import { MoneyField } from './Menus';
 import { useCompany } from '../lib/settings';
 import { Icon } from '../ui/icons';
@@ -187,6 +187,9 @@ export function TicketFinder({ onOpened, compact }: { onOpened?: (s: Sale) => vo
   const [paying, setPaying] = useState<Sale | null>(null);
   const focus = () => setTimeout(() => (document.querySelector('[data-testid="ticket-find"]') as HTMLInputElement | null)?.focus(), 60);
   const pick = (x: Sale) => { setMany(null); setOpen(x); onOpened?.(x); };
+  // Lettres des appareils vues sur les tickets récents : un appui met « T- » devant le nombre (clavier numérique).
+  const letters = useMemo(() => { const since = ymd(new Date(Date.now() - 3 * 86400_000)); return [...new Set(all.filter((x) => x.kind === 'sale' && (x.date >= since || !isPaid(x))).map((x) => prefixOf(x.number)).filter(Boolean))].sort().slice(0, 8); }, [all]);
+  const applyPrefix = (p: string) => { setTxt((v) => { const digits = v.replace(/^[A-Za-z][A-Za-z0-9]*-?/, ''); return v.toUpperCase().startsWith(p + '-') ? digits : `${p}-${digits}`; }); setErr(''); focus(); };
   const go = () => {
     const t = txt.trim();
     if (!t) { setErr('Tapez le numéro du ticket.'); return; }
@@ -198,11 +201,13 @@ export function TicketFinder({ onOpened, compact }: { onOpened?: (s: Sale) => vo
   return (
     <>
       <form className={`ticket-find ${compact ? 'compact' : ''}`} data-testid="ticket-find-form" onSubmit={(e) => { e.preventDefault(); go(); }}>
-        <TextInput label="N° de ticket" value={txt} onChange={(e) => { setTxt(e.target.value.replace(/[^0-9a-z-]/gi, '')); setErr(''); }} error={err || null}
-          placeholder="Ex. : 245" inputMode="numeric" pattern="[0-9A-Za-z-]*" autoComplete="off" enterKeyHint="go" data-testid="ticket-find" aria-describedby="tf-hint" />
+        <TextInput label="N° de ticket" value={txt} onChange={(e) => { setTxt(e.target.value.replace(/[^0-9a-z -]/gi, '')); setErr(''); }} error={err || null}
+          placeholder="Ex. : T-245 ou 245" inputMode="numeric" autoComplete="off" enterKeyHint="go" data-testid="ticket-find" aria-describedby="tf-hint" />
         <button className="btn btn-primary" data-testid="ticket-find-go"><Icon name="receipt" /> Ouvrir</button>
       </form>
-      {!compact && <p id="tf-hint" className="small muted tf-hint">Tapez le numéro imprimé en grand sur le ticket, puis Entrée.</p>}
+      {letters.length > 1 && <div className="tf-letters" data-testid="ticket-letters"><span className="small muted">Lettre :</span>{letters.map((p) => (
+        <button key={p} type="button" className={`chip ${txt.toUpperCase().startsWith(p + '-') ? 'on' : ''}`} data-testid={`ticket-letter-${p}`} onClick={() => applyPrefix(p)}>{p}</button>))}</div>}
+      {!compact && <p id="tf-hint" className="small muted tf-hint">Tapez le numéro imprimé en grand sur le ticket (ex. T-245, ou seulement 245), puis Entrée.</p>}
       {many && (
         <Sheet title={`${many.length} ventes portent ce numéro`} onClose={() => setMany(null)}>
           <p className="small muted">Choisissez la bonne vente (date, heure, serveur et montant).</p>

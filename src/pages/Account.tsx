@@ -1,7 +1,7 @@
 // Mon compte : profil, mot de passe, code de récupération, cet appareil, installation, déconnexion.
 import { useState } from 'react';
 import { hasPin, logout, regenerateRecoveryCode, roleOf, setPin, useCan, useCurrentUser } from '../lib/auth';
-import { checkDeviceCode, defaultDeviceCode } from '../lib/sales';
+import { deviceCode } from '../lib/sales';
 import { setMeta, useMeta } from '../lib/db';
 import { SUPERADMIN_ROLE, perm } from '../lib/permissions';
 import { isStandalone, platform, promptInstall, useInstallState } from '../lib/install';
@@ -14,8 +14,7 @@ export function AccountPage({ onRecoveryCode }: { onRecoveryCode: (code: string)
   const deviceName = useMeta<string>('deviceName', '');
   const [name, setName] = useState(deviceName);
   const deviceId = useMeta<string>('deviceId', '');
-  const savedCode = useMeta<string>('deviceCode', '') || defaultDeviceCode(deviceId);
-  const [code, setCode] = useState(savedCode);
+  const savedCode = useMeta<string>('deviceCode', '') || deviceCode();
   const can = useCan();
   const [pwd, setPwd] = useState('');
   const a = useAction();
@@ -49,11 +48,7 @@ export function AccountPage({ onRecoveryCode }: { onRecoveryCode: (code: string)
             <TextInput label="Nom de l'appareil" value={name} onChange={(e) => setName(e.target.value)} hint="Apparaît dans le journal des connexions. Ex. : Caisse comptoir, Tablette gérante." />
             <div><button className="btn btn-ghost">Enregistrer le nom</button></div>
           </form>
-          <form className="stack" onSubmit={async (e) => { e.preventDefault(); const v = code.trim().toUpperCase(); const err = checkDeviceCode(v); if (err) return toast(err, 'error'); await setMeta('deviceCode', v); setCode(v); toast('Code de caisse enregistré'); }}>
-            <TextInput label="Code de caisse (début des numéros de ticket)" value={code} disabled={!can(perm('company', 'edit'))} maxLength={4} onChange={(e) => setCode(e.target.value.toUpperCase())}
-              hint={`Tickets numérotés ${savedCode}-000001, ${savedCode}-000002… Donnez un code différent à chaque appareil qui encaisse (C1, C2…).`} />
-            {can(perm('company', 'edit')) && <div><button className="btn btn-ghost">Enregistrer le code</button></div>}
-          </form>
+          <p className="small" data-testid="account-device-code">Lettre des tickets : <strong>{savedCode}-…</strong> · à régler dans <a href="#/parametres/imprimantes">Paramètres › Imprimantes</a>.</p>
         </Card>
         <InstallCard />
         <Card title="À propos" icon="info">

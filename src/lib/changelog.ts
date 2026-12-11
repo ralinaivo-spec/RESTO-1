@@ -4,6 +4,14 @@ export interface Release { version: string; date: string; items: string[] }
 
 export const CHANGELOG: Release[] = [
   {
+    version: '1.6.2', date: '2026-12-11', items: [
+      'Chaque appareil a sa lettre devant le numéro de ticket : « T-245 » pour la tablette, « P-245 » pour le téléphone. Deux tickets n’ont plus jamais le même numéro, même sans Internet.',
+      'La lettre est proposée automatiquement (libre parmi les appareils reliés au cloud) et se change dans Paramètres › Imprimantes ; avertissement si deux appareils ont la même.',
+      'Ticket : « N° T-245 » en très grand. Champ « N° de ticket » : T245, t-245 ou T 245 ouvre directement la vente ; 245 seul propose la liste. Boutons de lettre sous le champ pour le clavier numérique.',
+      'Les tickets déjà émis gardent leur numéro.',
+    ],
+  },
+  {
     version: '1.6.1', date: '2026-12-11', items: [
       'Ticket : numéro imprimé en très grand en haut (ex. « N° 245 »), sans préfixe ni zéros.',
       'Champ « N° de ticket » (clavier numérique) dans Ventes et dans la Caisse : tapez 245 puis Entrée, la vente s’ouvre ; si plusieurs ventes portent ce numéro, elles sont proposées.',

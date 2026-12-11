@@ -3,6 +3,7 @@
 // pour le 58 mm, 48 pour le 80 mm) est faite au moment d'imprimer.
 import type { Company } from '../settings';
 import { groupDigits } from '../format';
+import { shortNumber } from '../ticketNo';
 
 export type Block =
   | { k: 'text'; s: string; align?: 'left' | 'center' | 'right'; bold?: boolean; big?: boolean; tall?: boolean; /** triple largeur et hauteur (numéro du ticket) */ huge?: boolean }
@@ -145,9 +146,9 @@ export function saleTicketDoc(s: TicketSale, c: Company, opts: { duplicate?: boo
   if (s.cancelled) b.push(T('*** VENTE ANNULÉE ***', { align: 'center', bold: true }));
   const unpaid = s.payState === 'unpaid' && !s.cancelled;
   if (unpaid) b.push(T('COMMANDE - NON PAYÉE', { align: 'center', bold: true, tall: true }));
-  // Numéro en très grand (sans préfixe ni zéros) : c'est lui que la caissière tape pour retrouver la vente.
-  const short = String(Number(s.number.split('-').pop()) || s.number);
-  b.push(T(`N° ${short}`, { align: 'center', bold: true, huge: true }));
+  // Numéro en très grand (lettre de l'appareil + nombre sans zéros, ex. T-245) : c'est lui que la caissière tape.
+  const short = shortNumber(s.number);
+  b.push(T(short.length <= 7 ? `N° ${short}` : short, { align: 'center', bold: true, huge: true }));
   b.push(P(`Ticket n° ${s.number}`, ''));
   if (s.payState === 'unpaid' || (s.payState === 'paid' && s.paidAt && s.paidAt !== s.at)) b.push(P(`Commande ${dtFr(s.at)}`, s.sellerName ? `Serveur : ${s.sellerName}` : ''));
   else b.push(P(dtFr(s.at), c.ticket.showSeller && s.sellerName ? s.sellerName : ''));
