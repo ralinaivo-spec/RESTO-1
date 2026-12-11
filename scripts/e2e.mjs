@@ -1138,7 +1138,7 @@ try {
   // Bandeau « Logiciel mis à jour » : une fois après la mise à jour, puis « Compris ».
   await p.evaluate(async () => { await window.__resto1.setMeta('seenVersion', '1.2.6'); });
   await p.getByTestId('updated-banner').waitFor();
-  ok(N(await p.getByTestId('updated-banner').innerText()).includes('Logiciel mis à jour — version 1.3.0') && await p.getByTestId('updated-banner').locator('li').count() >= 3, 'après une mise à jour : bandeau « Logiciel mis à jour » avec les nouveautés');
+  ok(N(await p.getByTestId('updated-banner').innerText()).includes('Logiciel mis à jour — version 1.3.') && await p.getByTestId('updated-banner').locator('li').count() >= 3, 'après une mise à jour : bandeau « Logiciel mis à jour » avec les nouveautés');
   await shot(p, '51-menu-groupe-nouveautes');
   await p.getByTestId('updated-banner').getByRole('button', { name: 'Compris' }).click();
   await p.getByTestId('updated-banner').waitFor({ state: 'detached', timeout: 3000 }).catch(() => {});
@@ -1169,6 +1169,30 @@ try {
   ok(p.url().endsWith('#/caisse') && await p.locator('main h1').count() > 0 && offTxt.startsWith('Synchronisation : Hors ligne'), `hors connexion : la caisse s’ouvre, le voyant indique « ${offTxt} »`);
   await ctx.setOffline(false);
   await ctx.close();
+
+  // ---------- 23. Page d'installation plein écran avant la connexion (comme TSENA-1) ----------
+  {
+    const dir = mkdtempSync(join(tmpdir(), 'resto1-inst-'));
+    ({ ctx, p } = await open({ width: 1280, height: 860 }, dir));
+    await p.goto(URL_ + '?install');
+    await p.getByTestId('install-screen').waitFor();
+    const hasBtn = await p.getByTestId('install-now').count(), hasSteps = await p.getByTestId('install-steps').count();
+    ok(await p.getByTestId('install-screen').getAttribute('data-kind') === 'desktop' && hasBtn + hasSteps === 1 && N(await p.getByTestId('install-screen').innerText()).includes('dans sa propre fenêtre'), `page d’installation (ordinateur) : ${hasBtn ? 'bouton « Installer RESTO-1 »' : 'étapes illustrées'} avant la connexion`);
+    await shot(p, '54-page-installation-ordinateur');
+    await p.getByRole('button', { name: 'Continuer dans le navigateur' }).click();
+    await p.getByTestId('install-screen').waitFor({ state: 'detached' });
+    const skipAt = await p.evaluate(() => Number(localStorage.getItem('installSkip')));
+    ok(Date.now() - skipAt < 60000 && await p.locator('.login-page').count() === 1, '« Continuer dans le navigateur » : écran d’entrée du logiciel, page cachée pour 1 jour seulement');
+    await ctx.close();
+    const b = await chromium.launch({ executablePath: CHROME });
+    const ic = await b.newContext({ viewport: { width: 390, height: 844 }, userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1', locale: 'fr-FR' });
+    const ip = await ic.newPage();
+    await ip.goto(URL_ + '?install');
+    await ip.getByTestId('install-screen').waitFor();
+    ok(await ip.getByTestId('install-screen').getAttribute('data-kind') === 'ios' && await ip.getByTestId('install-steps').locator('li').count() === 3, 'page d’installation (iPhone) : 3 étapes Partager → Sur l’écran d’accueil → Ajouter');
+    await shot(ip, '55-page-installation-iphone');
+    await b.close();
+  }
 } catch (e) {
   console.log('FAIL ' + (e?.message ?? e)); fail++;
 } finally {

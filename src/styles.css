@@ -622,3 +622,12 @@ main { padding: 28px clamp(16px, 3vw, 40px) 56px; max-width: 1240px; width: 100%
 .sync-count { min-width: 20px; height: 20px; padding: 0 5px; border-radius: 99px; background: rgba(255,255,255,.2); font-size: .72rem; line-height: 20px; text-align: center; }
 @media (max-width: 480px) { .topbar .sync .sync-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); } .topbar .sync { padding: 0 10px; gap: 6px; } }
 @media print { .sidebar, .topbar, .bottomnav, .notif-bar, .back-bar, .updated-banner, .scrim { display: none !important; } .shell { display: block; } }
+
+/* Page d'installation plein écran (comme TSENA-1) */
+.auth-page.login-page.install-page { display: grid; place-items: center; padding: 20px; background: radial-gradient(900px 420px at 20% 0%, rgba(255,255,255,.1), transparent), linear-gradient(160deg, #8E1B2B, #5E1220); }
+.install-card { width: min(520px, 100%); display: grid; gap: 14px; justify-items: center; text-align: center; padding: 28px 22px; border-radius: 26px; box-shadow: 0 30px 80px -30px rgba(0,0,0,.6); color: var(--cream-ink); }
+.install-card h1 { font-size: 2.6rem; color: #8E1B2B; margin: 0; }
+.install-card .ios-steps, .install-card .where-icon { text-align: left; width: 100%; }
+.install-card .btn-lg { width: 100%; }
+.install-logo { width: 84px; height: 84px; border-radius: 22px; box-shadow: 0 10px 24px -10px rgba(60, 0, 10, .6); }
+.link-btn { background: none; border: 0; padding: 8px; color: inherit; text-decoration: underline; font: inherit; cursor: pointer; }

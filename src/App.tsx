@@ -23,7 +23,7 @@ import { ExpensesPage } from './pages/Expenses';
 import { DayCashPage, PayoutsPage } from './pages/Cash';
 import { ReportsPage } from './pages/Reports';
 import { Icon } from './ui/icons';
-import { InstallBanner } from './ui/installBanner';
+import { InstallBanner, InstallScreen, wantsInstallScreen } from './ui/installBanner';
 import { Toasts, useOnline } from './ui/kit';
 import { markMenuNav, navigate, restoreScroll, useBackTarget, useRoute } from './ui/nav';
 import { NotifBar, NotifBell, NotificationsPage, useNotifCount } from './ui/notifications';
@@ -78,9 +78,11 @@ export function App() {
   const c = useCompany();
   const [code, setCode] = useState<{ code: string; title?: string } | null>(null);
   useAutoLock(user, c.autoLockMinutes);
+  const [installPage, setInstallPage] = useState(wantsInstallScreen);
 
   let screen;
-  if (code) screen = <RecoveryCodeScreen code={code.code} title={code.title} onDone={() => { setCode(null); location.hash = '/'; }} />;
+  if (installPage && !user && !code) screen = <InstallScreen company={c.name} onSkip={() => setInstallPage(false)} />;
+  else if (code) screen = <RecoveryCodeScreen code={code.code} title={code.title} onDone={() => { setCode(null); location.hash = '/'; }} />;
   else if (setup) screen = <SetupWizard onCreated={(k) => setCode({ code: k })} />;
   else if (!user) screen = <LoginScreen onRecovered={(k) => setCode({ code: k, title: 'Votre nouveau code de récupération' })} />;
   else if (locked) screen = <LockScreen user={user} />;

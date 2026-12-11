@@ -130,3 +130,43 @@ export function InstallHelp({ onClose, where = false, kind = installHelpKind() }
     </Sheet>
   );
 }
+
+/**
+ * Page d'installation plein écran (comme TSENA-1) : à l'ouverture du lien dans le navigateur, avant la connexion,
+ * tant que RESTO-1 n'est pas installé. « Continuer dans le navigateur » la cache 1 jour (TSENA-1 : pour toujours).
+ * Pas affichée en développement (localhost), sauf avec ?install dans l'adresse.
+ */
+export function wantsInstallScreen() {
+  if (/[?&]install\b/.test(location.search)) return true;
+  if (/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) return false;
+  try { if (localStorage.getItem('resto1Installed') === '1') return false; } catch { /* */ }
+  return !skipped() && !(window.matchMedia?.('(display-mode: standalone)').matches || (navigator as any).standalone === true);
+}
+
+export function InstallScreen({ onSkip, company }: { onSkip: () => void; company?: string }) {
+  const st = useInstallState();
+  const kind = installHelpKind();
+  const [done, setDone] = useState(false);
+  const skip = () => { localStorage.setItem(SKIP, String(Date.now())); onSkip(); };
+  return (
+    <div className="auth-page login-page install-page" data-testid="install-screen" data-kind={kind}>
+      <div className="install-card motif">
+        <img src="./icons/icon-192.png" alt="" className="install-logo" />
+        <h1 className="script">RESTO-1</h1>
+        <p className="muted">{company && company !== 'Mon restaurant' ? `${company} — ` : ''}menu du jour, caisse, dépenses, versements et rapports, même sans connexion.</p>
+        {done || (st.installedApp && !st.canPrompt) ? (
+          <div className="stack-s">
+            <div className="notice notice-ok"><Icon name="check" /><span>{done ? 'Installation lancée : ouvrez désormais RESTO-1 depuis son icône.' : 'RESTO-1 est déjà installé sur cet appareil : ouvrez-le depuis son icône.'}</span></div>
+            <WhereIcon kind={kind} />
+          </div>
+        ) : st.canPrompt ? (
+          <button className="btn btn-primary btn-lg" data-testid="install-now" onClick={async () => { if (await promptInstall()) setDone(true); }}><Icon name="download" /> Installer RESTO-1</button>
+        ) : (
+          <div data-testid="install-steps"><HelpSteps kind={kind} /></div>
+        )}
+        <p className="small muted">Une fois installée, l’application s’ouvre directement depuis son icône, dans sa propre fenêtre, et fonctionne hors connexion. Vos données restent sur l’appareil.</p>
+        <button type="button" className="link-btn" onClick={skip}>Continuer dans le navigateur</button>
+      </div>
+    </div>
+  );
+}
