@@ -1,8 +1,9 @@
 // Ventes : historique d'un jour, détail d'un ticket (réimpression, annulation autorisée) et récapitulatif
 // en direct (par menu, par type, par vendeur, par heure).
+import { idsOf } from '../lib/userMergePlan';
 import { useMemo, useState } from 'react';
 import { useCan, useCurrentUser } from '../lib/auth';
-import { useTable } from '../lib/db';
+import { get, useTable } from '../lib/db';
 import { frDate, money, ymd } from '../lib/format';
 import { toCsv } from '../lib/csv';
 import { perm } from '../lib/permissions';
@@ -28,8 +29,10 @@ export function SalesPage() {
   const [open, setOpen] = useState<Sale | null>(null);
   const [print, setPrint] = useState(false);
   const day = useMemo(() => visibleSales(me, all.filter((s) => s.date === date)), [all, date, me]);
-  const sellers = useMemo(() => [...new Map(day.filter((s) => s.kind === 'sale').map((s) => [s.sellerId ?? '', s.sellerName ?? '—'])).entries()], [day]);
-  const scoped = seller ? day.filter((s) => s.sellerId === seller || (s.kind === 'cancel' && day.some((o) => o.id === s.cancelOf && o.sellerId === seller))) : day;
+  // Comptes en double fusionnés : leurs ventes sont regroupées sous le compte gardé.
+  const canon = (id?: string) => { let u = id ? get<any>('users', id) : undefined; for (let i = 0; u?.mergedInto && i < 5; i++) u = get<any>('users', u.mergedInto); return u?.id ?? id ?? ''; };
+  const sellers = useMemo(() => [...new Map(day.filter((s) => s.kind === 'sale').map((s) => [canon(s.sellerId), get<any>('users', canon(s.sellerId))?.fullName ?? s.sellerName ?? '—'])).entries()], [day]);
+  const scoped = seller ? day.filter((s) => canon(s.sellerId) === seller || (s.kind === 'cancel' && day.some((o) => o.id === s.cancelOf && canon(o.sellerId) === seller))) : day;
   const cancels = cancelMap(all);
   const list = scoped.filter((s) => s.kind === 'sale' && (!q || s.number.toLowerCase().includes(q.toLowerCase()) || s.lines.some((l) => l.name.toLowerCase().includes(q.toLowerCase())))).sort((a, b) => b.at.localeCompare(a.at));
   const r = useMemo(() => recap(scoped), [scoped]);
@@ -131,7 +134,7 @@ function SaleSheet({ sale, cancel, onClose }: { sale: Sale; cancel?: Sale; onClo
   const [cancelling, setCancelling] = useState(false);
   const ticket = { ...sale, cancelled: cancel ? { at: cancel.at, reason: cancel.reason ?? '', byName: cancel.authorizedByName } : undefined };
   const doc = saleTicketDoc(ticket, c, { duplicate: true });
-  const canCancel = !cancel && !isDayClosed(sale.date) && (can(perm('sales', 'add')) || canAuthorizeCancel(me)) && (sale.sellerId === me?.id || can('sales.all'));
+  const canCancel = !cancel && !isDayClosed(sale.date) && (can(perm('sales', 'add')) || canAuthorizeCancel(me)) && (idsOf(me).includes(sale.sellerId ?? '') || can('sales.all'));
   return (
     <Sheet title={`Ticket ${sale.number}`} onClose={onClose}>
       {cancel && <Notice kind="error">Vente annulée le {dtFr(cancel.at)} · motif : {cancel.reason} · autorisée par {cancel.authorizedByName}{cancel.sellerName && cancel.sellerName !== cancel.authorizedByName ? ` (demandée par ${cancel.sellerName})` : ''}.</Notice>}

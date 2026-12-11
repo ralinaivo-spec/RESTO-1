@@ -1,5 +1,6 @@
 // Ventes au comptant (espèces). Une vente n'est jamais modifiée ni effacée : une annulation est une
 // contre-écriture (enregistrement « cancel » de montant négatif) qui garde la trace de qui a autorisé et pourquoi.
+import { idsOf } from './userMergePlan';
 import { all, get, getMeta, newId, nowIso, save, setMeta, type BaseRecord } from './db';
 import { audit, can, checkAuthorizer, currentUser, type User } from './auth';
 import { perm } from './permissions';
@@ -103,7 +104,7 @@ export const isDayClosed = (date: string) => get<BaseRecord & { status?: string 
 /** Ventes visibles par la personne : toutes avec le droit « toutes les ventes », sinon les siennes. */
 export function visibleSales(u: User | null | undefined, list: Sale[]) {
   if (!u) return [];
-  return can(u, 'sales.all') ? list : list.filter((s) => s.sellerId === u.id);
+  return can(u, 'sales.all') ? list : list.filter((s) => idsOf(u).includes(s.sellerId ?? ''));
 }
 
 // ---------- Écriture ----------
@@ -145,7 +146,7 @@ export async function cancelSale(saleId: string, reason: string, authorizer?: { 
   const s = get<Sale>('sales', saleId);
   if (!s || s.kind !== 'sale') throw new Error('Vente introuvable.');
   if (cancelMap(all<Sale>('sales')).has(s.id)) throw new Error('Cette vente est déjà annulée.');
-  if (s.sellerId !== u.id && !can(u, 'sales.all')) throw new Error('Vous ne pouvez annuler que vos propres ventes.');
+  if (!idsOf(u).includes(s.sellerId ?? '') && !can(u, 'sales.all')) throw new Error('Vous ne pouvez annuler que vos propres ventes.');
   const why = reason.replace(/\s+/g, ' ').trim();
   if (why.length < 3) throw new Error('Indiquez le motif de l’annulation.');
   if (isDayClosed(s.date)) throw new Error('La caisse de ce jour est clôturée : elle doit d’abord être rouverte par un responsable.');

@@ -17,6 +17,9 @@ export interface User extends BaseRecord {
   extraPermissions?: string[];
   removedPermissions?: string[];
   passwordChangedAt?: string;
+  mergedInto?: string | null;  // fiche en double fusionnée dans ce compte (désactivée, gardée pour l'historique)
+  mergedFrom?: string | null;  // identifiant d'origine de la fiche fusionnée
+  mergedIds?: string[];        // fiches en double rattachées à ce compte
 }
 export interface Role extends BaseRecord { name: string; description: string; permissions: string[]; locked?: boolean }
 export interface LoginLog extends BaseRecord { at: string; username: string; userId?: string; ok: boolean; reason?: string; device?: string; deviceName?: string }
@@ -93,7 +96,9 @@ export async function firstLaunchSetup(input: SetupInput): Promise<{ user: User;
 interface Session { userId: string; since: string }
 export function currentUser(): User | undefined {
   const s = getMeta<Session | null>('session', null);
-  const u = s ? get<User>('users', s.userId) : undefined;
+  let u = s ? get<User>('users', s.userId) : undefined;
+  // Fiche fusionnée (compte en double) : la session continue sur le compte gardé, l'appareil n'est pas bloqué.
+  for (let i = 0; u?.mergedInto && i < 5; i++) u = get<User>('users', u.mergedInto);
   return u && u.active ? u : undefined;
 }
 export function useCurrentUser(): User | undefined {
@@ -113,7 +118,7 @@ async function startSession(u: User) {
 
 export function findUser(username: string): User | undefined {
   const n = normUsername(username);
-  return all<User>('users').find((u) => u.username === n);
+  return all<User>('users').find((u) => normUsername(u.username) === n && !u.mergedInto && u.active) ?? all<User>('users').find((u) => normUsername(u.username) === n && !u.mergedInto);
 }
 
 // Tentatives manquées : comptées sur l'appareil (blocage temporaire après 5 essais).
@@ -253,7 +258,7 @@ export const setLocked = (v: boolean) => setMeta('locked', v);
 export const AUDIT_LABELS: Record<string, string> = {
   setup: 'Premier lancement', logout: 'Déconnexion', 'password.change': 'Changement de mot de passe', 'password.recover': 'Mot de passe oublié',
   'recovery.regenerate': 'Nouveau code de récupération', 'company.edit': 'Paramètres de l’entreprise',
-  'user.create': 'Création de compte', 'user.edit': 'Modification de compte', 'user.enable': 'Réactivation de compte', 'user.disable': 'Désactivation de compte',
+  'user.create': 'Création de compte', 'user.edit': 'Modification de compte', 'user.merge': 'Fusion de comptes en double', 'user.enable': 'Réactivation de compte', 'user.disable': 'Désactivation de compte',
   'user.password.reset': 'Réinitialisation de mot de passe', 'user.rights': 'Droits d’une personne', 'user.import': 'Importation de comptes',
   'menu.type.add': 'Type de menu ajouté', 'menu.type.edit': 'Type de menu modifié', 'menu.type.delete': 'Type de menu supprimé',
   'menu.item.add': 'Menu ajouté', 'menu.item.edit': 'Menu modifié', 'menu.item.delete': 'Menu supprimé', 'menu.sample': 'Menus d’exemple', 'daymenu.save': 'Menu du jour',

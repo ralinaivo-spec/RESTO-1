@@ -70,14 +70,14 @@ function me(): Actor & { user: User } {
   return { ...actorOf(u), user: u };
 }
 const roles = () => all<Role>('roles');
-export const usersList = () => all<User>('users').slice().sort((x, y) => Number(y.active) - Number(x.active) || x.fullName.localeCompare(y.fullName, 'fr'));
+export const usersList = () => all<User>('users').filter((u) => !u.mergedInto).slice().sort((x, y) => Number(y.active) - Number(x.active) || x.fullName.localeCompare(y.fullName, 'fr'));
 export const roleName = (id: string) => get<Role>('roles', id)?.name ?? 'Rôle inconnu';
 
 export interface NewUser { fullName: string; username: string; roleId: string; email?: string; password?: string }
 export function validateNewUser(u: NewUser, existing: Pick<User, 'username'>[]): string | null {
   if (!u.fullName.trim()) return 'Le nom est obligatoire.';
   const ue = checkUsername(u.username); if (ue) return ue;
-  if (existing.some((x) => x.username === normUsername(u.username))) return `Le nom d'utilisateur « ${normUsername(u.username)} » existe déjà.`;
+  if (existing.some((x) => normUsername((x as any).mergedFrom ?? x.username) === normUsername(u.username))) return `Le nom d'utilisateur « ${normUsername(u.username)} » existe déjà.`;
   if (u.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(u.email.trim())) return 'Adresse e-mail invalide.';
   return null;
 }

@@ -4,6 +4,7 @@ import { roleOf, useCurrentUser, type Role, type User } from '../lib/auth';
 import { get, useTable } from '../lib/db';
 import { frDateTime } from '../lib/format';
 import { analyse, importRows, readTable, templateCsv, templateXlsx, type Created, type ImportRow } from '../lib/importUsers';
+import { idsOf } from '../lib/userMergePlan';
 import { effectivePermissions, perm, SUPERADMIN_ROLE, DEFAULT_ROLES } from '../lib/permissions';
 import { toCsv } from '../lib/csv';
 import { actorOf, canAssignRole, canEditRole, canManageUser, createRole, createUser, deleteRole, resetUserPassword, setUserActive, setUserPermissions, updateRole, updateUser, type Actor } from '../lib/users';
@@ -42,7 +43,8 @@ export function UsersPage() {
 const initials = (n: string) => n.split(/\s+/).filter(Boolean).slice(0, 2).map((x) => x[0]!.toUpperCase()).join('');
 
 function lastLogin(userId: string, logins: any[]) {
-  const l = logins.filter((x) => x.userId === userId && x.ok).sort((a, b) => b.at.localeCompare(a.at))[0];
+  const ids = idsOf(get<User>('users', userId) ?? { id: userId });
+  const l = logins.filter((x) => ids.includes(x.userId) && x.ok).sort((a, b) => b.at.localeCompare(a.at))[0];
   return l ? frDateTime(l.at) : 'jamais';
 }
 
@@ -61,6 +63,7 @@ function UsersTab({ actor, me }: { actor: Actor; me: User }) {
   const list = useMemo(() => {
     const n = q.trim().toLowerCase();
     return users
+      .filter((u) => !u.mergedInto)   // fiche en double fusionnée : cachée, son historique est rattaché au compte gardé
       .filter((u) => (status === 'all' ? true : status === 'active' ? u.active : !u.active))
       .filter((u) => !roleF || u.roleId === roleF)
       .filter((u) => !n || u.fullName.toLowerCase().includes(n) || u.username.includes(n))
@@ -68,7 +71,7 @@ function UsersTab({ actor, me }: { actor: Actor; me: User }) {
   }, [users, q, roleF, status]);
 
   const exportCsv = () => {
-    const rows = users.map((u) => [u.fullName, u.username, roleOf(u)?.name ?? '', u.email ?? '', u.active ? 'Actif' : 'Désactivé', lastLogin(u.id, logins)]);
+    const rows = users.filter((u) => !u.mergedInto).map((u) => [u.fullName, u.username, roleOf(u)?.name ?? '', u.email ?? '', u.active ? 'Actif' : 'Désactivé', lastLogin(u.id, logins)]);
     download(toCsv([['Nom complet', "Nom d'utilisateur", 'Rôle', 'E-mail', 'Statut', 'Dernière connexion'], ...rows]), 'utilisateurs-resto1.csv');
   };
 

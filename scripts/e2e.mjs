@@ -1041,7 +1041,7 @@ try {
   await p.getByTestId('credits-link').click();
   await p.getByTestId('photo-credits').waitFor();
   const cred = N(await p.getByTestId('photo-credits').innerText());
-  ok(await p.getByTestId('restaurant-credits').locator('li').count() === 9 && N(await p.getByTestId('restaurant-credits').innerText()).includes('Visuel fourni par le restaurant'), 'Crédits photos : visuels fournis par le restaurant');
+  ok(await p.getByTestId('restaurant-credits').locator('li').count() === 10 && N(await p.getByTestId('restaurant-credits').innerText()).includes('Visuel fourni par le restaurant'), 'Crédits photos : visuels fournis par le restaurant');
   ok(await p.getByTestId('photo-credits').locator('li').count() === 10 && cred.includes('lovarakotomalala') && cred.includes('CC BY-SA 4.0') && cred.includes('Ayshamarjana'), 'À propos : page « Crédits photos » avec les 10 photos, auteurs et licences');
   await p.goto(URL_ + '#/compte');
   await p.locator('main').getByRole('button', { name: 'Se déconnecter' }).click();
@@ -1521,6 +1521,60 @@ try {
     const all = (await Promise.all(Object.keys(zip.files).filter((f) => /^xl\/worksheets\/sheet\d+\.xml$/.test(f)).map((f) => zip.file(f).async('string')))).join('');
     ok(['Ventes', 'Lignes de vente', 'Dépenses et recettes', 'Versements', 'Caisse journalière', 'Menus et prix', 'Utilisateurs'].every((n) => wb.includes(`name="${n}"`)) && all.includes('M. Rakoto') && !all.includes('passwordHash') && !/\$2|pbkdf2|[0-9a-f]{64}/.test(all), 'export Excel complet : ' + xl.suggestedFilename() + ' (une feuille par type, sans mot de passe)');
     await p.evaluate(async (d) => { await window.__resto1.save('payouts', { id: 'pv-recu', deleted: true }); if (d) await window.__resto1.save('closings', { id: 'cl-' + d, deleted: true }); }, gapDay);
+    await ctx.close();
+  }
+
+  // ---------- 29. Compte en double fusionné (deux premiers lancements) et nom du restaurant en entier ----------
+  {
+    ({ ctx, p } = await open());
+    await mockCloud(ctx);
+    await p.goto(URL_);
+    await loginAs('patron', 'Nouveau2026');
+    await p.getByRole('heading', { name: 'Bonjour Rado' }).waitFor();
+    const orig = await p.evaluate(() => { const u = window.__resto1.all('users').find((x) => x.username === 'patron'); const c = window.__resto1.get('settings', 'company'); return { id: u.id, hash: u.passwordHash, rec: u.recoveryHash, name: c.name }; });
+    // Fiche arrivée d'un autre appareil : même identifiant (majuscule), autre mot de passe, une vente et une entrée de journal à son nom.
+    await p.evaluate(async () => {
+      const t = window.__resto1; const d = new Date().toISOString();
+      await t.save('users', { id: 'dup-patron', username: 'Patron', fullName: 'Patron (tablette)', roleId: 'role-superadmin', active: true, passwordHash: await t.hashSecret('Autre-Mdp-2026'), createdAt: '2026-12-01T08:00:00.000Z' });
+      await t.save('audit', { id: 'aud-dup', at: d, userId: 'dup-patron', userName: 'Patron (tablette)', action: 'setup', details: 'Premier lancement sur la tablette', level: 'high' });
+      await t.save('logins', { id: 'lg-dup', at: '2026-12-02T08:00:00.000Z', username: 'patron', userId: 'dup-patron', ok: true });
+      await t.save('settings', { id: 'company', name: 'Chez DADA ZEFA 2.0' });
+    });
+    await p.reload();
+    await p.getByRole('heading', { name: 'Bonjour Rado' }).waitFor();
+    const st = await p.evaluate(() => { const t = window.__resto1; const k = t.all('users').find((x) => x.id !== 'dup-patron' && x.username === 'patron'); const d = t.get('users', 'dup-patron'); return { keep: k?.id, hash: k?.passwordHash, rec: k?.recoveryHash, ids: k?.mergedIds, dup: d && { active: d.active, into: d.mergedInto, deleted: !!d.deleted }, audit: !!t.get('audit', 'aud-dup'), fusion: t.all('audit').some((a) => a.action === 'user.merge') }; });
+    ok(st.keep === orig.id && st.hash === orig.hash && st.rec === orig.rec && st.ids?.includes('dup-patron'), 'compte en double : on garde le compte réellement utilisé (même mot de passe et code de secours)');
+    ok(st.dup && !st.dup.active && st.dup.into === orig.id && !st.dup.deleted && st.audit && st.fusion, 'fiche en double désactivée et rattachée, rien de supprimé, fusion notée au journal');
+    await p.goto(URL_ + '#/utilisateurs');
+    await p.getByRole('tab', { name: /Utilisateurs/ }).waitFor();
+    await p.waitForTimeout(300);
+    const rows = await p.locator('.li-title, .li-main').allInnerTexts();
+    ok(rows.filter((r) => /patron/i.test(r)).length === 1 && !(await text(p)).includes('Patron (tablette)'), 'liste des utilisateurs : un seul Super Administrateur « patron »');
+    await shot(p, '64-utilisateurs-sans-doublon');
+    // Le nom long du restaurant est affiché en entier
+    const fit = async () => p.locator('.brand-name:visible').first().evaluate((e) => ({ t: e.textContent, full: e.scrollWidth <= e.clientWidth + 1 && e.scrollHeight <= e.clientHeight + 1 }));
+    let f = await fit();
+    ok(f.t === 'Chez DADA ZEFA 2.0' && f.full, 'menu latéral : nom du restaurant « Chez DADA ZEFA 2.0 » affiché en entier (ordinateur)');
+    await shot(p, '65-menu-nom-long');
+    await p.goto(URL_ + '#/journal');
+    await p.getByText('Fusion de comptes en double').first().waitFor({ timeout: 5000 });
+    ok(true, 'journal : fusion visible avec l’historique de la fiche fusionnée');
+    // Connexion avec l'identifiant en majuscules et le mot de passe du compte gardé
+    await p.evaluate(async () => { await window.__resto1.setMeta('session', null); });
+    await p.reload();
+    await p.getByRole('button', { name: 'Se connecter' }).waitFor();
+    await loginAs('PATRON', 'Nouveau2026');
+    ok(await p.getByRole('heading', { name: 'Bonjour Rado' }).waitFor({ timeout: 8000 }).then(() => true, () => false), 'connexion « PATRON » (majuscules) sur le compte gardé');
+    await ctx.close();
+    ({ ctx, p } = await open({ width: 390, height: 844 }));
+    await mockCloud(ctx);
+    await p.goto(URL_);
+    await loginAs('patron', 'Nouveau2026');
+    await p.getByRole('heading', { name: 'Bonjour Rado' }).waitFor();
+    f = await fit();
+    ok(f.t === 'Chez DADA ZEFA 2.0' && f.full, 'téléphone : nom du restaurant affiché en entier dans la barre du haut');
+    await shot(p, '66-telephone-nom-long');
+    await p.evaluate(async (n) => { await window.__resto1.save('settings', { id: 'company', name: n }); }, orig.name);
     await ctx.close();
   }
 } catch (e) {

@@ -117,6 +117,9 @@ function SyncPill() {
 
 function NavCount() { const n = useNotifCount(); return n ? <span className="nav-count">{n}</span> : null; }
 
+/** Nom long : police un peu plus petite (et retour à la ligne si besoin) pour l’afficher toujours en entier. */
+const brandNameClass = (n: string) => "brand-name" + (n.length > 24 ? " n-lg" : n.length > 15 ? " n-md" : "");
+
 function BrandMark() {
   const c = useCompany();
   return <span className="brand-logo">{c.logo ? <img src={c.logo} alt="" /> : <Icon name="plate" />}</span>;
@@ -201,7 +204,7 @@ function Shell({ user, onRecoveryCode }: { user: User; onRecoveryCode: (code: st
   return (
     <div className={`shell ${open ? 'nav-open' : ''}`}>
       <aside className="sidebar" aria-label="Menu principal">
-        <a href="#/" className="brand" onClick={markMenuNav}><BrandMark /><span className="brand-name">{c.name}</span></a>
+        <a href="#/" className="brand" onClick={markMenuNav}><BrandMark /><span className={brandNameClass(c.name)} title={c.name}>{c.name}</span></a>
         <nav className="nav">
           {groups.map((g) => (
             <div key={g || 'main'} className="nav">
@@ -228,7 +231,7 @@ function Shell({ user, onRecoveryCode }: { user: User; onRecoveryCode: (code: st
       <div className="main">
         <header className="topbar">
           <button type="button" className="icon-btn" aria-label="Ouvrir le menu" onClick={() => setOpen(true)}><Icon name="menu" /></button>
-          <a href="#/" className="brand" onClick={markMenuNav}><BrandMark /><span className="brand-name">{c.name}</span></a>
+          <a href="#/" className="brand" onClick={markMenuNav}><BrandMark /><span className={brandNameClass(c.name)} title={c.name}>{c.name}</span></a>
           <NotifBell />
           <SyncPill />
         </header>

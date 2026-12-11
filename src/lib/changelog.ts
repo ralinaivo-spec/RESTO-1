@@ -4,6 +4,13 @@ export interface Release { version: string; date: string; items: string[] }
 
 export const CHANGELOG: Release[] = [
   {
+    version: '1.3.8', date: '2026-12-11', items: [
+      'Utilisateurs : un compte créé en double sur deux appareils (même identifiant) est fusionné automatiquement, sans rien effacer ; le mot de passe du compte réellement utilisé est gardé.',
+      'Menu : le nom du restaurant est toujours affiché en entier, même long.',
+      'Écrans d’entrée : le grand cercle montre maintenant le tilapia sauce avec son riz.',
+    ],
+  },
+  {
     version: '1.3.7', date: '2026-12-11', items: [
       'Versements : reçu imprimable pour chaque versement (montant, qui reçoit, signatures).',
       'Notification « écart de caisse à la clôture » pour les responsables.',

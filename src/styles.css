@@ -534,7 +534,10 @@ main { padding: 28px clamp(16px, 3vw, 40px) 56px; max-width: 1240px; width: 100%
 .brand { display: flex; align-items: center; gap: 12px; padding: 2px 8px 18px; color: inherit; text-decoration: none; min-width: 0; }
 .brand-logo { width: 42px; height: 42px; border-radius: 14px; flex: none; display: grid; place-items: center; overflow: hidden; background: #F6EBDD; color: var(--nav-bg); box-shadow: 0 6px 16px -8px rgba(0,0,0,.5); }
 .brand-logo img { width: 100%; height: 100%; object-fit: contain; background: #fff; }
-.brand-name { font-family: var(--script); font-weight: 700; font-size: 1.5rem; line-height: 1.1; color: #F6EBDD; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.brand-name { font-family: var(--script); font-weight: 700; font-size: 1.5rem; line-height: 1.1; color: #F6EBDD; min-width: 0; white-space: normal; overflow-wrap: anywhere; hyphens: none; }
+/* Nom du restaurant toujours affiché en entier : taille réduite pour les noms longs, retour à la ligne si besoin. */
+.brand-name.n-md { font-size: 1.28rem; }
+.brand-name.n-lg { font-size: 1.1rem; }
 .nav { display: grid; gap: 2px; }
 .nav-group { color: rgba(255,255,255,.55); font-weight: 650; font-size: .76rem; margin: 16px 12px 6px; text-transform: none; }
 .sidebar .nav a { display: flex; align-items: center; gap: 12px; min-height: 42px; padding: 0 12px; border-radius: 14px; color: rgba(255,255,255,.88); text-decoration: none; font-weight: 600; transition: background .15s, color .15s; }
@@ -610,6 +613,8 @@ main { padding: 28px clamp(16px, 3vw, 40px) 56px; max-width: 1240px; width: 100%
   .topbar .brand { padding: 0; flex: 1; gap: 10px; }
   .topbar .brand-logo { width: 34px; height: 34px; border-radius: 10px; }
   .topbar .brand-name { font-size: 1.3rem; }
+  .topbar .brand-name.n-md { font-size: 1.12rem; }
+  .topbar .brand-name.n-lg { font-size: 1rem; }
   .topbar .sync { padding: 0 10px; }
   main { padding: 18px 16px calc(104px + var(--safe-b)); }
   .bottomnav { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; position: fixed; left: 10px; right: 10px; bottom: calc(8px + var(--safe-b)); z-index: 30;

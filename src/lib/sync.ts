@@ -190,6 +190,8 @@ export async function syncNow(): Promise<void> {
     await push();
     if (rejected.length) { await reconcile(); await push(); }
     await pull();                                   // confirme : ce qui revient du cloud est fusionné à nouveau
+    // Identifiant unique vérifié après chaque synchronisation : les comptes en double sont fusionnés (sans rien effacer).
+    await (await import('./userMerge')).mergeDuplicateUsers().catch(() => 0);
     if (await outboxCount()) { await push(); if (rejected.length) { await reconcile(); await push(); } await pull(); }
 
     // 3. Conflits réels (même champ modifié ici hors ligne et sur un autre appareil) : gardés pour vérification.

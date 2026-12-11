@@ -1,0 +1,21 @@
+// Fusion des comptes en double (même identifiant créé sur deux appareils).
+declare const process: { exit(code?: number): never };
+import { planUserMerge } from '../src/lib/userMergePlan';
+let fail = 0;
+const ok = (c: boolean, m: string) => { console.log((c ? 'OK   ' : 'FAIL ') + m); if (!c) fail++; };
+const A = { id: 'a1', username: 'superadm', active: true, createdAt: '2026-12-01T08:00:00Z' };
+const B = { id: 'b2', username: 'Superadm', active: true, createdAt: '2026-12-02T08:00:00Z' };
+let p = planUserMerge([A, B], [{ userId: 'b2', ok: true, at: '2026-12-10T10:00:00Z' }, { userId: 'a1', ok: true, at: '2026-12-05T10:00:00Z' }, { userId: 'a1', ok: false, at: '2026-12-11T10:00:00Z' }]);
+ok(p.length === 1 && p[0].keeper === 'b2' && p[0].merged.join() === 'a1' && p[0].username === 'superadm', 'majuscules ignorées : on garde le compte de la dernière connexion réussie');
+p = planUserMerge([A, B], []);
+ok(p[0].keeper === 'a1', 'sans connexion connue : on garde le plus ancien');
+const p2 = planUserMerge([B, A], []);
+ok(p2[0].keeper === p[0].keeper, 'même choix quel que soit l’ordre (tous les appareils choisissent pareil)');
+const merged = [{ ...A, mergedIds: ['b2'] }, { ...B, active: false, mergedInto: 'a1', mergedFrom: 'superadm', username: 'superadm~b2' }];
+ok(planUserMerge(merged, [{ userId: 'b2', ok: true, at: '2026-12-10T10:00:00Z' }]).length === 0, 'fusion faite : stable, plus rien à changer');
+const loop = [{ ...A, active: false, mergedInto: 'b2', mergedFrom: 'superadm', username: 'superadm~a1' }, { ...B, username: 'superadm~b2', active: false, mergedInto: 'a1', mergedFrom: 'superadm' }];
+p = planUserMerge(loop, []);
+ok(p.length === 1 && p[0].keeper === 'a1' && p[0].restoreKeeper, 'deux appareils fusionnés en sens inverse : un seul compte rétabli');
+ok(planUserMerge([A, { ...B, active: false }], []).length === 0, 'un compte désactivé volontairement n’est pas fusionné');
+ok(planUserMerge([A, { id: 'c', username: 'caisse', active: true }], []).length === 0, 'identifiants différents : rien à faire');
+process.exit(fail ? 1 : 0);

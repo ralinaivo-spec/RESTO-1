@@ -224,7 +224,7 @@ function LoginArt() {
       <div className="lg-el lg-c c1">{plate('henakisoa-ravitoto', 'Henakisoa sy ravitoto')}</div>
       <div className="lg-el lg-c c2">{plate('saosisy', 'Saosisy vao mafana')}</div>
       <div className="lg-el lg-c c4">{plate('vorona-henakisoa', 'Vorona sy henakisoa')}</div>
-      <div className="lg-el lg-c cbig">{plate('tilapia-sauce', 'Tilapia sauce')}</div>
+      <div className="lg-el lg-c cbig">{plate('tilapia-vary', 'Tilapia sauce et riz')}</div>
       <Leaf className="lg-el lg-leaf l1" />
       <Leaf className="lg-el lg-leaf l2" />
     </div>

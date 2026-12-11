@@ -1,4 +1,5 @@
 // Journal d'activité (qui a fait quoi, quand) et journal des connexions. Rien ne s'y efface.
+import { idsOf } from '../lib/userMergePlan';
 import { useMemo, useState } from 'react';
 import { AUDIT_LABELS, type AuditEntry, type LoginLog, type User } from '../lib/auth';
 import { useTable } from '../lib/db';
@@ -38,14 +39,15 @@ export function JournalPage() {
   const [level, setLevel] = useState('');
   const [limit, setLimit] = useState(100);
 
+  const whoIds = useMemo(() => idsOf(users.find((u) => u.id === who)), [users, who]);
   const auditRows = useMemo(() => audit
-    .filter((a) => (!who || a.userId === who) && inRange(a.at, from, to) && (!level || a.level === level) && (!review || (a as any).review === review))
+    .filter((a) => (!who || whoIds.includes(a.userId ?? '')) && inRange(a.at, from, to) && (!level || a.level === level) && (!review || (a as any).review === review))
     .filter((a) => !q || (a.details + ' ' + (AUDIT_LABELS[a.action] ?? a.action)).toLowerCase().includes(q.toLowerCase()))
-    .sort((a, b) => b.at.localeCompare(a.at)), [audit, who, from, to, q, level, review]);
+    .sort((a, b) => b.at.localeCompare(a.at)), [audit, who, whoIds, from, to, q, level, review]);
   const loginRows = useMemo(() => logins
-    .filter((l) => (!who || l.userId === who) && inRange(l.at, from, to))
+    .filter((l) => (!who || whoIds.includes(l.userId ?? '')) && inRange(l.at, from, to))
     .filter((l) => !q || (l.username + ' ' + (l.reason ?? '') + ' ' + (l.deviceName ?? '')).toLowerCase().includes(q.toLowerCase()))
-    .sort((a, b) => b.at.localeCompare(a.at)), [logins, who, from, to, q]);
+    .sort((a, b) => b.at.localeCompare(a.at)), [logins, who, whoIds, from, to, q]);
 
   const exportCsv = () => {
     if (tab === 'audit') download(toCsv([['Date', 'Utilisateur', 'Action', 'Détail', 'Niveau'], ...auditRows.map((a) => [frDateTime(a.at), a.userName ?? '', AUDIT_LABELS[a.action] ?? a.action, a.details, LEVEL[a.level]?.label ?? ''])]), `journal-activite-${ymd()}.csv`);
@@ -60,7 +62,7 @@ export function JournalPage() {
         <button role="tab" aria-selected={tab === 'logins'} className={tab === 'logins' ? 'on' : ''} onClick={() => setTab('logins')}><Icon name="key" size={18} /> Connexions</button>
       </nav>
       <div className="toolbar">
-        <Select label="Utilisateur" value={who} onChange={(e) => setWho(e.target.value)} options={[{ value: '', label: 'Tout le monde' }, ...users.map((u) => ({ value: u.id, label: u.fullName }))]} />
+        <Select label="Utilisateur" value={who} onChange={(e) => setWho(e.target.value)} options={[{ value: '', label: 'Tout le monde' }, ...users.filter((u) => !u.mergedInto).map((u) => ({ value: u.id, label: u.fullName }))]} />
         <TextInput label="Du" type="date" value={from} onChange={(e) => setFrom(e.target.value)} />
         <TextInput label="Au" type="date" value={to} onChange={(e) => setTo(e.target.value)} />
         {tab === 'audit' && <Select label="Niveau" value={level} onChange={(e) => setLevel(e.target.value)} options={[{ value: '', label: 'Tous' }, { value: 'high', label: 'Important' }, { value: 'medium', label: 'Moyen' }, { value: 'low', label: 'Simple' }]} />}

@@ -31,6 +31,7 @@ export const RESTAURANT_VISUALS: { slug: string; dish: string; poster: string }[
   { slug: 'henakisoa-ravitoto', dish: 'Henakisoa sy ravitoto', poster: 'Henakisoa sy ravitoto' },
   { slug: 'vorona-henakisoa', dish: 'Vorona sy henakisoa', poster: 'Vorona sy henakisoa' },
   { slug: 'tilapia-sauce', dish: 'Tilapia sauce', poster: 'Tilapia sauce' },
+  { slug: 'tilapia-vary', dish: 'Tilapia sauce et riz', poster: 'Vary sy laoka' },
   { slug: 'saosisy', dish: 'Saosisy vao mafana', poster: 'Saosisy vao mafana' },
   { slug: 'cotelette', dish: 'Côtelette', poster: 'Côtelette' },
   { slug: 'jus-naturel', dish: 'Jus naturel', poster: 'Jus naturel, Nem, Sambos, Frite' },

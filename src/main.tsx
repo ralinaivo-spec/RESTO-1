@@ -36,6 +36,7 @@ async function boot() {
     }
     stage('préparation');
     await seedRoles();
+    await (await import('./lib/userMerge')).mergeDuplicateUsers().catch(() => {});
     await (await import('./lib/expenses')).seedCategories();
     // Retour par le lien « mot de passe oublié » envoyé à l'e-mail du compte cloud.
     await (await import('./lib/emailReset')).consumeEmailLink().catch(() => {});
