@@ -3,7 +3,13 @@
 import type { Closing, Payout } from './cash';
 import { imputedAmount, totals, type Expense } from './expenses';
 import { addDays, daysIncl, rangeOf, type Range } from './period';
-import { recap, type Sale } from './sales';
+import { cashedIn, recap, type Sale } from './sales';
+
+/**
+ * Base du chiffre d'affaires : « cashed » = seulement l'argent encaissé (jour du paiement),
+ * « ordered » = toutes les commandes (payées ou non). Choix de la propriétaire.
+ */
+export const REVENUE_BASIS: 'cashed' | 'ordered' = 'cashed';
 
 export interface ReportData { sales: Sale[]; expenses: Expense[]; payouts: Payout[]; closings: Closing[] }
 export interface Bucket { key: string; label: string; from: string; to: string; sales: number; charges: number }
@@ -29,6 +35,9 @@ export function buildReport(r: Range, d: ReportData) {
   const inR = <T extends { date: string }>(l: T[]) => l.filter((x) => x.date >= r.from && x.date <= r.to);
   const sales = inR(d.sales);
   const rc = recap(sales);
+  const cashed = cashedIn(d.sales, r.from, r.to);
+  /** Chiffre d'affaires retenu (voir REVENUE_BASIS). */
+  const revenue = REVENUE_BASIS === 'cashed' ? cashed.total : rc.total;
   const t = totals(d.expenses, r);
   const payouts = inR(d.payouts).reduce((s, p) => s + p.amount, 0);
   // Charges imputées par catégorie (part de la période, prorata des jours pour la semaine et le mois).
@@ -41,14 +50,16 @@ export function buildReport(r: Range, d: ReportData) {
   const chargesByCategory = [...cat.entries()].map(([name, total]) => ({ name, total })).filter((x) => x.total !== 0).sort((a, b) => b.total - a.total);
   const series: Bucket[] = buckets(r).map((b) => ({
     ...b,
-    sales: d.sales.filter((s) => s.date >= b.from && s.date <= b.to).reduce((a, s) => a + s.total, 0),
+    sales: REVENUE_BASIS === 'cashed' ? cashedIn(d.sales, b.from, b.to).total : recap(d.sales.filter((s) => s.date >= b.from && s.date <= b.to)).total,
     charges: d.expenses.filter((e) => e.flow === 'expense').reduce((a, e) => a + imputedAmount(e, { from: b.from, to: b.to }), 0),
   }));
   const closings = inR(d.closings).filter((c) => c.status === 'closed');
   return {
     range: r, recap: rc, expenses: t, payouts, chargesByCategory, series,
-    result: rc.total + t.income - t.imputed,
-    cashFlow: rc.total + t.incomeCash - t.byCash - payouts,
+    /** Ventes commandées (jour de la commande), encaissé (jour du paiement), reste à encaisser (commandes de la période non réglées). */
+    ordered: rc.total, cashed: cashed.total, cashedCount: cashed.count, toCollect: rc.unpaidTotal, toCollectCount: rc.unpaidCount, revenue,
+    result: revenue + t.income - t.imputed,
+    cashFlow: cashed.total + t.incomeCash - t.byCash - payouts,
     gaps: closings.reduce((s, c) => s + (c.gap ?? 0), 0), closedDays: closings.length, days: daysIncl(r.from, r.to),
   };
 }
@@ -58,12 +69,12 @@ export type Report = ReturnType<typeof buildReport>;
 export function reportRows(rep: Report, label: string): (string | number)[][] {
   const rows: (string | number)[][] = [['Rapport RESTO-1', label], ['Du', rep.range.from, 'au', rep.range.to], []];
   rows.push(['Résumé', 'Montant (Ar)']);
-  rows.push(['Ventes', rep.recap.total], ['Nombre de ventes', rep.recap.count], ['Montant moyen par vente', rep.recap.average], ['Ventes annulées', rep.recap.cancelledTotal]);
+  rows.push([REVENUE_BASIS === 'cashed' ? 'Chiffre d’affaires (encaissé)' : 'Chiffre d’affaires (commandes)', rep.revenue], ['Ventes commandées', rep.ordered], ['Encaissé', rep.cashed], ['Reste à encaisser', rep.toCollect], ['Nombre de ventes', rep.recap.count], ['Montant moyen par vente', rep.recap.average], ['Ventes annulées', rep.recap.cancelledTotal]);
   rows.push(['Recettes diverses', rep.expenses.income], ['Charges imputées à la période', rep.expenses.imputed], ['Bénéfice (ou perte)', rep.result]);
   rows.push(['Dépenses payées par la caisse', rep.expenses.byCash], ['Dépenses payées par le propriétaire', rep.expenses.byOwner], ['Versements au propriétaire', rep.payouts], ['Écarts de caisse', rep.gaps], []);
   rows.push(['Charges par catégorie', 'Montant imputé (Ar)'], ...rep.chargesByCategory.map((c) => [c.name, c.total]), []);
   rows.push(['Ventes par menu', 'Type', 'Quantité', 'Montant (Ar)'], ...rep.recap.byItem.map((i) => [i.name, i.typeName, i.qty, i.total]), []);
   rows.push(['Ventes par vendeur', 'Ventes', 'Montant (Ar)'], ...rep.recap.bySeller.map((s) => [s.name, s.count, s.total]), []);
-  rows.push(['Période', 'Ventes (Ar)', 'Charges imputées (Ar)'], ...rep.series.map((b) => [b.key, b.sales, b.charges]));
+  rows.push(['Période', REVENUE_BASIS === 'cashed' ? 'Encaissé (Ar)' : 'Ventes (Ar)', 'Charges imputées (Ar)'], ...rep.series.map((b) => [b.key, b.sales, b.charges]));
   return rows;
 }

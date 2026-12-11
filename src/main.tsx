@@ -47,8 +47,9 @@ async function boot() {
     if (location.hostname === 'localhost') {
       const db = await import('./lib/db');
       const cr = await import('./lib/crypto');
+      const sl = await import('./lib/sales');
       // Outils réservés aux tests automatiques (uniquement sur l'ordinateur de développement).
-      (window as any).__resto1 = { save: db.save, get: db.get, all: db.all, getMeta: db.getMeta, setMeta: db.setMeta, outboxCount: db.outboxCount, hashSecret: cr.hashSecret };
+      (window as any).__resto1 = { save: db.save, get: db.get, all: db.all, getMeta: db.getMeta, setMeta: db.setMeta, outboxCount: db.outboxCount, hashSecret: cr.hashSecret, markPaid: sl.markPaid };
     }
     stage('affichage');
     root.render(<App />);

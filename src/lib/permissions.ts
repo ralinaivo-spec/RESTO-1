@@ -33,6 +33,7 @@ export const perm = (m: ModuleKey, a: ActionKey) => `${m}.${a}`;
 
 /** Droits particuliers, en plus de la grille modules × actions. */
 export const SPECIAL = [
+  { key: 'sales.pay', label: 'Encaisser une vente (marquer une commande « Payée », encaisser tout de suite)' },
   { key: 'sales.price', label: 'Modifier le prix à la vente (prix réellement payé)' },
   { key: 'sales.all', label: 'Voir les ventes de tous les utilisateurs (sinon : seulement les siennes)' },
   { key: 'cash.reopen', label: 'Rouvrir une journée clôturée' },
@@ -51,8 +52,12 @@ export const SUPERADMIN_ROLE = 'role-superadmin';
 export const ADMIN_ROLE = 'role-admin';
 export const MANAGER_ROLE = 'role-gerante';
 export const SELLER_ROLE = 'role-vendeur';
+export const WAITER_ROLE = 'role-serveur';
 
-export interface RoleSeed { id: string; name: string; description: string; permissions: string[]; locked?: boolean }
+export interface RoleSeed { id: string; name: string; description: string; permissions: string[]; locked?: boolean; permSeeds?: string[] }
+
+/** Droits ajoutés après coup : donnés une seule fois aux rôles existants qui peuvent vendre (l'administrateur peut ensuite les retirer). */
+export const PERM_SEEDS = ['sales.price', 'sales.pay'];
 
 /** Rôles de départ (identifiants fixes : identiques sur tous les appareils). Modifiables ensuite, sauf le Super Administrateur. */
 export const DEFAULT_ROLES: RoleSeed[] = [
@@ -68,7 +73,7 @@ export const DEFAULT_ROLES: RoleSeed[] = [
       ...every('sales'), ...every('dayMenu'), ...every('menus'), ...every('expenses'), ...every('cash'), ...every('payouts'),
       ...every('reports'), ...every('dashboard'), ...every('users'), ...some('company', 'view', 'edit'),
       ...some('backup', 'view', 'add', 'export'), ...some('audit', 'view', 'print', 'export'), ...some('sync', 'view'),
-      'sales.all', 'sales.price', 'cash.reopen',
+      'sales.all', 'sales.pay', 'sales.price', 'cash.reopen',
     ],
   },
   {
@@ -78,13 +83,18 @@ export const DEFAULT_ROLES: RoleSeed[] = [
       ...some('sales', 'view', 'add', 'validate', 'print'), ...some('dayMenu', 'view', 'add', 'edit'), ...some('menus', 'view'),
       ...some('expenses', 'view', 'add', 'print'), ...some('cash', 'view', 'add', 'validate', 'print'),
       ...some('payouts', 'view', 'add', 'print'), ...some('reports', 'view', 'print'), ...some('dashboard', 'view'),
-      ...some('company', 'view'), ...some('sync', 'view'), 'sales.all', 'sales.price',
+      ...some('company', 'view'), ...some('sync', 'view'), 'sales.all', 'sales.pay', 'sales.price',
     ],
   },
   {
     id: SELLER_ROLE, name: 'Vendeur / Vendeuse',
     description: 'Interface de vente, tickets de caisse, ses propres ventes et son récapitulatif.',
-    permissions: [...some('sales', 'view', 'add', 'print'), ...some('dayMenu', 'view'), ...some('dashboard', 'view'), ...some('sync', 'view'), 'sales.price'],
+    permissions: [...some('sales', 'view', 'add', 'print'), ...some('dayMenu', 'view'), ...some('dashboard', 'view'), ...some('sync', 'view'), 'sales.pay', 'sales.price'],
+  },
+  {
+    id: WAITER_ROLE, name: 'Serveur / Serveuse', permSeeds: PERM_SEEDS,
+    description: 'Prend les commandes et imprime le ticket ; le client règle ensuite à la caisse (pas d’encaissement).',
+    permissions: [...some('sales', 'view', 'add', 'print'), ...some('dayMenu', 'view'), ...some('dashboard', 'view'), ...some('sync', 'view')],
   },
 ];
 

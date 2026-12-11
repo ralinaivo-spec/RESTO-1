@@ -20,6 +20,10 @@ export interface Sale extends BaseRecord {
   sellerId?: string; sellerName?: string; device?: string;
   cancelOf?: string; reason?: string; authorizedById?: string; authorizedByName?: string;
   priceChanges?: PriceChange[];   // prix modifiés à la vente : prix par défaut → prix payé (qui : le vendeur, quand : la vente)
+  // Paiement (1.6.0). Absent : vente enregistrée avant 1.6.0, considérée comme payée à sa date.
+  // « unpaid » : commande prise par le serveur, le client règle ensuite à la caisse.
+  payState?: 'unpaid' | 'paid';
+  paidAt?: string; paidDate?: string; paidById?: string; paidByName?: string; paidDevice?: string;
 }
 export interface CartLine { itemId: string; typeId: string; name: string; typeName: string; unitPrice: number; qty: number; defaultPrice?: number; altPrices?: number[] }
 
@@ -87,6 +91,8 @@ export function cancelMap(sales: Sale[]): Map<string, Sale> {
 
 export interface Recap {
   count: number; total: number; average: number; cancelledCount: number; cancelledTotal: number;
+  /** Parmi ces ventes (commandées) : réglées et pas encore réglées. */
+  paidCount: number; paidTotal: number; unpaidCount: number; unpaidTotal: number;
   byItem: { name: string; typeName: string; qty: number; total: number }[];
   byType: { name: string; qty: number; total: number }[];
   bySeller: { name: string; count: number; total: number }[];
@@ -119,12 +125,43 @@ export function recap(sales: Sale[]): Recap {
   const total = valid.reduce((a, s) => a + s.total, 0);
   return {
     count: valid.length, total, average: valid.length ? Math.round(total / valid.length) : 0,
+    paidCount: valid.filter(isPaid).length, paidTotal: valid.filter(isPaid).reduce((a, s) => a + s.total, 0),
+    unpaidCount: valid.filter((s) => !isPaid(s)).length, unpaidTotal: valid.filter((s) => !isPaid(s)).reduce((a, s) => a + s.total, 0),
     cancelledCount: cancelled.length, cancelledTotal: cancelled.reduce((a, s) => a + s.total, 0),
     byItem: [...items.values()].sort((a, b) => b.total - a.total || a.name.localeCompare(b.name, 'fr')),
     byType: [...typesM.values()].sort((a, b) => b.total - a.total),
     bySeller: [...sellers.values()].sort((a, b) => b.total - a.total),
     byHour: [...hours.values()].sort((a, b) => a.hour - b.hour),
   };
+}
+
+// ---------- Paiement ----------
+/** Vente payée ? (les ventes d'avant 1.6.0 n'ont pas de statut : elles sont payées.) */
+export const isPaid = (s: Pick<Sale, 'payState'>) => s.payState !== 'unpaid';
+/** Jour de caisse où l'argent est entré : jour du paiement (une commande peut être réglée le lendemain). */
+export const cashDateOf = (s: Pick<Sale, 'date' | 'paidDate'>) => s.paidDate ?? s.date;
+/** Ventes valides (ni annulations, ni ventes annulées). */
+export function validSales(sales: Sale[], cancels = cancelMap(sales)) { return sales.filter((s) => s.kind === 'sale' && !cancels.has(s.id)); }
+/** Commandes pas encore réglées (non annulées). */
+export const unpaidSales = (sales: Sale[], cancels = cancelMap(sales)) => validSales(sales, cancels).filter((s) => !isPaid(s));
+/** Argent encaissé entre deux jours (jour du paiement), ventes annulées exclues. `pool` : toutes les ventes (pour les annulations). */
+export function cashedIn(pool: Sale[], from: string, to: string) {
+  const list = validSales(pool).filter((s) => isPaid(s) && cashDateOf(s) >= from && cashDateOf(s) <= to);
+  return { count: list.length, total: list.reduce((a, s) => a + s.total, 0), list };
+}
+export type PayFilter = 'all' | 'paid' | 'unpaid';
+/** Retrouve un ticket par son numéro : complet (C1-000245), sans zéros (C1-245) ou seulement le nombre (245) ; lecteur de code compris. */
+export function findByNumber(sales: Sale[], text: string): Sale[] {
+  const t = text.trim().toUpperCase().replace(/\s+/g, '');
+  if (!t) return [];
+  const list = sales.filter((s) => s.kind === 'sale');
+  const exact = list.filter((s) => s.number.toUpperCase() === t);
+  if (exact.length) return exact;
+  const m = /^(?:([A-Z][A-Z0-9]{0,3})-?)?0*(\d+)$/.exec(t);
+  if (!m) return [];
+  const n = Number(m[2]);
+  return list.filter((s) => { const [p, k] = s.number.toUpperCase().split('-'); return Number(k) === n && (!m[1] || p === m[1]); })
+    .sort((a, b) => b.at.localeCompare(a.at));
 }
 
 // ---------- Lecture ----------
@@ -134,13 +171,25 @@ export const isDayClosed = (date: string) => get<BaseRecord & { status?: string 
 /** Ventes visibles par la personne : toutes avec le droit « toutes les ventes », sinon les siennes. */
 export function visibleSales(u: User | null | undefined, list: Sale[]) {
   if (!u) return [];
-  return can(u, 'sales.all') ? list : list.filter((s) => idsOf(u).includes(s.sellerId ?? ''));
+  if (can(u, 'sales.all')) return list;
+  // Sans « toutes les ventes » : les siennes ; la caissière (droit « Encaisser ») voit aussi les commandes à régler
+  // et celles qu'elle a encaissées.
+  const mine = idsOf(u), pay = can(u, 'sales.pay');
+  const own = new Set(list.filter((s) => s.kind === 'sale' && (mine.includes(s.sellerId ?? '') || (pay && (!isPaid(s) || mine.includes(s.paidById ?? ''))))).map((s) => s.id));
+  return list.filter((s) => own.has(s.id) || (s.kind === 'cancel' && own.has(s.cancelOf ?? '')) || mine.includes(s.sellerId ?? ''));
 }
 
 // ---------- Écriture ----------
-export async function createSale(cart: CartLine[], cashGiven?: number | null): Promise<Sale> {
+/**
+ * Enregistre une vente. `mode` :
+ *  - « pay » (par défaut) : le client paie tout de suite (droit « Encaisser une vente ») ;
+ *  - « order » : commande prise par le serveur, statut « Non payée », réglée ensuite à la caisse.
+ */
+export async function createSale(cart: CartLine[], cashGiven?: number | null, mode: 'pay' | 'order' = 'pay'): Promise<Sale> {
   const u = currentUser();
   if (!u || !can(u, perm('sales', 'add'))) throw new Error('Vous n’avez pas le droit d’enregistrer des ventes.');
+  if (mode === 'pay' && !can(u, 'sales.pay')) throw new Error('Vous n’avez pas le droit d’encaisser : enregistrez une commande (non payée), le client réglera à la caisse.');
+  if (mode === 'order') cashGiven = null;
   const lines = cart.filter((l) => l.qty > 0);
   if (!lines.length) throw new Error('Le panier est vide.');
   for (const l of lines) {
@@ -156,19 +205,49 @@ export async function createSale(cart: CartLine[], cashGiven?: number | null): P
   const prefix = deviceCode();
   const { number, seq } = nextTicketNumber(prefix, getMeta<number>('ticketSeq:' + prefix, 0), all<Sale>('sales'));
   await setMeta('ticketSeq:' + prefix, seq); // réservé avant l'écriture : un numéro n'est jamais donné deux fois
+  const at = nowIso();
+  const pay = mode === 'pay'
+    ? { payState: 'paid' as const, paidAt: at, paidDate: date, paidById: u!.id, paidByName: u!.fullName, paidDevice: getMeta('deviceId', '') }
+    : { payState: 'unpaid' as const };
   const [s] = await save('sales', {
-    id: newId(), kind: 'sale', number, date, at: nowIso(),
+    id: newId(), kind: 'sale', number, date, at, ...pay,
     lines: lines.map((l) => ({ itemId: l.itemId, typeId: l.typeId, name: l.name, typeName: l.typeName, qty: l.qty, unitPrice: l.unitPrice, total: l.qty * l.unitPrice,
       ...(l.defaultPrice != null && l.defaultPrice !== l.unitPrice ? { defaultPrice: l.defaultPrice } : {}) })),
     total, cashGiven: cashGiven && cashGiven > 0 ? cashGiven : undefined,
     ...(changes.length ? { priceChanges: changes } : {}),
     sellerId: u!.id, sellerName: u!.fullName, device: getMeta('deviceId', ''),
   });
+  if (mode === 'order') await audit('sale.order', `Commande ${number} enregistrée, non payée (${frAr(total)})`, 'low');
   if (changes.length) {
     const fr = (n: number) => n.toLocaleString('fr-FR').replace(/[\u202f\u00a0]/g, ' ');
     await audit('sale.price', `Ticket ${number} : ${changes.map((c) => `${c.name} ${fr(c.from)} → ${fr(c.to)} Ar${c.qty > 1 ? ` (×${c.qty})` : ''}`).join(' ; ')}`, 'medium');
   }
   return s as Sale;
+}
+
+const frAr = (n: number) => n.toLocaleString('fr-FR').replace(/[\u202f\u00a0]/g, ' ') + ' Ar';
+const hhmm = (iso: string) => new Date(iso).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+
+/**
+ * Marque une commande « Payée » (espèces) : montant reçu facultatif, monnaie rendue calculée.
+ * L'argent compte dans la caisse du jour du paiement. Une vente déjà payée ou annulée est refusée :
+ * jamais de double encaissement (entre appareils, la synchronisation garde un seul paiement).
+ */
+export async function markPaid(saleId: string, cashGiven?: number | null): Promise<Sale> {
+  const u = currentUser();
+  if (!u || !can(u, 'sales.pay')) throw new Error('Vous n’avez pas le droit d’encaisser une vente.');
+  const s = get<Sale>('sales', saleId);
+  if (!s || s.kind !== 'sale') throw new Error('Vente introuvable.');
+  if (cancelMap(all<Sale>('sales')).has(s.id)) throw new Error(`Le ticket ${s.number} est annulé : il ne peut pas être encaissé.`);
+  if (isPaid(s)) throw new Error(`Le ticket ${s.number} est déjà payé${s.paidAt ? ` (encaissé à ${hhmm(s.paidAt)}${s.paidByName ? ' par ' + s.paidByName : ''})` : ''}.`);
+  const today = ymd();
+  if (isDayClosed(today)) throw new Error('La caisse du jour est clôturée : demandez à un responsable de la rouvrir.');
+  if (cashGiven != null && cashGiven > 0 && cashGiven < s.total) throw new Error('Le montant reçu est inférieur au total.');
+  const given = cashGiven && cashGiven > 0 ? cashGiven : undefined;
+  const at = nowIso();
+  const [r] = await save('sales', { id: s.id, payState: 'paid', paidAt: at, paidDate: today, paidById: u.id, paidByName: u.fullName, paidDevice: getMeta('deviceId', ''), cashGiven: given } as Partial<Sale>);
+  await audit('sale.pay', `Ticket ${s.number} encaissé : ${frAr(s.total)}${given ? ` · reçu ${frAr(given)} · rendu ${frAr(given - s.total)}` : ''}${s.date !== today ? ` (commande du ${s.date.split('-').reverse().join('/')})` : ''}`, 'medium');
+  return r as Sale;
 }
 
 /** Peut-on autoriser soi-même une annulation ? */
@@ -187,7 +266,8 @@ export async function cancelSale(saleId: string, reason: string, authorizer?: { 
   if (!idsOf(u).includes(s.sellerId ?? '') && !can(u, 'sales.all')) throw new Error('Vous ne pouvez annuler que vos propres ventes.');
   const why = reason.replace(/\s+/g, ' ').trim();
   if (why.length < 3) throw new Error('Indiquez le motif de l’annulation.');
-  if (isDayClosed(s.date)) throw new Error('La caisse de ce jour est clôturée : elle doit d’abord être rouverte par un responsable.');
+  // Une commande non payée n'a pas touché la caisse : elle peut être annulée même si son jour est clôturé.
+  if (isPaid(s) && isDayClosed(cashDateOf(s))) throw new Error('La caisse de ce jour est clôturée : elle doit d’abord être rouverte par un responsable.');
   let by: User = u;
   if (!canAuthorizeCancel(u)) {
     if (!authorizer?.username || !authorizer.password) throw new Error('Une personne autorisée doit saisir son identifiant et son mot de passe.');
@@ -205,5 +285,5 @@ export async function cancelSale(saleId: string, reason: string, authorizer?: { 
     sellerId: u.id, sellerName: u.fullName, device: getMeta('deviceId', ''),
     cancelOf: s.id, reason: why, authorizedById: by.id, authorizedByName: by.fullName,
   });
-  await audit('sale.cancel', `Ticket ${s.number} annulé (${s.total} Ar) · motif : ${why} · autorisé par ${by.fullName}`, 'high');
+  await audit('sale.cancel', `${isPaid(s) ? 'Ticket' : 'Commande non payée'} ${s.number} annulé${isPaid(s) ? '' : 'e'} (${s.total} Ar) · motif : ${why} · autorisé par ${by.fullName}`, 'high');
 }

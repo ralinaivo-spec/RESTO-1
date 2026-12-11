@@ -6,12 +6,13 @@ import { audit, can, currentUser } from './auth';
 import { perm } from './permissions';
 import { groupDigits } from './format';
 import { addDays, mondayOf, rangeOf, type Range } from './period';
-import { cancelMap, type Sale } from './sales';
+import { cancelMap, cashedIn, unpaidSales, type Sale } from './sales';
 import { imputedAmount, type Expense } from './expenses';
 
 export interface Closing extends BaseRecord {
   date: string; status: 'open' | 'closed'; opening?: number; counted?: number; theoretical?: number; gap?: number; note?: string;
   closedAt?: string; closedByName?: string;
+  unpaidAtClose?: { id: string; number: string; total: number }[];   // commandes non payées au moment de la clôture
   history?: { at: string; byName?: string; action: 'close' | 'reopen' | 'opening'; detail: string }[];
 }
 export interface Payout extends BaseRecord {
@@ -23,7 +24,8 @@ export const closingId = (date: string) => 'cl-' + date;
 
 // ---------- Calculs (purs) ----------
 const sum = (l: { total?: number; amount?: number }[]) => l.reduce((s, x) => s + (x.total ?? x.amount ?? 0), 0);
-export const salesTotal = (sales: Sale[], r: Range) => sum(sales.filter((s) => s.date >= r.from && s.date <= r.to));
+/** Ventes ENCAISSÉES dans la période (jour du paiement) : une commande non payée n'entre pas dans la caisse. */
+export const salesTotal = (sales: Sale[], r: Range) => cashedIn(sales, r.from, r.to).total;
 export const payoutsIn = (payouts: Payout[], r: Range) => payouts.filter((p) => p.date >= r.from && p.date <= r.to);
 
 /** Fonds de caisse au début du jour : celui saisi, sinon l'argent compté à la dernière clôture de la veille. */
@@ -37,6 +39,8 @@ export function openingOf(date: string, closings: Closing[]): { amount: number; 
 
 export interface DaySummary {
   opening: number; sales: number; salesCount: number; cancelled: number; incomeCash: number;
+  /** Commandes du jour pas encore réglées (non comptées dans la caisse). */
+  unpaid: Sale[]; unpaidTotal: number;
   dailyPurchases: number; otherCharges: number; payouts: number; theoretical: number;
   counted?: number; gap?: number; status: 'open' | 'closed';
 }
@@ -44,9 +48,11 @@ export function daySummary(date: string, d: { sales: Sale[]; expenses: Expense[]
   const day = { from: date, to: date };
   const sales = d.sales.filter((s) => s.date === date);
   const cancels = cancelMap(sales);
+  const cashed = cashedIn(d.sales, date, date);
+  const unpaid = unpaidSales(sales, cancels).sort((a, b) => a.at.localeCompare(b.at));
   const cashOps = d.expenses.filter((e) => e.date === date && e.paidBy === 'cash');
   const opening = openingOf(date, d.closings).amount;
-  const salesNet = salesTotal(sales, day);
+  const salesNet = cashed.total;
   const incomeCash = sum(cashOps.filter((e) => e.flow === 'income'));
   const dailyPurchases = sum(cashOps.filter((e) => e.flow === 'expense' && e.imputation === 'day'));
   const otherCharges = sum(cashOps.filter((e) => e.flow === 'expense' && e.imputation !== 'day'));
@@ -55,7 +61,7 @@ export function daySummary(date: string, d: { sales: Sale[]; expenses: Expense[]
   const c = d.closings.find((x) => x.date === date);
   const closed = c?.status === 'closed';
   return {
-    opening, sales: salesNet, salesCount: sales.filter((s) => s.kind === 'sale' && !cancels.has(s.id)).length,
+    opening, sales: salesNet, salesCount: cashed.count, unpaid, unpaidTotal: unpaid.reduce((a, s) => a + s.total, 0),
     cancelled: sales.filter((s) => s.kind === 'sale' && cancels.has(s.id)).length, incomeCash, dailyPurchases, otherCharges, payouts, theoretical,
     counted: closed ? c!.counted : undefined, gap: closed && c!.counted != null ? c!.counted - theoretical : undefined, status: closed ? 'closed' : 'open',
   };
@@ -118,20 +124,25 @@ export async function setOpening(date: string, amount: number) {
   await audit('cash.opening', `Fonds de caisse du ${fr(date)} : ${ar(amount)}`, 'medium');
 }
 
-export async function closeDay(date: string, counted: number, note: string, summary: DaySummary) {
+export async function closeDay(date: string, counted: number, note: string, summary: DaySummary, ackUnpaid = false) {
   need(perm('cash', 'validate'), 'clôturer la caisse');
   if (!Number.isInteger(counted) || counted < 0) throw new Error('Indiquez l’argent compté dans la caisse.');
   const c = get<Closing>('closings', closingId(date));
   if (c?.status === 'closed') throw new Error('Cette caisse est déjà clôturée.');
   const gap = counted - summary.theoretical;
+  const unpaid = summary.unpaid ?? [];
+  if (unpaid.length && !ackUnpaid) throw new Error(`${unpaid.length} vente(s) non payée(s) : vérifiez la liste et confirmez avant de clôturer.`);
   if (gap !== 0 && note.trim().length < 3) throw new Error('Il y a un écart : expliquez-le dans la remarque (ex. : erreur de monnaie).');
   const u = currentUser()!;
   await save('closings', {
     id: closingId(date), date, status: 'closed', opening: summary.opening, counted, theoretical: summary.theoretical, gap, note: note.trim(),
-    closedAt: nowIso(), closedByName: u.fullName, history: hist(c, 'close', `Compté ${ar(counted)} · théorique ${ar(summary.theoretical)} · écart ${ar(gap)}`),
-  });
-  await audit('cash.close', `Clôture de la caisse du ${fr(date)} : compté ${ar(counted)}, théorique ${ar(summary.theoretical)}, écart ${ar(gap)}`, gap ? 'high' : 'medium');
+    closedAt: nowIso(), closedByName: u.fullName, history: hist(c, 'close', `Compté ${ar(counted)} · théorique ${ar(summary.theoretical)} · écart ${ar(gap)}${unpaidTxt(unpaid)}`),
+    unpaidAtClose: unpaid.map((x) => ({ id: x.id, number: x.number, total: x.total })),
+  } as Partial<Closing>);
+  await audit('cash.close', `Clôture de la caisse du ${fr(date)} : compté ${ar(counted)}, théorique ${ar(summary.theoretical)}, écart ${ar(gap)}${unpaidTxt(unpaid)}`, gap || unpaid.length ? 'high' : 'medium');
 }
+
+const unpaidTxt = (l: Sale[]) => (l.length ? ` · ${l.length} vente(s) non payée(s) : ${l.map((x) => x.number).join(', ')} (${ar(l.reduce((a, x) => a + x.total, 0))})` : '');
 
 export async function reopenDay(date: string, reason: string) {
   need('cash.reopen', 'rouvrir une caisse clôturée');

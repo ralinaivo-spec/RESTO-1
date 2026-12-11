@@ -320,6 +320,7 @@ table.t td.r, table.t th.r { text-align: right; }
 .cart-change.is-bad { background: var(--err-soft); color: var(--err); }
 .kpi-ok strong { color: var(--ok); }
 .kpi-bad strong, .kpi-warn strong { color: var(--err); }
+.kpis.kpis-pay { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)) !important; }
 
 /* ---------- Phase 8 : rapports, graphiques, tableaux de bord ---------- */
 :root { --series-1: #257de0; --series-2: #f47230; }
@@ -661,3 +662,25 @@ main { padding: 28px clamp(16px, 3vw, 40px) 56px; max-width: 1240px; width: 100%
 .qty-input { width: 52px; height: 40px; text-align: center; font-weight: 800; font-size: 1.05rem; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--text); padding: 0 4px; }
 .qty-input:focus { outline: none; border-color: var(--brand); box-shadow: 0 0 0 3px color-mix(in srgb, var(--brand) 25%, transparent); }
 .qty-input.bad { border-color: var(--err); }
+
+/* 1.6.0 : commande (non payée) / encaisser maintenant */
+.pos-actions { display: grid; grid-template-columns: 1fr; gap: 10px; }
+.pos-actions .btn { width: 100%; justify-content: center; }
+.btn-order { border: 2px solid var(--brand); color: var(--brand); background: var(--surface, #fff); }
+.pay-filters { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.pay-filter { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 12px 14px; border-radius: 14px; border: 2px solid var(--line, #e6dcd2); background: var(--surface, #fff); cursor: pointer; text-align: left; font: inherit; color: inherit; min-height: 44px; }
+.pay-filter .pf-label { font-weight: 700; }
+.pay-filter .pf-count { font-size: 1.35rem; font-weight: 800; }
+.pay-filter .pf-total { font-size: .85rem; color: var(--muted, #6b5f57); }
+.pay-filter.on { border-color: var(--brand); background: var(--brand-soft); }
+.pay-filter.unpaid .pf-count { color: var(--err, #b42318); }
+.pay-filter.unpaid.empty-ok .pf-count { color: inherit; }
+.ticket-find { display: flex; gap: 8px; align-items: flex-end; }
+.ticket-find .field { flex: 1; }
+.li-pay { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+@media (max-width: 520px) { .pay-filter { padding: 10px; } .pay-filter .pf-count { font-size: 1.15rem; } }
+.sale-row { cursor: default; padding: 0 14px 0 0; }
+.sale-row .li-open { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; border: 0; background: none; color: inherit; font: inherit; text-align: left; padding: 12px 0 12px 14px; cursor: pointer; min-height: 64px; }
+.sale-row .btn-sm { flex: none; }
+@media (max-width: 520px) { .sale-row { flex-wrap: wrap; padding-bottom: 10px; } .sale-row .btn-sm { margin-left: 14px; } }
+a.list-item { text-decoration: none; color: inherit; }

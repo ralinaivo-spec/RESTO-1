@@ -12,7 +12,7 @@ import { useCompany } from '../lib/settings';
 import { Icon } from '../ui/icons';
 import { DishPhoto } from '../ui/dish';
 import { holdUpdate } from '../lib/install';
-import { Notice, Sheet, toast, useAction } from '../ui/kit';
+import { Badge, Notice, Sheet, toast, useAction } from '../ui/kit';
 import { PrintDialog, TicketView } from '../ui/print';
 import { MoneyField } from './Menus';
 
@@ -46,9 +46,13 @@ export function PosPage() {
   const qtyOf = (itemId: string) => cart.filter((l) => l.itemId === itemId).reduce((s, l) => s + l.qty, 0);
   const setCashTo = (v: number | null) => { setCash(v); setCashKey((k) => k + 1); };
 
-  const pay = () => a.run(async () => {
-    const s = await createSale(cart, cash);
+  const canPay = can('sales.pay');
+  const [askPrint, setAskPrint] = useState(false);
+  const pay = (mode: 'pay' | 'order') => a.run(async () => {
+    const s = await createSale(cart, mode === 'pay' ? cash : null, mode);
     setCart([]); setCashTo(null); setShowCart(false); setDone(s);
+    // Commande : le ticket est imprimé (automatiquement si l'impression automatique est réglée, sinon la fenêtre d'impression s'ouvre).
+    setAskPrint(mode === 'order' && !getMeta<boolean>('printAuto', false) && can(perm('sales', 'print')));
     if (getMeta<boolean>('printAuto', false)) {
       printTo(defaultTarget(), saleTicketDoc(s, c), Math.max(1, c.ticket.copies || 1)).then((m) => toast(m), (e) => { if (e?.name !== 'NotFoundError') toast('Ticket non imprimé : ' + (e?.message ?? e), 'error'); });
     }
@@ -77,8 +81,8 @@ export function PosPage() {
         </div>
       )}
       <div className="cart-total"><span>Total</span><strong data-testid="cart-total">{money(total, c.currency)}</strong></div>
-      {cart.length > 0 && <>
-        <MoneyField key={cashKey} label="Montant reçu (facultatif)" value={cash} onChange={setCash} placeholder="Ex. : 10 000" />
+ {cart.length > 0 && canPay && <>
+        <MoneyField key={cashKey} label="Montant reçu (si le client paie maintenant)" value={cash} onChange={setCash} placeholder="Ex. : 10 000" />
         <div className="chips">
           <button type="button" className="chip" onClick={() => setCashTo(total)}>Compte juste</button>
           {QUICK.filter((q) => q > total).slice(0, 3).map((q) => <button key={q} type="button" className="chip" onClick={() => setCashTo(q)}>{money(q, c.currency)}</button>)}
@@ -90,7 +94,11 @@ export function PosPage() {
       {a.error && <div className="field-error" role="alert">{a.error}</div>}
       <div className="row-end">
         {cart.length > 0 && <button type="button" className="btn btn-ghost" onClick={() => { setCart([]); setCashTo(null); }}>Vider</button>}
-        <button type="button" className="btn btn-primary btn-lg" disabled={!cart.length || a.busy || (cash != null && cash > 0 && cash < total)} onClick={pay}><Icon name="check" /> Encaisser {cart.length ? money(total, c.currency) : ''}</button>
+      </div>
+      <div className="pos-actions">
+        <button type="button" className={`btn ${canPay ? 'btn-ghost btn-order' : 'btn-primary'} btn-lg`} data-testid="pos-order" disabled={!cart.length || a.busy}
+          title="Le client règle plus tard à la caisse avec son ticket" onClick={() => pay('order')}><Icon name="receipt" /> Commande (non payée)</button>
+        {canPay && <button type="button" className="btn btn-primary btn-lg" data-testid="pos-pay" disabled={!cart.length || a.busy || (cash != null && cash > 0 && cash < total)} onClick={() => pay('pay')}><Icon name="check" /> Encaisser maintenant {cart.length ? money(total, c.currency) : ''}</button>}
       </div>
     </div>
   );
@@ -147,11 +155,11 @@ export function PosPage() {
       {groups.length > 0 && (
         <div className="pos-bar">
           <span><strong>{count}</strong> article{count > 1 ? 's' : ''} · <strong>{money(total, c.currency)}</strong></span>
-          <button type="button" className="btn btn-primary" disabled={!cart.length} onClick={() => setShowCart(true)}>Panier et encaissement</button>
+          <button type="button" className="btn btn-primary" disabled={!cart.length} onClick={() => setShowCart(true)}>{canPay ? 'Panier et encaissement' : 'Panier et commande'}</button>
         </div>
       )}
       {showCart && <Sheet title="Vente en cours" onClose={() => setShowCart(false)}>{cartView}</Sheet>}
-      {done && <SaleDone sale={done} onClose={() => setDone(null)} />}
+      {done && <SaleDone sale={done} autoPrint={askPrint} onClose={() => { setDone(null); setAskPrint(false); }} />}
       {removeAsk != null && cart[removeAsk] && (
         <Sheet title="Retirer du panier ?" onClose={() => setRemoveAsk(null)}>
           <p>Quantité 0 : retirer <b>{cart[removeAsk].name}</b> ({money(cart[removeAsk].unitPrice, c.currency)}) du panier ?</p>
@@ -212,16 +220,18 @@ function PriceSheet({ line, onClose, onPick }: { line: CartLine; onClose: () => 
   );
 }
 
-function SaleDone({ sale, onClose }: { sale: Sale; onClose: () => void }) {
+function SaleDone({ sale, onClose, autoPrint }: { sale: Sale; onClose: () => void; autoPrint?: boolean }) {
   const c = useCompany();
   const can = useCan();
-  const [print, setPrint] = useState(false);
+  const [print, setPrint] = useState(!!autoPrint);
   const doc = useMemo(() => saleTicketDoc(sale, c), [sale, c]);
+  const order = sale.payState === 'unpaid';
   return (
-    <Sheet title="Vente enregistrée" onClose={onClose}>
+    <Sheet title={order ? 'Commande enregistrée' : 'Vente enregistrée'} onClose={onClose}>
       <div className="sale-done" data-testid="sale-done">
-        <div className="sd-big"><Icon name="check" size={28} /> Ticket n° <strong>{sale.number}</strong></div>
-        <div className="sd-row"><span>Total</span><strong>{money(sale.total, c.currency)}</strong></div>
+        <div className="sd-big"><Icon name="check" size={28} /> Ticket n° <strong>{sale.number}</strong> {order ? <Badge kind="warn">Non payée</Badge> : <Badge kind="ok">Payée</Badge>}</div>
+        {order && <p className="small" data-testid="order-hint">Donnez le ticket au client : il le présente à la caisse pour régler.</p>}
+        <div className="sd-row"><span>{order ? 'À payer à la caisse' : 'Total'}</span><strong>{money(sale.total, c.currency)}</strong></div>
         {sale.cashGiven != null && <div className="sd-row sd-change"><span>À rendre</span><strong>{money(sale.cashGiven - sale.total, c.currency)}</strong></div>}
       </div>
       <TicketView doc={doc} paper={c.ticket.paper === 58 ? '58' : '80'} />

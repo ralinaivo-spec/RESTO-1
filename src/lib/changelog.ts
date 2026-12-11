@@ -4,6 +4,15 @@ export interface Release { version: string; date: string; items: string[] }
 
 export const CHANGELOG: Release[] = [
   {
+    version: '1.6.0', date: '2026-12-11', items: [
+      'Commande d’abord, paiement ensuite : dans la Caisse, « Commande (non payée) » enregistre la vente et imprime le ticket (avec un code QR du numéro) ; « Encaisser maintenant » reste pour le client qui paie tout de suite.',
+      'Ventes : filtres « Toutes », « Payées », « Non payées » avec leur nombre et leur total ; bouton « Marquer payée » (montant reçu et monnaie rendue) ; recherche rapide par numéro de ticket ou lecteur de code.',
+      'Caisse du jour et argent en caisse : seulement les ventes encaissées. Rapports : ventes commandées, encaissé, reste à encaisser.',
+      'Clôture : alerte et liste des ventes non payées ; notification si un client n’est pas passé à la caisse.',
+      'Nouveau droit « Encaisser une vente » et nouveau rôle « Serveur / Serveuse » (commande sans encaissement). Les ventes déjà enregistrées restent payées.',
+    ],
+  },
+  {
     version: '1.5.3', date: '2026-12-11', items: [
       'Nouvel intitulé « Montant moyen par vente » partout : Accueil, Ventes, Rapports, impressions et exports (même calcul : total encaissé ÷ nombre de ventes).',
       'Caisse : quantité d’une ligne saisissable au clavier (1 à 999).',

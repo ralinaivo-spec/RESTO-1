@@ -2,7 +2,7 @@
 // Aucun mot de passe universel : le Super Administrateur est créé au premier lancement avec SON mot de passe.
 import { all, get, getMeta, newId, nowIso, save, setMeta, setWriter, useMeta, useTable, type BaseRecord } from './db';
 import { hashSecret, verifySecret } from './crypto';
-import { DEFAULT_ROLES, SUPERADMIN_ROLE, effectivePermissions } from './permissions';
+import { DEFAULT_ROLES, PERM_SEEDS, SUPERADMIN_ROLE, effectivePermissions } from './permissions';
 import { DEFAULT_COMPANY, saveCompany } from './settings';
 
 export interface User extends BaseRecord {
@@ -44,9 +44,11 @@ export async function seedRoles() {
   if (sa && full.some((p) => !sa.permissions.includes(p))) await save('roles', { id: SUPERADMIN_ROLE, permissions: full });
   // Nouveaux droits donnés une seule fois aux rôles existants (un administrateur peut ensuite les retirer).
   for (const r of all<Role>('roles')) {
-    if (r.id === SUPERADMIN_ROLE || r.permSeeds?.includes('sales.price')) continue;
-    const add = r.permissions.includes('sales.add') && !r.permissions.includes('sales.price');
-    await save('roles', { id: r.id, permSeeds: [...(r.permSeeds ?? []), 'sales.price'], ...(add ? { permissions: [...r.permissions, 'sales.price'].sort() } : {}) });
+    if (r.id === SUPERADMIN_ROLE) continue;
+    const todo = PERM_SEEDS.filter((p) => !r.permSeeds?.includes(p));
+    if (!todo.length) continue;
+    const add = r.permissions.includes('sales.add') ? todo.filter((p) => !r.permissions.includes(p)) : [];
+    await save('roles', { id: r.id, permSeeds: [...(r.permSeeds ?? []), ...todo], ...(add.length ? { permissions: [...r.permissions, ...add].sort() } : {}) });
   }
 }
 export const roleOf = (u?: User) => (u ? get<Role>('roles', u.roleId) : undefined);
@@ -277,7 +279,7 @@ export const AUDIT_LABELS: Record<string, string> = {
   'user.password.reset': 'Mot de passe changé par un administrateur', 'user.rights': 'Droits d’une personne', 'user.import': 'Importation de comptes',
   'menu.type.add': 'Type de menu ajouté', 'menu.type.edit': 'Type de menu modifié', 'menu.type.delete': 'Type de menu supprimé',
   'menu.item.add': 'Menu ajouté', 'menu.item.edit': 'Menu modifié', 'menu.item.delete': 'Menu supprimé', 'menu.sample': 'Menus d’exemple', 'daymenu.save': 'Menu du jour',
-  'sale.cancel': 'Annulation de vente', 'sale.price': 'Prix modifié à la vente', 'sale.cancel.refused': 'Annulation refusée', 'printer': 'Imprimante',
+  'sale.cancel': 'Annulation de vente', 'sale.price': 'Prix modifié à la vente', 'sale.order': 'Commande (non payée)', 'sale.pay': 'Vente encaissée', 'sale.cancel.refused': 'Annulation refusée', 'printer': 'Imprimante',
   'expense.add': 'Dépense', 'income.add': 'Recette diverse', 'expense.cancel': 'Opération annulée', 'expense.category': 'Catégorie de dépenses',
   'cash.opening': 'Fonds de caisse', 'cash.close': 'Clôture de caisse', 'cash.reopen': 'Réouverture de caisse', 'payout.add': 'Versement', 'payout.cancel': 'Versement annulé', 'sync.connect': 'Appareil relié au cloud', 'sync.disconnect': 'Appareil délié du cloud', 'sync.restore': 'Valeur rétablie (conflit)', 'sync.repair': 'Synchronisation réparée', 'data.export': 'Export Excel complet',
   'backup.file': 'Fichier de sauvegarde', 'backup.cloud': 'Copie dans le cloud', 'backup.restore': 'Restauration', 'backup.transfer': 'Installation depuis une sauvegarde',

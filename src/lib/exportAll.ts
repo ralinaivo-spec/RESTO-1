@@ -16,8 +16,10 @@ export function exportSheets(): OutSheet[] {
   const roles = new Map(all<any>('roles').map((r) => [r.id, r.name]));
   const sales = all<Sale>('sales').slice().sort((a, b) => a.at.localeCompare(b.at));
   return [
-    { name: 'Ventes', columns: [{ header: 'Date', width: 11 }, { header: 'Heure', width: 8 }, { header: 'Numéro', width: 13 }, { header: 'Type', width: 10 }, { header: 'Total', ...N }, { header: 'Vendeur', width: 18 }, { header: 'Motif d’annulation', width: 22 }],
-      rows: sales.map((s) => [s.date, s.at.slice(11, 16), s.number, s.kind === 'cancel' ? 'Annulation' : 'Vente', s.total, s.sellerName ?? '', s.reason ?? '']) },
+    { name: 'Ventes', columns: [{ header: 'Date', width: 11 }, { header: 'Heure', width: 8 }, { header: 'Numéro', width: 13 }, { header: 'Type', width: 10 }, { header: 'Total', ...N }, { header: 'Vendeur', width: 18 }, { header: 'Paiement', width: 11 }, { header: 'Payée le', width: 17 }, { header: 'Encaissée par', width: 18 }, { header: 'Motif d’annulation', width: 22 }],
+      rows: sales.map((s) => [s.date, s.at.slice(11, 16), s.number, s.kind === 'cancel' ? 'Annulation' : 'Vente', s.total, s.sellerName ?? '',
+        s.kind === 'cancel' ? '' : s.payState === 'unpaid' ? 'Non payée' : 'Payée', s.kind === 'cancel' ? '' : s.payState === 'unpaid' ? '' : s.paidAt ? `${s.paidDate ?? s.date} ${new Date(s.paidAt).toTimeString().slice(0, 5)}` : `${s.date} ${s.at.slice(11, 16)}`,
+        s.kind === 'cancel' ? '' : s.paidByName ?? (s.payState === 'unpaid' ? '' : s.sellerName ?? ''), s.reason ?? '']) },
     { name: 'Lignes de vente', columns: [{ header: 'Date', width: 11 }, { header: 'Numéro', width: 13 }, { header: 'Type de menu', width: 16 }, { header: 'Menu', width: 20 }, { header: 'Quantité', ...N }, { header: 'Prix unitaire payé', ...N }, { header: 'Prix par défaut', ...N }, { header: 'Montant', ...N }],
       rows: sales.flatMap((s) => s.lines.map((l: any) => [s.date, s.number, l.typeName, l.name, l.qty, l.unitPrice, l.defaultPrice ?? l.unitPrice, l.qty * l.unitPrice])) },
     { name: 'Dépenses et recettes', columns: [{ header: 'Date', width: 11 }, { header: 'Heure', width: 8 }, { header: 'Sens', width: 9 }, { header: 'Catégorie', width: 22 }, { header: 'Imputation', width: 11 }, { header: 'Description', width: 26 }, { header: 'Menu concerné', width: 16 }, { header: 'Quantité', ...N }, { header: 'Unité', width: 8 }, { header: 'Prix unitaire', ...N }, { header: 'Total', ...N }, { header: 'Payé par', width: 10 }, { header: 'Saisi par', width: 16 }],

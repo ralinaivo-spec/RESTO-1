@@ -46,7 +46,7 @@ export function DayCashPage() {
   const cur = c.currency;
   const rows: [string, number, string?][] = [
     ['Fonds de caisse (début de journée)', s.opening],
-    [`Ventes (${s.salesCount} ticket${s.salesCount > 1 ? 's' : ''}${s.cancelled ? `, ${s.cancelled} annulé${s.cancelled > 1 ? 's' : ''}` : ''})`, s.sales],
+    [`Ventes encaissées (${s.salesCount} ticket${s.salesCount > 1 ? 's' : ''}${s.cancelled ? `, ${s.cancelled} annulé${s.cancelled > 1 ? 's' : ''}` : ''})`, s.sales],
     ['Recettes diverses mises dans la caisse', s.incomeCash],
     ['Achats du jour payés par la caisse', -s.dailyPurchases],
     ['Autres charges payées par la caisse', -s.otherCharges],
@@ -67,6 +67,7 @@ export function DayCashPage() {
         {open ? <Badge kind="ok">Caisse ouverte</Badge> : <Badge kind="err">Caisse clôturée</Badge>}
       </div>
       {open && op.from === 'none' && !op.prevClosed && <Notice kind="warn">La caisse de la veille ({frDate(op.prevDate + 'T12:00:00')}) n’a pas été clôturée : vérifiez le fonds de caisse de début de journée.</Notice>}
+      {s.unpaid.length > 0 && <UnpaidNotice date={date} s={s} />}
       <div className="grid2">
         <Card title="Mouvements de la journée" icon="cash">
           <div className="cash-table" data-testid="cash-table">
@@ -116,8 +117,17 @@ function CloseSheet({ date, counted, note, s, onClose, onDone }: { date: string;
   const c = useCompany();
   const a = useAction();
   const gap = counted - s.theoretical;
+  const [ack, setAck] = useState(false);
+  const n = s.unpaid.length;
   return (
     <Sheet title="Confirmer la clôture" onClose={onClose}>
+      {n > 0 && (
+        <div className="stack-s" data-testid="close-unpaid">
+          <Notice kind="error"><strong>Attention : {n} vente{n > 1 ? 's' : ''} non payée{n > 1 ? 's' : ''}</strong> ({money(s.unpaidTotal, c.currency)}). {n > 1 ? 'Ces clients ne sont peut-être pas passés à la caisse. Ces ventes ne sont pas comptées' : 'Ce client n’est peut-être pas passé à la caisse. Cette vente n’est pas comptée'} dans la caisse.</Notice>
+          <UnpaidList list={s.unpaid} />
+          <label className="check"><input type="checkbox" checked={ack} onChange={(e) => setAck(e.target.checked)} /> J’ai vérifié : clôturer quand même ({n > 1 ? 'ces ventes resteront « Non payées » et pourront être encaissées' : 'cette vente restera « Non payée » et pourra être encaissée'} plus tard)</label>
+        </div>
+      )}
       <dl className="dl">
         <div><dt>Jour</dt><dd>{frDate(date + 'T12:00:00')}</dd></div>
         <div><dt>Solde théorique</dt><dd>{money(s.theoretical, c.currency)}</dd></div>
@@ -127,9 +137,38 @@ function CloseSheet({ date, counted, note, s, onClose, onDone }: { date: string;
       {a.error && <div className="field-error" role="alert">{a.error}</div>}
       <div className="row-end">
         <button className="btn btn-ghost" onClick={onClose}>Retour</button>
-        <button className="btn btn-primary" disabled={a.busy} onClick={() => a.run(async () => { await closeDay(date, counted, note, s); toast('Caisse clôturée'); onDone(); })}>Confirmer la clôture</button>
+        {n > 0 && <a className="btn btn-ghost" href={`#/ventes?statut=non-payees&jour=${date}`}>Voir les ventes non payées</a>}
+        <button className="btn btn-primary" disabled={a.busy || (n > 0 && !ack)} onClick={() => a.run(async () => { await closeDay(date, counted, note, s, ack); toast('Caisse clôturée'); onDone(); })}>Confirmer la clôture</button>
       </div>
     </Sheet>
+  );
+}
+const hm = (iso: string) => new Date(iso).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+function UnpaidList({ list }: { list: Sale[] }) {
+  const c = useCompany();
+  return (
+    <div className="list" data-testid="unpaid-list">
+      {list.map((x) => (
+        <a key={x.id} className="list-item" href={`#/ventes?statut=non-payees&jour=${x.date}&ticket=${encodeURIComponent(x.number)}`}>
+          <div className="li-main"><div className="li-title">{x.number} · commande {hm(x.at)} <Badge kind="warn">Non payée</Badge></div>
+            <div className="li-sub">{x.sellerName ?? '—'} · {x.lines.map((l) => `${l.qty} × ${l.name}`).join(', ')}</div></div>
+          <strong className="num">{money(x.total, c.currency)}</strong>
+        </a>
+      ))}
+    </div>
+  );
+}
+function UnpaidNotice({ date, s }: { date: string; s: ReturnType<typeof daySummary> }) {
+  const c = useCompany();
+  const [show, setShow] = useState(false);
+  const n = s.unpaid.length;
+  return (
+    <div className="stack-s" data-testid="cash-unpaid">
+      <Notice kind="warn"><strong>{n} vente{n > 1 ? 's' : ''} non payée{n > 1 ? 's' : ''}</strong> : {money(s.unpaidTotal, c.currency)} reste{n > 1 ? 'nt' : ''} à encaisser. Elle{n > 1 ? 's ne sont' : ' n’est'} pas comptée{n > 1 ? 's' : ''} dans la caisse.{' '}
+        <button type="button" className="link inline" onClick={() => setShow(!show)}>{show ? 'Masquer la liste' : 'Voir la liste'}</button>{' · '}
+        <a className="link inline" href={`#/ventes?statut=non-payees&jour=${date}`}>Encaisser</a></Notice>
+      {show && <UnpaidList list={s.unpaid} />}
+    </div>
   );
 }
 function ReopenSheet({ date, onClose }: { date: string; onClose: () => void }) {

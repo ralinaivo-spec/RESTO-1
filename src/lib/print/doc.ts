@@ -133,6 +133,7 @@ export interface TicketSale {
   number: string; at: string; sellerName?: string; total: number; cashGiven?: number;
   lines: { name: string; qty: number; unitPrice: number; total: number }[];
   cancelled?: { at: string; reason: string; byName?: string };
+  payState?: 'unpaid' | 'paid'; paidAt?: string; paidByName?: string;
 }
 
 /** Ticket de caisse. `duplicate` : réimpression (mention « DUPLICATA »). */
@@ -141,17 +142,26 @@ export function saleTicketDoc(s: TicketSale, c: Company, opts: { duplicate?: boo
   const b: Block[] = [...header(c), L()];
   if (opts.duplicate) b.push(T('DUPLICATA', { align: 'center', bold: true }));
   if (s.cancelled) b.push(T('*** VENTE ANNULÉE ***', { align: 'center', bold: true }));
+  const unpaid = s.payState === 'unpaid' && !s.cancelled;
+  if (unpaid) b.push(T('COMMANDE - NON PAYÉE', { align: 'center', bold: true, tall: true }));
   b.push(P(`Ticket n° ${s.number}`, ''));
-  b.push(P(dtFr(s.at), c.ticket.showSeller && s.sellerName ? s.sellerName : ''));
+  if (s.payState === 'unpaid' || (s.payState === 'paid' && s.paidAt && s.paidAt !== s.at)) b.push(P(`Commande ${dtFr(s.at)}`, s.sellerName ? `Serveur : ${s.sellerName}` : ''));
+  else b.push(P(dtFr(s.at), c.ticket.showSeller && s.sellerName ? s.sellerName : ''));
   b.push(L());
   for (const l of s.lines) {
     if (l.qty === 1) b.push(P(l.name, ar(l.total, cur)));
     else { b.push(T(l.name)); b.push(P(`  ${num(l.qty)} x ${num(l.unitPrice)}`, ar(l.total, cur))); }
   }
   b.push(L('='));
-  b.push(P('TOTAL', ar(s.total, cur), { bold: true, tall: true }));
-  b.push(P('Paiement', 'ESPÈCES'));
-  if (s.cashGiven != null && s.cashGiven > 0) {
+  b.push(P(unpaid ? 'À PAYER' : 'TOTAL', ar(s.total, cur), { bold: true, tall: true }));
+  if (unpaid) {
+    b.push(L());
+    b.push(T('Présentez ce ticket à la caisse pour régler.', { align: 'center', bold: true }));
+    b.push({ k: 'qr', data: s.number });
+    b.push(T(s.number, { align: 'center' }));
+  } else b.push(P('Paiement', 'ESPÈCES'));
+  if (!unpaid && s.paidAt && s.paidAt !== s.at) b.push(P(`Payée ${dtFr(s.paidAt)}`, s.paidByName ? `Caisse : ${s.paidByName}` : ''));
+  if (!unpaid && s.cashGiven != null && s.cashGiven > 0) {
     b.push(P('Reçu', ar(s.cashGiven, cur)));
     b.push(P('Rendu', ar(Math.max(0, s.cashGiven - s.total), cur), { bold: true }));
   }

@@ -46,7 +46,7 @@ export function Dashboard() {
       <div className="stack" data-testid="dashboard">
         {alerts.length > 0 && <div className="alerts">{alerts}</div>}
         <div className="kpis">
-          <div className="kpi"><span>Mes ventes aujourd’hui</span><strong data-testid="my-sales">{money(r.total, cur)}</strong><small className="muted">{r.count} vente{r.count > 1 ? 's' : ''}</small></div>
+          <div className="kpi"><span>Mes ventes aujourd’hui</span><strong data-testid="my-sales">{money(r.total, cur)}</strong><small className="muted">{r.count} vente{r.count > 1 ? 's' : ''}{r.unpaidCount ? ` · dont ${r.unpaidCount} non payée${r.unpaidCount > 1 ? 's' : ''}` : ''}</small></div>
           <div className="kpi"><span>Montant moyen par vente</span><strong>{money(r.average, cur)}</strong></div>
           <div className="kpi"><span>Annulations</span><strong>{r.cancelledCount}</strong></div>
         </div>
@@ -67,6 +67,7 @@ export function Dashboard() {
       {alerts.length > 0 && <div className="alerts">{alerts}</div>}
       <div className="kpis">
         {can(perm('cash', 'view')) && <a className="kpi kpi-link" href="#/caisse-du-jour"><span>Dans la caisse maintenant (théorique)</span><strong data-testid="d-cash">{money(ds.theoretical, cur)}</strong><small className="muted">{ds.status === 'closed' ? 'caisse clôturée' : 'caisse ouverte'}</small></a>}
+        {ds.unpaid.length > 0 && <a className="kpi kpi-link kpi-bad" href={`#/ventes?statut=non-payees&jour=${today}`} data-testid="d-unpaid"><span>Reste à encaisser aujourd’hui</span><strong>{money(ds.unpaidTotal, cur)}</strong><small className="muted">{ds.unpaid.length} vente{ds.unpaid.length > 1 ? 's' : ''} non payée{ds.unpaid.length > 1 ? 's' : ''}</small></a>}
         {can(perm('payouts', 'view')) && <a className="kpi kpi-link" href="#/versements"><span>{ws.remaining >= 0 ? 'Reste à verser cette semaine' : 'Trop versé cette semaine'}</span><strong data-testid="d-remaining">{money(Math.abs(ws.remaining), cur)}</strong><small className="muted">déjà versé {money(ws.paid, cur)}</small></a>}
       </div>
       <PeriodPicker p={p} kinds={['day', 'week', 'month', 'year']} />

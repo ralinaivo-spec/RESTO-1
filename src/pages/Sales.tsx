@@ -1,20 +1,26 @@
 // Ventes : historique d'un jour, détail d'un ticket (réimpression, annulation autorisée) et récapitulatif
 // en direct (par menu, par type, par vendeur, par heure).
 import { idsOf } from '../lib/userMergePlan';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useCan, useCurrentUser } from '../lib/auth';
 import { get, useTable } from '../lib/db';
 import { frDate, money, ymd } from '../lib/format';
+import { addDays } from '../lib/period';
 import { toCsv } from '../lib/csv';
 import { perm } from '../lib/permissions';
 import { dtFr, saleTicketDoc, summaryDoc } from '../lib/print';
-import { canAuthorizeCancel, cancelMap, cancelSale, isDayClosed, recap, visibleSales, type Sale } from '../lib/sales';
+import { canAuthorizeCancel, cancelMap, cancelSale, cashDateOf, findByNumber, isDayClosed, isPaid, markPaid, recap, visibleSales, type PayFilter, type Sale } from '../lib/sales';
+import { MoneyField } from './Menus';
 import { useCompany } from '../lib/settings';
 import { Icon } from '../ui/icons';
 import { Badge, Card, Notice, PasswordInput, Select, Sheet, TextInput, download, toast, useAction } from '../ui/kit';
 import { PrintDialog, TicketView } from '../ui/print';
 
 const time = (iso: string) => new Date(iso).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+const QUICK = [1000, 2000, 5000, 10000, 20000, 50000];
+/** Paramètres de l'adresse : #/ventes?statut=non-payees&jour=2026-12-11&ticket=C1-000245 */
+function hashParams() { const q = location.hash.split('?')[1] ?? ''; return new URLSearchParams(q); }
+const STATUT: Record<string, PayFilter> = { 'non-payees': 'unpaid', payees: 'paid', toutes: 'all' };
 
 export function SalesPage() {
   const c = useCompany();
@@ -23,7 +29,13 @@ export function SalesPage() {
   const all = useTable<Sale>('sales');
   useTable('closings');
   const [tab, setTab] = useState<'list' | 'recap'>('list');
-  const [date, setDate] = useState(ymd());
+  const init = useMemo(hashParams, []);
+  const [date, setDate] = useState(/^\d{4}-\d{2}-\d{2}$/.test(init.get('jour') ?? '') ? init.get('jour')! : ymd());
+  const [pf, setPf] = useState<PayFilter>(STATUT[init.get('statut') ?? ''] ?? 'all');
+  const [find, setFind] = useState('');
+  const [found, setFound] = useState<Sale[] | null>(null);
+  const [paying, setPaying] = useState<Sale | null>(null);
+  const canPay = can('sales.pay');
   const [seller, setSeller] = useState('');
   const [q, setQ] = useState('');
   const [open, setOpen] = useState<Sale | null>(null);
@@ -34,23 +46,42 @@ export function SalesPage() {
   const sellers = useMemo(() => [...new Map(day.filter((s) => s.kind === 'sale').map((s) => [canon(s.sellerId), get<any>('users', canon(s.sellerId))?.fullName ?? s.sellerName ?? '—'])).entries()], [day]);
   const scoped = seller ? day.filter((s) => canon(s.sellerId) === seller || (s.kind === 'cancel' && day.some((o) => o.id === s.cancelOf && canon(o.sellerId) === seller))) : day;
   const cancels = cancelMap(all);
-  const list = scoped.filter((s) => s.kind === 'sale' && (!q || s.number.toLowerCase().includes(q.toLowerCase()) || s.lines.some((l) => l.name.toLowerCase().includes(q.toLowerCase())))).sort((a, b) => b.at.localeCompare(a.at));
+  const mineAll = useMemo(() => visibleSales(me, all), [all, me]);
+  // Ticket demandé dans l'adresse (depuis la caisse du jour ou une notification) : ouvert directement.
+  useEffect(() => { const t = init.get('ticket'); if (t) { const f = findByNumber(mineAll, t); if (f.length === 1) setOpen(f[0]); } }, []);
+  const valid = scoped.filter((s) => s.kind === 'sale' && !cancels.has(s.id));
+  const counts = {
+    all: { n: valid.length, t: valid.reduce((a, s) => a + s.total, 0) },
+    paid: { n: valid.filter(isPaid).length, t: valid.filter(isPaid).reduce((a, s) => a + s.total, 0) },
+    unpaid: { n: valid.filter((s) => !isPaid(s)).length, t: valid.filter((s) => !isPaid(s)).reduce((a, s) => a + s.total, 0) },
+  };
+  const otherUnpaid = mineAll.filter((s) => s.kind === 'sale' && !isPaid(s) && !cancels.has(s.id) && s.date !== date && s.date >= addDays(date, -7) && s.date <= date);
+  const match = (s: Sale) => pf === 'all' || (!cancels.has(s.id) && (pf === 'paid' ? isPaid(s) : !isPaid(s)));
+  const doFind = (text: string) => {
+    const f = findByNumber(mineAll, text);
+    if (!f.length) { setFound([]); return; }
+    setFind('');
+    if (f.length === 1) { setFound(null); setDate(f[0].date); setOpen(f[0]); }
+    else setFound(f);
+  };
+  const list = scoped.filter((s) => s.kind === 'sale' && match(s) && (!q || s.number.toLowerCase().includes(q.toLowerCase()) || s.lines.some((l) => l.name.toLowerCase().includes(q.toLowerCase())))).sort((a, b) => b.at.localeCompare(a.at));
   const r = useMemo(() => recap(scoped), [scoped]);
   const seeAll = !!me && can('sales.all');
   const dayLabel = frDate(date + 'T12:00:00');
   const sellerName = seller ? sellers.find(([id]) => id === seller)?.[1] : '';
 
   const recapDoc = () => summaryDoc(c, 'RÉCAPITULATIF DES VENTES', dayLabel + (sellerName ? ` · ${sellerName}` : seeAll ? '' : ` · ${me?.fullName}`), [
-    { title: 'Résumé', rows: [['Ventes', String(r.count)], ['Total encaissé', money(r.total, c.currency)], ['Montant moyen par vente', money(r.average, c.currency)], ['Annulations', `${r.cancelledCount} (${money(r.cancelledTotal, c.currency)})`]] },
+    { title: 'Résumé', rows: [['Ventes', String(r.count)], ['Ventes commandées', money(r.total, c.currency)], ['Encaissé', money(r.paidTotal, c.currency)], ['Reste à encaisser', `${r.unpaidCount} (${money(r.unpaidTotal, c.currency)})`], ['Montant moyen par vente', money(r.average, c.currency)], ['Annulations', `${r.cancelledCount} (${money(r.cancelledTotal, c.currency)})`]] },
     { title: 'Par type', rows: r.byType.map((t) => [`${t.name} (${t.qty})`, money(t.total, c.currency)]) },
     { title: 'Par menu', rows: r.byItem.map((i) => [`${i.qty} × ${i.name}`, money(i.total, c.currency)]) },
     ...(seeAll && !seller ? [{ title: 'Par vendeur', rows: r.bySeller.map((s) => [`${s.name} (${s.count})`, money(s.total, c.currency)] as [string, string]) }] : []),
   ]);
   const exportCsv = () => {
-    const head = ['Date', 'Heure', 'Ticket', 'Vendeur', 'Type', 'Menu', 'Quantité', 'Prix unitaire payé', 'Prix par défaut', 'Montant', 'Statut', 'Motif annulation', 'Autorisé par'];
+    const head = ['Date', 'Heure', 'Ticket', 'Vendeur', 'Type', 'Menu', 'Quantité', 'Prix unitaire payé', 'Prix par défaut', 'Montant', 'Statut', 'Payée le', 'Encaissée par', 'Motif annulation', 'Autorisé par'];
     const rows = scoped.filter((s) => s.kind === 'sale').flatMap((s) => s.lines.map((l) => [
       s.date, time(s.at), s.number, s.sellerName ?? '', l.typeName, l.name, l.qty, l.unitPrice, l.defaultPrice ?? l.unitPrice, l.total,
-      cancels.has(s.id) ? 'Annulée' : 'Payée', cancels.get(s.id)?.reason ?? '', cancels.get(s.id)?.authorizedByName ?? '',
+      cancels.has(s.id) ? 'Annulée' : isPaid(s) ? 'Payée' : 'Non payée', isPaid(s) && s.paidAt ? `${cashDateOf(s)} ${time(s.paidAt)}` : isPaid(s) ? `${s.date} ${time(s.at)}` : '', s.paidByName ?? (isPaid(s) ? s.sellerName ?? '' : ''),
+      cancels.get(s.id)?.reason ?? '', cancels.get(s.id)?.authorizedByName ?? '',
     ]));
     download(toCsv([head, ...rows]), `ventes-${date}.csv`);
   };
@@ -61,6 +92,18 @@ export function SalesPage() {
         <div><h1>Ventes</h1><p className="muted">{seeAll ? 'Toutes les ventes de l’établissement.' : 'Vos ventes.'}</p></div>
         {can(perm('sales', 'add')) && <a className="btn btn-primary" href="#/caisse"><Icon name="plate" /> Nouvelle vente</a>}
       </header>
+      <form className="ticket-find" onSubmit={(e) => { e.preventDefault(); doFind(find); }}>
+        <TextInput label="Retrouver un ticket (numéro ou lecteur de code)" value={find} onChange={(e) => { setFind(e.target.value); setFound(null); }}
+          placeholder="Ex. : 245 ou C1-000245" inputMode="search" autoComplete="off" data-testid="ticket-find" enterKeyHint="search" />
+        <button className="btn btn-primary" data-testid="ticket-find-go"><Icon name="receipt" /> Ouvrir</button>
+      </form>
+      {found && found.length === 0 && <div className="field-error" role="alert" data-testid="ticket-notfound">Aucun ticket ne correspond.</div>}
+      {found && found.length > 1 && (
+        <Card title="Plusieurs tickets correspondent">
+          <div className="list">{found.slice(0, 8).map((x) => <button key={x.id} className="list-item" onClick={() => { setFound(null); setDate(x.date); setOpen(x); }}>
+            <div className="li-main"><div className="li-title">{x.number} · {frDate(x.date + 'T12:00:00')} {payBadge(x, cancels)}</div></div><strong className="num">{money(x.total, c.currency)}</strong></button>)}</div>
+        </Card>
+      )}
       <div className="filters">
         <TextInput label="Jour" type="date" value={date} onChange={(e) => e.target.value && setDate(e.target.value)} />
         {seeAll && <Select label="Vendeur" value={seller} onChange={(e) => setSeller(e.target.value)} options={[{ value: '', label: 'Tous' }, ...sellers.map(([id, n]) => ({ value: id, label: n }))]} />}
@@ -70,25 +113,39 @@ export function SalesPage() {
         <button role="tab" aria-selected={tab === 'list'} className={tab === 'list' ? 'on' : ''} onClick={() => setTab('list')}><Icon name="receipt" size={18} /> Tickets</button>
         <button role="tab" aria-selected={tab === 'recap'} className={tab === 'recap' ? 'on' : ''} onClick={() => setTab('recap')}><Icon name="journal" size={18} /> Récapitulatif</button>
       </nav>
+      <div className="pay-filters" role="radiogroup" aria-label="Statut de paiement" data-testid="pay-filters">
+        {([['all', 'Toutes'], ['paid', 'Payées'], ['unpaid', 'Non payées']] as [PayFilter, string][]).map(([k, label]) => (
+          <button key={k} type="button" role="radio" aria-checked={pf === k} data-testid={`pf-${k}`} className={`pay-filter ${k} ${pf === k ? 'on' : ''} ${k === 'unpaid' && !counts.unpaid.n ? 'empty-ok' : ''}`} onClick={() => { setPf(k); setTab('list'); }}>
+            <span className="pf-label">{label}</span><span className="pf-count num">{counts[k].n}</span><span className="pf-total num">{money(counts[k].t, c.currency)}</span>
+          </button>
+        ))}
+      </div>
+      {otherUnpaid.length > 0 && <Notice kind="warn"><span data-testid="other-unpaid">{otherUnpaid.length} vente{otherUnpaid.length > 1 ? 's' : ''} non payée{otherUnpaid.length > 1 ? 's' : ''} d’autres jours :</span>{' '}
+        {[...new Set(otherUnpaid.map((x) => x.date))].sort().map((d) => <button key={d} type="button" className="link inline" onClick={() => { setDate(d); setPf('unpaid'); }}>{frDate(d + 'T12:00:00')} ({otherUnpaid.filter((x) => x.date === d).length})</button>)}</Notice>}
       <div className="kpis">
-        <div className="kpi"><span>Total encaissé</span><strong data-testid="kpi-total">{money(r.total, c.currency)}</strong></div>
+        <div className="kpi"><span>Encaissé</span><strong data-testid="kpi-total">{money(r.paidTotal, c.currency)}</strong>{r.unpaidCount > 0 && <small className="muted">sur {money(r.total, c.currency)} commandés</small>}</div>
         <div className="kpi"><span>Ventes</span><strong>{r.count}</strong></div>
         <div className="kpi"><span>Montant moyen par vente</span><strong>{money(r.average, c.currency)}</strong></div>
-        <div className="kpi"><span>Annulations</span><strong>{r.cancelledCount}</strong>{r.cancelledCount > 0 && <small className="muted">{money(r.cancelledTotal, c.currency)}</small>}</div>
+        <div className={`kpi ${r.unpaidCount ? 'kpi-bad' : ''}`}><span>Reste à encaisser</span><strong data-testid="kpi-unpaid">{money(r.unpaidTotal, c.currency)}</strong><small className="muted">{r.unpaidCount} non payée{r.unpaidCount > 1 ? 's' : ''} · {r.cancelledCount} annulation{r.cancelledCount > 1 ? 's' : ''}</small></div>
       </div>
 
       {tab === 'list' ? (
         <Card>
           <div className="list" data-testid="sales-list">
-            {list.length === 0 && <div className="empty">Aucune vente {q ? 'trouvée' : 'ce jour-là'}.</div>}
+            {list.length === 0 && <div className="empty">{pf === 'unpaid' ? 'Aucune vente non payée ce jour-là.' : pf === 'paid' ? 'Aucune vente payée ce jour-là.' : `Aucune vente ${q ? 'trouvée' : 'ce jour-là'}.`}</div>}
             {list.map((s) => {
               const k = cancels.get(s.id);
+              const unpaid = !k && !isPaid(s);
               return (
-                <button key={s.id} className={`list-item ${k ? 'off' : ''}`} onClick={() => setOpen(s)}>
-                  <div className="li-main"><div className="li-title">{s.number} · {time(s.at)} {k && <Badge kind="err">Annulée</Badge>}</div>
-                    <div className="li-sub">{s.lines.map((l) => `${l.qty} × ${l.name}`).join(', ')}{seeAll ? ` · ${s.sellerName}` : ''}{s.priceChanges?.length ? ' · prix modifié' : ''}</div></div>
-                  <strong className="num">{money(s.total, c.currency)}</strong>
-                </button>
+                <div key={s.id} className={`list-item sale-row ${k ? 'off' : ''}`} data-testid="sale-row" data-number={s.number}>
+                  <button type="button" className="li-open" onClick={() => setOpen(s)} aria-label={`Ticket ${s.number}`}>
+                    <div className="li-main"><div className="li-title">{s.number} {payBadge(s, cancels)}</div>
+                      <div className="li-sub">Commande {time(s.at)} · {s.sellerName ?? '—'}{s.paidAt && isPaid(s) && !k ? ` · payée ${cashDateOf(s) !== s.date ? frDate(cashDateOf(s) + 'T12:00:00') + ' ' : ''}${time(s.paidAt)} par ${s.paidByName ?? '—'}` : ''}</div>
+                      <div className="li-sub">{s.lines.map((l) => `${l.qty} × ${l.name}`).join(', ')}{s.priceChanges?.length ? ' · prix modifié' : ''}</div></div>
+                    <strong className="num">{money(s.total, c.currency)}</strong>
+                  </button>
+                  {unpaid && canPay && <button type="button" className="btn btn-primary btn-sm" data-testid="mark-paid" onClick={() => setPaying(s)}>Marquer payée</button>}
+                </div>
               );
             })}
           </div>
@@ -107,7 +164,8 @@ export function SalesPage() {
           </div>
         </div>
       )}
-      {open && <SaleSheet sale={open} cancel={cancels.get(open.id)} onClose={() => setOpen(null)} />}
+      {open && <SaleSheet sale={all.find((x) => x.id === open.id) ?? open} cancel={cancels.get(open.id)} onPay={(x) => { setOpen(null); setPaying(x); }} onClose={() => setOpen(null)} />}
+      {paying && <PaySheet sale={all.find((x) => x.id === paying.id) ?? paying} onClose={() => setPaying(null)} onDone={() => { setPaying(null); setTimeout(() => (document.querySelector('[data-testid="ticket-find"]') as HTMLInputElement | null)?.focus(), 50); }} />}
       {print && <PrintDialog title="Imprimer le récapitulatif" docs={[{ key: 'r', label: 'Récapitulatif', build: recapDoc }]} onClose={() => setPrint(false)} />}
     </div>
   );
@@ -126,27 +184,38 @@ function RecapTable({ title, head, rows, testid }: { title: string; head: string
   );
 }
 
-function SaleSheet({ sale, cancel, onClose }: { sale: Sale; cancel?: Sale; onClose: () => void }) {
+function payBadge(s: Sale, cancels: Map<string, Sale>) {
+  if (cancels.has(s.id)) return <Badge kind="err">Annulée</Badge>;
+  return isPaid(s) ? <Badge kind="ok">Payée</Badge> : <Badge kind="warn">Non payée</Badge>;
+}
+
+function SaleSheet({ sale, cancel, onClose, onPay }: { sale: Sale; cancel?: Sale; onClose: () => void; onPay: (s: Sale) => void }) {
   const c = useCompany();
   const can = useCan();
   const me = useCurrentUser();
   const [print, setPrint] = useState(false);
   const [cancelling, setCancelling] = useState(false);
-  const ticket = { ...sale, cancelled: cancel ? { at: cancel.at, reason: cancel.reason ?? '', byName: cancel.authorizedByName } : undefined };
+  const ticket = { ...sale, sellerName: sale.sellerName, cancelled: cancel ? { at: cancel.at, reason: cancel.reason ?? '', byName: cancel.authorizedByName } : undefined };
   const doc = saleTicketDoc(ticket, c, { duplicate: true });
-  const canCancel = !cancel && !isDayClosed(sale.date) && (can(perm('sales', 'add')) || canAuthorizeCancel(me)) && (idsOf(me).includes(sale.sellerId ?? '') || can('sales.all'));
+  const paid = isPaid(sale);
+  const closedDay = paid && isDayClosed(cashDateOf(sale));
+  const canCancel = !cancel && !closedDay && (can(perm('sales', 'add')) || canAuthorizeCancel(me)) && (idsOf(me).includes(sale.sellerId ?? '') || can('sales.all'));
   return (
     <Sheet title={`Ticket ${sale.number}`} onClose={onClose}>
       {cancel && <Notice kind="error">Vente annulée le {dtFr(cancel.at)} · motif : {cancel.reason} · autorisée par {cancel.authorizedByName}{cancel.sellerName && cancel.sellerName !== cancel.authorizedByName ? ` (demandée par ${cancel.sellerName})` : ''}.</Notice>}
       {(sale.priceChanges?.length ?? 0) > 0 && (
         <Notice kind="warn"><span data-testid="sale-price-changes">Prix modifié à la vente par {sale.sellerName ?? '—'} le {dtFr(sale.at)} : {sale.priceChanges!.map((p) => `${p.name} ${money(p.from, c.currency)} → ${money(p.to, c.currency)}${p.qty > 1 ? ` (×${p.qty})` : ''}`).join(' ; ')}.</span></Notice>
       )}
+      {!cancel && (paid
+        ? <Notice kind="ok"><span data-testid="sale-paid-info">Payée{sale.paidAt ? ` le ${dtFr(sale.paidAt)}` : ` le ${dtFr(sale.at)}`}{sale.paidByName ? ` · encaissée par ${sale.paidByName}` : ''}{sale.cashGiven ? ` · reçu ${money(sale.cashGiven, c.currency)}, rendu ${money(sale.cashGiven - sale.total, c.currency)}` : ''}.</span></Notice>
+        : <Notice kind="warn"><span data-testid="sale-unpaid-info">Non payée · commande du {dtFr(sale.at)} par {sale.sellerName ?? '—'}. Le client règle à la caisse.</span></Notice>)}
       <TicketView doc={doc} paper={c.ticket.paper === 58 ? '58' : '80'} />
       <div className="row-end">
         {can(perm('sales', 'print')) && <button className="btn btn-ghost" onClick={() => setPrint(true)}><Icon name="printer" /> Réimprimer</button>}
-        {canCancel && <button className="btn btn-ghost danger" onClick={() => setCancelling(true)}>Annuler la vente</button>}
+        {canCancel && <button className="btn btn-ghost danger" onClick={() => setCancelling(true)}>{paid ? 'Annuler la vente' : 'Annuler la commande'}</button>}
+        {!cancel && !paid && can('sales.pay') && <button className="btn btn-primary" data-testid="sheet-mark-paid" onClick={() => onPay(sale)}><Icon name="check" /> Marquer payée</button>}
       </div>
-      {isDayClosed(sale.date) && !cancel && <p className="small muted">La caisse de ce jour est clôturée : une annulation demande d’abord sa réouverture.</p>}
+      {closedDay && !cancel && <p className="small muted">La caisse de ce jour est clôturée : une annulation demande d’abord sa réouverture.</p>}
       {print && <PrintDialog title="Réimprimer (duplicata)" docs={[{ key: 't', label: 'Duplicata', build: () => doc }]} onClose={() => setPrint(false)} />}
       {cancelling && <CancelSheet sale={sale} onClose={() => setCancelling(false)} onDone={onClose} />}
     </Sheet>
@@ -164,7 +233,7 @@ function CancelSheet({ sale, onClose, onDone }: { sale: Sale; onClose: () => voi
   return (
     <Sheet title={`Annuler le ticket ${sale.number}`} onClose={onClose}>
       <form className="stack" onSubmit={(e) => { e.preventDefault(); a.run(async () => { await cancelSale(sale.id, reason, self ? undefined : { username, password }); toast('Vente annulée'); onDone(); }); }}>
-        <Notice kind="warn">La vente de <strong>{money(sale.total, c.currency)}</strong> sera retirée du chiffre du jour. Elle reste visible dans l’historique, marquée « Annulée », avec le motif et le nom de la personne qui l’a autorisée.</Notice>
+        <Notice kind="warn">{isPaid(sale) ? <>La vente de <strong>{money(sale.total, c.currency)}</strong> sera retirée du chiffre du jour.</> : <>La commande non payée de <strong>{money(sale.total, c.currency)}</strong> sera annulée (elle n’était pas comptée dans la caisse).</>} Elle reste visible dans l’historique, marquée « Annulée », avec le motif et le nom de la personne qui l’a autorisée.</Notice>
         <TextInput label="Motif de l’annulation" value={reason} onChange={(e) => setReason(e.target.value)} required placeholder="Ex. : erreur de saisie, client parti" autoFocus />
         {!self && <>
           <p className="small"><strong>Autorisation nécessaire.</strong> La gérante ou un responsable saisit ici son identifiant et son mot de passe.</p>
@@ -175,6 +244,44 @@ function CancelSheet({ sale, onClose, onDone }: { sale: Sale; onClose: () => voi
         <div className="row-end">
           <button type="button" className="btn btn-ghost" onClick={onClose}>Retour</button>
           <button className="btn btn-primary danger-fill" disabled={a.busy}>Confirmer l’annulation</button>
+        </div>
+      </form>
+    </Sheet>
+  );
+}
+
+/** Encaisser une commande : montant reçu (facultatif) et monnaie à rendre, en espèces. */
+function PaySheet({ sale, onClose, onDone }: { sale: Sale; onClose: () => void; onDone: () => void }) {
+  const c = useCompany();
+  const a = useAction();
+  const [cash, setCash] = useState<number | null>(null);
+  const [key, setKey] = useState(0);
+  const setTo = (v: number | null) => { setCash(v); setKey((k) => k + 1); };
+  const short = cash != null && cash > 0 && cash < sale.total;
+  return (
+    <Sheet title={`Encaisser le ticket ${sale.number}`} onClose={onClose}>
+      <form className="stack" data-testid="pay-sheet" onSubmit={(e) => { e.preventDefault(); a.run(async () => {
+        await markPaid(sale.id, cash);
+        toast(cash && cash > sale.total ? `Ticket ${sale.number} payé · rendre ${money(cash - sale.total, c.currency)}` : `Ticket ${sale.number} payé`);
+        onDone();
+      }); }}>
+        <div className="sale-done">
+          <div className="sd-row"><span>Commande {time(sale.at)} · {sale.sellerName ?? '—'}</span><Badge kind="warn">Non payée</Badge></div>
+          <div className="small muted">{sale.lines.map((l) => `${l.qty} × ${l.name}`).join(', ')}</div>
+          <div className="sd-row sd-big"><span>À payer</span><strong data-testid="pay-total">{money(sale.total, c.currency)}</strong></div>
+        </div>
+        <MoneyField key={key} label="Montant reçu en espèces (facultatif)" value={cash} onChange={setCash} placeholder="Ex. : 10 000" />
+        <div className="chips">
+          <button type="button" className="chip" onClick={() => setTo(sale.total)}>Compte juste</button>
+          {QUICK.filter((q) => q > sale.total).slice(0, 3).map((q) => <button key={q} type="button" className="chip" onClick={() => setTo(q)}>{money(q, c.currency)}</button>)}
+        </div>
+        {cash != null && cash > 0 && (cash >= sale.total
+          ? <div className="cart-change"><span>Monnaie à rendre</span><strong data-testid="pay-change">{money(cash - sale.total, c.currency)}</strong></div>
+          : <div className="field-error">Il manque {money(sale.total - cash, c.currency)}.</div>)}
+        {a.error && <div className="field-error" role="alert">{a.error}</div>}
+        <div className="row-end">
+          <button type="button" className="btn btn-ghost" onClick={onClose}>Retour</button>
+          <button className="btn btn-primary btn-lg" data-testid="pay-confirm" disabled={a.busy || short}><Icon name="check" /> Confirmer le paiement</button>
         </div>
       </form>
     </Sheet>

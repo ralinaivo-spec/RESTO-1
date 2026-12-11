@@ -9,7 +9,7 @@ import { perm } from './permissions';
 import { weekSummary, type Closing, type Payout } from './cash';
 import { addDays, mondayOf } from './period';
 import { groupDigits, ymd } from './format';
-import type { Sale } from './sales';
+import { cancelMap, unpaidSales, type Sale } from './sales';
 import type { Expense } from './expenses';
 import type { DayMenu } from './menus';
 
@@ -49,7 +49,7 @@ const frDay = (d: string) => new Date(d + 'T12:00:00').toLocaleDateString('fr-FR
 export function computeNotifications(d: {
   today: string; hour: number; allowed: (p: string) => boolean;
   sales: Sale[]; expenses: Expense[]; closings: Closing[]; payouts: Payout[]; dayMenus: DayMenu[];
-  conflicts: { resolved?: boolean }[]; audits?: { id: string; at: string; action: string; userName?: string; review?: string }[]; lastFile: string | null; lastCloud: string | null; now: number;
+  conflicts: { resolved?: boolean; tbl?: string; recId?: string; field?: string }[]; audits?: { id: string; at: string; action: string; userName?: string; review?: string }[]; lastFile: string | null; lastCloud: string | null; now: number;
 }): Notif[] {
   const out: Notif[] = [];
   const { today } = d;
@@ -80,6 +80,21 @@ export function computeNotifications(d: {
       if (w.remaining > 0 && (w.sales > 0 || w.paid > 0)) weeks.push({ from: w.range.from, remaining: w.remaining });
     }
     if (weeks.length) out.push({ id: `versement:${weeks.map((w) => w.from + '=' + w.remaining).join(',')}`, level: 'important', title: `${weeks.length} semaine(s) terminée(s) pas entièrement versée(s)`, text: `Semaine du ${frDay(weeks[0].from)} : reste ${groupDigits(weeks[0].remaining)} Ar à verser`, href: '#/versements' });
+  }
+  // Ventes non payées : clients pas (encore) passés à la caisse.
+  if (d.allowed('sales.pay') || d.allowed(perm('cash', 'validate'))) {
+    const unpaid = unpaidSales(d.sales, cancelMap(d.sales)).filter((s) => s.date >= addDays(today, -7));
+    const old = unpaid.filter((s) => s.date < today);
+    const late = unpaid.filter((s) => s.date === today && d.now - new Date(s.at).getTime() > 30 * 60_000);
+    const sum = (l: Sale[]) => groupDigits(l.reduce((a, s) => a + s.total, 0)) + ' Ar';
+    if (old.length) out.push({ id: `nonpaye-avant:${old.map((s) => s.id).join(',')}`, level: 'urgent', title: `${old.length} vente(s) non payée(s) des jours précédents`, text: `${old.slice(0, 4).map((s) => s.number).join(', ')}${old.length > 4 ? '…' : ''} · ${sum(old)}`, href: `#/ventes?statut=non-payees&jour=${old[0].date}` });
+    if (late.length) out.push({ id: `nonpaye:${late.map((s) => s.id).join(',')}`, level: 'important', title: `${late.length} vente(s) non payée(s) depuis plus de 30 min`, text: `${late.slice(0, 4).map((s) => s.number).join(', ')}${late.length > 4 ? '…' : ''} · ${sum(late)} : le client est-il passé à la caisse ?`, href: `#/ventes?statut=non-payees&jour=${today}` });
+  }
+  // Même ticket encaissé sur deux appareils hors connexion : un seul paiement est gardé, à vérifier.
+  if (d.allowed('sales.pay') || d.allowed(perm('cash', 'validate'))) {
+    const dbl = d.conflicts.filter((c) => !c.resolved && c.tbl === 'sales' && (c.field === 'paidAt' || c.field === 'paidById'));
+    const ids = [...new Set(dbl.map((c) => c.recId))];
+    if (ids.length) out.push({ id: `double:${ids.join(',')}`, level: 'urgent', title: `${ids.length} ticket(s) encaissé(s) sur deux appareils`, text: `${d.sales.filter((s) => ids.includes(s.id)).map((s) => s.number).join(', ')} : compté une seule fois dans la caisse. Vérifiez la monnaie rendue.`, href: '#/parametres/cloud' });
   }
   // Actions importantes (annulation, restauration, remise à zéro, mot de passe…) à vérifier par un administrateur.
   if (d.allowed(perm('audit', 'validate'))) {
