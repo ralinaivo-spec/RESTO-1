@@ -4,10 +4,16 @@ export interface Release { version: string; date: string; items: string[] }
 
 export const CHANGELOG: Release[] = [
   {
+    version: '1.5.3', date: '2026-12-11', items: [
+      'Nouvel intitulé « Montant moyen par vente » partout : Accueil, Ventes, Rapports, impressions et exports (même calcul : total encaissé ÷ nombre de ventes).',
+      'Caisse : quantité d’une ligne saisissable au clavier (1 à 999).',
+    ],
+  },
+  {
     version: '1.5.2', date: '2026-12-11', items: [
       'Caisse : touchez la quantité d’une ligne pour la taper au clavier (ex. 50), Entrée ou toucher ailleurs pour valider.',
       'Quantité de 1 à 999 ; 0 ou vide propose de retirer la ligne. Les boutons − et + restent.',
-      '« Ticket moyen » s’appelle maintenant « Montant moyen par vente » (même calcul : total encaissé ÷ nombre de ventes).',
+      'Nouvel intitulé « Montant moyen par vente » (même calcul : total encaissé ÷ nombre de ventes).',
     ],
   },
   {
