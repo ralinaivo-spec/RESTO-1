@@ -58,7 +58,7 @@ export type Report = ReturnType<typeof buildReport>;
 export function reportRows(rep: Report, label: string): (string | number)[][] {
   const rows: (string | number)[][] = [['Rapport RESTO-1', label], ['Du', rep.range.from, 'au', rep.range.to], []];
   rows.push(['Résumé', 'Montant (Ar)']);
-  rows.push(['Ventes', rep.recap.total], ['Nombre de ventes', rep.recap.count], ['Ticket moyen', rep.recap.average], ['Ventes annulées', rep.recap.cancelledTotal]);
+  rows.push(['Ventes', rep.recap.total], ['Nombre de ventes', rep.recap.count], ['Montant moyen par vente', rep.recap.average], ['Ventes annulées', rep.recap.cancelledTotal]);
   rows.push(['Recettes diverses', rep.expenses.income], ['Charges imputées à la période', rep.expenses.imputed], ['Bénéfice (ou perte)', rep.result]);
   rows.push(['Dépenses payées par la caisse', rep.expenses.byCash], ['Dépenses payées par le propriétaire', rep.expenses.byOwner], ['Versements au propriétaire', rep.payouts], ['Écarts de caisse', rep.gaps], []);
   rows.push(['Charges par catégorie', 'Montant imputé (Ar)'], ...rep.chargesByCategory.map((c) => [c.name, c.total]), []);

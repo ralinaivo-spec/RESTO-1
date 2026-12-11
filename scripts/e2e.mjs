@@ -1446,6 +1446,7 @@ try {
     await p.goto(URL_ + '#/rapports');
     await p.getByRole('button', { name: 'Imprimer A4 / PDF' }).click();
     const a4 = await p.waitForFunction(() => window.__lastA4, null, { timeout: 5000 }).then((h) => h.jsonValue());
+    ok(a4.includes('Montant moyen par vente') && !a4.includes('Ticket moyen'), 'A4 / PDF : « Montant moyen par vente »');
     ok(a4.includes('Compte de résultat') && a4.includes('#8E1B2B') && a4.includes('RESTO-1') && a4.includes('Chez Fara'), 'rapport A4 / PDF : en-tête du restaurant, compte de résultat, couleurs bordeaux');
     // Hors connexion : réglages des imprimantes toujours accessibles
     await A.ctx.setOffline(true);
@@ -1786,6 +1787,17 @@ try {
     const sale = await p.evaluate(() => window.__resto1.all('sales').filter((s) => s.kind === 'sale').sort((a, b) => b.at.localeCompare(a.at))[0]);
     ok(sale.total === 25000 && sale.lines[0].qty === 50 && tk.includes('50 x 500') && tk.includes('25 000'), 'vente de 50 sambos : ticket « 50 x 500 », total 25 000 Ar');
     await p.getByRole('button', { name: 'Nouvelle vente' }).click();
+    await p.goto(URL_ + '#/rapports');
+    ok((await text(p)).includes('montant moyen par vente') && !(await text(p)).toLowerCase().includes('ticket moyen'), 'Rapports : « montant moyen par vente » (plus de « ticket moyen »)');
+    const [csvR] = await Promise.all([p.waitForEvent('download'), p.getByRole('button', { name: 'Exporter (CSV)' }).click()]);
+    const csvTxt = readFileSync(await csvR.path(), 'utf8');
+    ok(csvTxt.includes('Montant moyen par vente') && !csvTxt.includes('Ticket moyen'), 'export CSV du rapport : « Montant moyen par vente »');
+    await p.goto(URL_ + '#/');
+    await p.getByText('Montant moyen par vente').first().waitFor();
+    ok(!(await text(p)).includes('Ticket moyen'), 'Accueil : « Montant moyen par vente »');
+    await p.goto(URL_ + '#/ventes');
+    await p.getByText('Montant moyen par vente').first().waitFor();
+    ok(!(await text(p)).includes('Ticket moyen'), 'Ventes › Récapitulatif : « Montant moyen par vente »');
     await p.goto(URL_ + '#/rapports');
     const bar = p.locator('.hbar', { hasText: 'Sambos' }).first();
     await bar.waitFor();

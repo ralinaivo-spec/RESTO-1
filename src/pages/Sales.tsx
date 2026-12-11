@@ -41,7 +41,7 @@ export function SalesPage() {
   const sellerName = seller ? sellers.find(([id]) => id === seller)?.[1] : '';
 
   const recapDoc = () => summaryDoc(c, 'RÉCAPITULATIF DES VENTES', dayLabel + (sellerName ? ` · ${sellerName}` : seeAll ? '' : ` · ${me?.fullName}`), [
-    { title: 'Résumé', rows: [['Ventes', String(r.count)], ['Total encaissé', money(r.total, c.currency)], ['Ticket moyen', money(r.average, c.currency)], ['Annulations', `${r.cancelledCount} (${money(r.cancelledTotal, c.currency)})`]] },
+    { title: 'Résumé', rows: [['Ventes', String(r.count)], ['Total encaissé', money(r.total, c.currency)], ['Montant moyen par vente', money(r.average, c.currency)], ['Annulations', `${r.cancelledCount} (${money(r.cancelledTotal, c.currency)})`]] },
     { title: 'Par type', rows: r.byType.map((t) => [`${t.name} (${t.qty})`, money(t.total, c.currency)]) },
     { title: 'Par menu', rows: r.byItem.map((i) => [`${i.qty} × ${i.name}`, money(i.total, c.currency)]) },
     ...(seeAll && !seller ? [{ title: 'Par vendeur', rows: r.bySeller.map((s) => [`${s.name} (${s.count})`, money(s.total, c.currency)] as [string, string]) }] : []),
@@ -73,7 +73,7 @@ export function SalesPage() {
       <div className="kpis">
         <div className="kpi"><span>Total encaissé</span><strong data-testid="kpi-total">{money(r.total, c.currency)}</strong></div>
         <div className="kpi"><span>Ventes</span><strong>{r.count}</strong></div>
-        <div className="kpi"><span>Ticket moyen</span><strong>{money(r.average, c.currency)}</strong></div>
+        <div className="kpi"><span>Montant moyen par vente</span><strong>{money(r.average, c.currency)}</strong></div>
         <div className="kpi"><span>Annulations</span><strong>{r.cancelledCount}</strong>{r.cancelledCount > 0 && <small className="muted">{money(r.cancelledTotal, c.currency)}</small>}</div>
       </div>
 

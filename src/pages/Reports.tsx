@@ -69,7 +69,7 @@ export function ReportBody({ rep, cur, compact }: { rep: Report; cur: string; co
   return (
     <>
       <div className="kpis" data-testid="report-kpis">
-        <div className="kpi"><span>Ventes</span><strong data-testid="r-sales">{money(r.total, cur)}</strong><small className="muted">{r.count} vente{r.count > 1 ? 's' : ''} · ticket moyen {money(r.average, cur)}</small></div>
+        <div className="kpi"><span>Ventes</span><strong data-testid="r-sales">{money(r.total, cur)}</strong><small className="muted">{r.count} vente{r.count > 1 ? 's' : ''} · montant moyen par vente {money(r.average, cur)}</small></div>
         <div className="kpi"><span>Charges de la période</span><strong data-testid="r-charges">{money(rep.expenses.imputed, cur)}</strong><small className="muted">part des achats de la semaine et des charges du mois incluse</small></div>
         <div className={`kpi ${rep.result >= 0 ? 'kpi-ok' : 'kpi-bad'}`}><span>{rep.result >= 0 ? 'Bénéfice' : 'Perte'}</span><strong data-testid="r-result">{money(rep.result, cur)}</strong><small className="muted">ventes + recettes − charges</small></div>
         <div className="kpi"><span>Versements</span><strong>{money(rep.payouts, cur)}</strong><small className="muted">{r.cancelledCount} vente{r.cancelledCount > 1 ? 's' : ''} annulée{r.cancelledCount > 1 ? 's' : ''}</small></div>
@@ -125,6 +125,7 @@ export function printReportA4(c: Company, rep: Report, label: string) {
   const A = (n: number) => arA4(n, cur);
   const kpi = (l: string, v: number, strong = false) => `<div class="kpi${strong ? ' strong' : ''}"><span>${h(l)}</span><b>${A(v)}</b></div>`;
   const body = `<div class="kpis">${kpi('Ventes', rep.recap.total)}${kpi('Charges de la période', rep.expenses.imputed)}${kpi(rep.result >= 0 ? 'Bénéfice' : 'Perte', rep.result, true)}${kpi('Versements', rep.payouts)}</div>`
+    + a4Table({ title: 'Ventes de la période', head: ['', 'Valeur'], num: [1], rows: [['Nombre de ventes', String(rep.recap.count)], ['Montant moyen par vente', A(rep.recap.average)]] })
     + a4Table({ title: 'Compte de résultat', head: ['', 'Montant'], num: [1], rows: [['Ventes', A(rep.recap.total)], ['Recettes diverses', A(rep.expenses.income)], ['Charges imputées', A(-rep.expenses.imputed)]], foot: [rep.result >= 0 ? 'Bénéfice' : 'Perte', A(rep.result)] })
     + a4Table({ title: 'Caisse', head: ['', 'Montant'], num: [1], rows: [['Dépenses payées par la caisse', A(rep.expenses.byCash)], ['Versements', A(rep.payouts)], ['Écarts de caisse', A(rep.gaps)], ['Journées clôturées', `${rep.closedDays} / ${rep.days}`]] })
     + (rep.chargesByCategory.length ? a4Table({ title: 'Charges par catégorie', head: ['Catégorie', 'Montant'], num: [1], rows: rep.chargesByCategory.map((x) => [h(x.name), A(x.total)]), foot: ['Total', A(rep.chargesByCategory.reduce((s, x) => s + x.total, 0))] }) : '')

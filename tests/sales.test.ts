@@ -36,7 +36,7 @@ const r = recap([s1, s2, s3, c2]);
 ok(cancelMap([s1, s2, c2]).get('2')?.id === 'x', 'annulation reliée à sa vente');
 ok(r.total === 11000 && r.count === 2, 'chiffre du jour : 10 000 + 1 000 = 11 000 Ar, vente annulée exclue');
 ok(r.cancelledCount === 1 && r.cancelledTotal === 4000, 'annulations comptées à part : 1 vente, 4 000 Ar');
-ok(r.average === 5500, 'ticket moyen : 5 500 Ar');
+ok(r.average === 5500, 'montant moyen par vente : 5 500 Ar');
 const rh = r.byItem.find((i) => i.name === 'Henakisoa');
 ok(rh?.qty === 2 && rh.total === 8000 && r.byItem.find((i) => i.name === 'Nem')?.qty === 6, 'par menu : quantités sans la vente annulée');
 ok(r.byType.find((t) => t.name === 'Snack')?.total === 3000, 'par type : Snack 3 000 Ar');

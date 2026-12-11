@@ -47,7 +47,7 @@ export function Dashboard() {
         {alerts.length > 0 && <div className="alerts">{alerts}</div>}
         <div className="kpis">
           <div className="kpi"><span>Mes ventes aujourd’hui</span><strong data-testid="my-sales">{money(r.total, cur)}</strong><small className="muted">{r.count} vente{r.count > 1 ? 's' : ''}</small></div>
-          <div className="kpi"><span>Ticket moyen</span><strong>{money(r.average, cur)}</strong></div>
+          <div className="kpi"><span>Montant moyen par vente</span><strong>{money(r.average, cur)}</strong></div>
           <div className="kpi"><span>Annulations</span><strong>{r.cancelledCount}</strong></div>
         </div>
         {can(perm('sales', 'add')) && <div><a className="btn btn-primary btn-lg" href="#/caisse"><Icon name="cash" /> Ouvrir la caisse</a></div>}
