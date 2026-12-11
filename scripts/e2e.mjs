@@ -1000,6 +1000,7 @@ try {
   await p.getByTestId('credits-link').click();
   await p.getByTestId('photo-credits').waitFor();
   const cred = N(await p.getByTestId('photo-credits').innerText());
+  ok(await p.getByTestId('restaurant-credits').locator('li').count() === 9 && N(await p.getByTestId('restaurant-credits').innerText()).includes('Visuel fourni par le restaurant'), 'Crédits photos : visuels fournis par le restaurant');
   ok(await p.getByTestId('photo-credits').locator('li').count() === 10 && cred.includes('lovarakotomalala') && cred.includes('CC BY-SA 4.0') && cred.includes('Ayshamarjana'), 'À propos : page « Crédits photos » avec les 10 photos, auteurs et licences');
   await p.goto(URL_ + '#/compte');
   await p.getByRole('button', { name: 'Se déconnecter' }).click();
@@ -1007,8 +1008,9 @@ try {
   const ban = N(await p.getByTestId('login-banner').innerText());
   ok(await p.getByTestId('login-contact').isVisible() && /contact :/i.test(N(await p.getByTestId('login-contact').innerText())), 'écran de connexion : ligne « Contact : … Adresse : … » visible');
   ok(ban.includes('Chez Fara') && ban.includes('034 12 345 67') && /Analakely/i.test(ban), 'écran de connexion : nom, téléphone et adresse du restaurant (tirés des paramètres)');
-  ok(await p.locator('.lg-art .lg-strip img.dish').count() === 4 && await p.locator('.lg-art .lg-c img.dish').count() === 4 && await p.locator('.lg-art .lg-pill').count() === 1, 'écran de connexion : composition du modèle (bande de 4 photos, 4 assiettes en cercles, pilule du plat vedette)');
+  ok(await p.locator('.lg-art .lg-strip img.dish').count() === 5 && await p.locator('.lg-art .lg-c img.dish').count() === 4 && await p.locator('.lg-art .lg-pill').count() === 1, 'écran de connexion : composition du modèle (bande de 5 photos du restaurant, 4 assiettes en cercles, pilule du plat vedette)');
   const bg = await p.evaluate(() => getComputedStyle(document.querySelector('.lg-bg')).clipPath);
+  ok((await p.locator('.lg-art img.dish').evaluateAll((l) => l.map((i) => i.getAttribute('src')))).every((u) => u.includes('photos/restaurant/')) && (await p.locator('.lg-art img.dish').evaluateAll((l) => l.every((i) => i.naturalWidth > 0))), 'écran de connexion : photos des affiches du restaurant, toutes chargées');
   ok(/polygon/.test(bg), 'écran de connexion (ordinateur) : limite en diagonale entre les photos et le panneau crème');
   ok(await p.getByTestId('login-menu').count() === 0 && await p.locator('.login-card').getByRole('button', { name: 'Se connecter' }).count() === 1, 'écran de connexion : le formulaire à la place des lignes « Menu » du modèle');
   ok(await p.evaluate(() => getComputedStyle(document.querySelector('.login-page')).getPropertyValue('--brand').trim().toUpperCase()) === '#8E1B2B', 'écrans d’entrée : toujours bordeaux, quelle que soit la couleur choisie');

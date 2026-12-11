@@ -1,11 +1,21 @@
 // « À propos » : crédits des photos d'illustration et de la police manuscrite.
-import { CREDITS_NOTE, PHOTO_CREDITS } from '../lib/photoCredits';
+import { CREDITS_NOTE, PHOTO_CREDITS, RESTAURANT_VISUALS } from '../lib/photoCredits';
 import { bundledUrl } from '../lib/photos';
 import { Card } from '../ui/kit';
 
 export function CreditsList() {
   return (
     <div className="stack">
+      <b>Visuels du restaurant (écrans d’entrée)</b>
+      <ul className="credits" data-testid="restaurant-credits">
+        {RESTAURANT_VISUALS.map((p) => (
+          <li key={p.slug}>
+            <img className="dish dish-round" src={`./photos/restaurant/${p.slug}.webp`} alt="" loading="lazy" decoding="async" />
+            <div><b>{p.dish}</b><div className="small">Visuel fourni par le restaurant (affiche « {p.poster} »), recadré sur le plat.</div></div>
+          </li>
+        ))}
+      </ul>
+      <b>Photos de plats malgaches (Wikimedia Commons)</b>
       <ul className="credits" data-testid="photo-credits">
         {PHOTO_CREDITS.map((p) => (
           <li key={p.slug}>

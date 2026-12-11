@@ -55,6 +55,10 @@ Les tests navigateur utilisent Playwright et Chromium (`PLAYWRIGHT` et `CHROME` 
 
 ### Crédits des photos
 
+**Écrans d'entrée (connexion, écran verrouillé, premier lancement…)** : visuels fournis par le restaurant (ses propres affiches : Henakisoa sy ravitoto, Vorona sy henakisoa, Tilapia sauce, Saosisy vao mafana, Côtelette, Jus naturel / Nem / Sambos / Frite), recadrés sur les plats sans le texte des affiches et convertis en WebP (`public/photos/restaurant/`).
+
+**Accueil, caisse, Menus et prix** :
+
 Photos de plats malgaches provenant de Wikimedia Commons, recadrées, réduites et converties en WebP pour RESTO-1 (dossier `public/photos/`). Le bandeau de l'écran de connexion (`bandeau-akoho-voanio.webp`) est tiré de la photo « Akoho sy voanio ». Les photos sous licence CC BY-SA sont redistribuées sous la même licence. Les mêmes crédits sont affichés dans l'application : **Mon compte → À propos → Crédits photos** (et lien « Crédits photos » sur l'écran de connexion).
 
 | Fichier | Auteur | Licence | Source |

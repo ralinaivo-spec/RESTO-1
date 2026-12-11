@@ -4,7 +4,6 @@ import { useState, type FormEvent, type ReactNode } from 'react';
 import { checkPasswordStrength, checkUsername, changeOwnPassword, firstLaunchSetup, login, logout, recoverWithCode, unlock, type User } from '../lib/auth';
 import { shrinkImage, useCompany } from '../lib/settings';
 import { useMeta, useTable } from '../lib/db';
-import { BUNDLED, bundledUrl } from '../lib/photos';
 import { CreditsList } from './Credits';
 import { InstallBanner, InstallButton } from '../ui/installBanner';
 import { DishPhoto } from '../ui/dish';
@@ -206,20 +205,21 @@ export function LoginScreen({ onRecovered }: { onRecovered: (code: string) => vo
 /** Partie gauche, sur la composition du modèle : fond bordeaux limité par une diagonale, large bande de photos
  *  en haut, filet crème parallèle, assiettes vues de dessus en cercles, grande pilule avec le plat vedette, feuilles. */
 function LoginArt() {
-  const url = (slug: string) => (BUNDLED.includes(slug) ? bundledUrl(slug) : undefined);
+  // Visuels des affiches du restaurant (public/photos/restaurant), recadrés sur les plats, gardés hors ligne.
+  const url = (slug: string) => `./photos/restaurant/${slug}.webp`;
   const plate = (slug: string, name: string) => <DishPhoto item={{ name, photo: url(slug) }} round />;
   return (
     <div className="lg-art" aria-hidden="true">
       <div className="lg-bg" />
       <div className="lg-el lg-strip">
-        {['tsaramaso-henakisoa', 'nem', 'voanjobory-henakisoa', 'sambos'].map((s) => <DishPhoto key={s} item={{ name: s, photo: url(s) }} />)}
+        {['jus-naturel', 'nem', 'cotelette', 'sambos', 'frites'].map((s) => <DishPhoto key={s} item={{ name: s, photo: url(s) }} />)}
       </div>
       <span className="lg-el lg-line" />
       <div className="lg-el lg-pill" />
-      <div className="lg-el lg-c c1">{plate('ravitoto', 'Ravitoto')}</div>
-      <div className="lg-el lg-c c2">{plate('trondro-voanio', 'Trondro sy voanio')}</div>
-      <div className="lg-el lg-c c4">{plate('vary-sy-henakisoa', 'Vary sy henakisoa')}</div>
-      <div className="lg-el lg-c cbig">{plate('akoho-voanio', 'Akoho sy voanio')}</div>
+      <div className="lg-el lg-c c1">{plate('henakisoa-ravitoto', 'Henakisoa sy ravitoto')}</div>
+      <div className="lg-el lg-c c2">{plate('saosisy', 'Saosisy vao mafana')}</div>
+      <div className="lg-el lg-c c4">{plate('vorona-henakisoa', 'Vorona sy henakisoa')}</div>
+      <div className="lg-el lg-c cbig">{plate('tilapia-sauce', 'Tilapia sauce')}</div>
       <Leaf className="lg-el lg-leaf l1" />
       <Leaf className="lg-el lg-leaf l2" />
     </div>

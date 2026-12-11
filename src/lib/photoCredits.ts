@@ -25,3 +25,16 @@ export const PHOTO_CREDITS: PhotoCredit[] = [
   c('sambos', 'Sambos', 'Ayshamarjana', 'bysa4', 'Samoosa.jpg'),
 ];
 export const CREDITS_NOTE = 'Photos recadrées, réduites et converties en WebP pour RESTO-1 (le bandeau de l’écran de connexion est tiré de « Akoho sy voanio »). Les photos sous licence CC BY-SA sont redistribuées sous la même licence.';
+
+/** Visuels fournis par le restaurant (ses propres affiches), recadrés sur les plats pour les écrans d'entrée. */
+export const RESTAURANT_VISUALS: { slug: string; dish: string; poster: string }[] = [
+  { slug: 'henakisoa-ravitoto', dish: 'Henakisoa sy ravitoto', poster: 'Henakisoa sy ravitoto' },
+  { slug: 'vorona-henakisoa', dish: 'Vorona sy henakisoa', poster: 'Vorona sy henakisoa' },
+  { slug: 'tilapia-sauce', dish: 'Tilapia sauce', poster: 'Tilapia sauce' },
+  { slug: 'saosisy', dish: 'Saosisy vao mafana', poster: 'Saosisy vao mafana' },
+  { slug: 'cotelette', dish: 'Côtelette', poster: 'Côtelette' },
+  { slug: 'jus-naturel', dish: 'Jus naturel', poster: 'Jus naturel, Nem, Sambos, Frite' },
+  { slug: 'nem', dish: 'Nem', poster: 'Jus naturel, Nem, Sambos, Frite' },
+  { slug: 'sambos', dish: 'Sambos', poster: 'Jus naturel, Nem, Sambos, Frite' },
+  { slug: 'frites', dish: 'Frites', poster: 'Jus naturel, Nem, Sambos, Frite' },
+];
