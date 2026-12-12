@@ -6,7 +6,7 @@ import { audit, can, currentUser } from './auth';
 import { perm } from './permissions';
 import { groupDigits } from './format';
 import { addDays, mondayOf, rangeOf, type Range } from './period';
-import { cancelMap, cashedIn, unpaidSales, type Sale } from './sales';
+import { cancelMap, cashedIn, paidLater, unpaidSales, validSales, type Sale } from './sales';
 import { imputedAmount, type Expense } from './expenses';
 
 export interface Closing extends BaseRecord {
@@ -41,6 +41,10 @@ export interface DaySummary {
   opening: number; sales: number; salesCount: number; cancelled: number; incomeCash: number;
   /** Commandes du jour pas encore réglées (non comptées dans la caisse). */
   unpaid: Sale[]; unpaidTotal: number;
+  /** Ventes de ce jour encaissées un jour suivant (comptées ici, jour de la commande). */
+  paidLater: Sale[];
+  /** Ventes d'autres jours encaissées ce jour-là (comptées dans la caisse de leur jour de commande, pas ici). */
+  paidForOtherDays: Sale[];
   dailyPurchases: number; otherCharges: number; payouts: number; theoretical: number;
   counted?: number; gap?: number; status: 'open' | 'closed';
 }
@@ -61,6 +65,8 @@ export function daySummary(date: string, d: { sales: Sale[]; expenses: Expense[]
   const c = d.closings.find((x) => x.date === date);
   const closed = c?.status === 'closed';
   return {
+    paidLater: cashed.list.filter(paidLater),
+    paidForOtherDays: validSales(d.sales).filter((x) => paidLater(x) && x.paidDate === date),
     opening, sales: salesNet, salesCount: cashed.count, unpaid, unpaidTotal: unpaid.reduce((a, s) => a + s.total, 0),
     cancelled: sales.filter((s) => s.kind === 'sale' && cancels.has(s.id)).length, incomeCash, dailyPurchases, otherCharges, payouts, theoretical,
     counted: closed ? c!.counted : undefined, gap: closed && c!.counted != null ? c!.counted - theoretical : undefined, status: closed ? 'closed' : 'open',
@@ -183,3 +189,25 @@ export async function cancelPayout(id: string, reason: string) {
   await save('payouts', { id: newId(), date: p.date, time: p.time, at: nowIso(), amount: -p.amount, receivedBy: p.receivedBy, note: p.note, byId: u.id, byName: u.fullName, cancelOf: id, reason: why });
   await audit('payout.cancel', `Versement de ${ar(p.amount)} du ${fr(p.date)} annulé · motif : ${why}`, 'high');
 }
+
+/**
+ * Jours précédents à traiter (7 derniers jours) : ventes non payées par jour de commande et caisses non clôturées.
+ * Affiché bien en vue à l'ouverture de la Caisse, avec un lien vers le bon jour.
+ */
+export function pendingDays(today: string, sales: Sale[], closings: Closing[], days = 7) {
+  const from = addDaysIso(today, -days);
+  const unpaid = new Map<string, { date: string; count: number; total: number }>();
+  for (const s of unpaidSales(sales, cancelMap(sales))) {
+    if (s.date >= today || s.date < from) continue;
+    const x = unpaid.get(s.date) ?? { date: s.date, count: 0, total: 0 };
+    x.count++; x.total += s.total; unpaid.set(s.date, x);
+  }
+  const unclosed: string[] = [];
+  for (let i = days; i >= 1; i--) {
+    const day = addDaysIso(today, -i);
+    if (!sales.some((s) => s.date === day)) continue;
+    if (closings.find((c) => c.date === day)?.status !== 'closed') unclosed.push(day);
+  }
+  return { unpaid: [...unpaid.values()].sort((a, b) => a.date.localeCompare(b.date)), unclosed };
+}
+const addDaysIso = (d: string, n: number) => { const x = new Date(d + 'T12:00:00'); x.setDate(x.getDate() + n); return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`; };

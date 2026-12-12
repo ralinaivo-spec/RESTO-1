@@ -11,6 +11,7 @@ import { perm } from '../lib/permissions';
 import { dtFr, saleTicketDoc, summaryDoc } from '../lib/print';
 import { canAuthorizeCancel, cancelMap, cancelSale, cashDateOf, findByNumber, isDayClosed, isPaid, markPaid, prefixOf, recap, visibleSales, type PayFilter, type Sale } from '../lib/sales';
 import { MoneyField } from './Menus';
+import { ReopenSheet } from './Cash';
 import { useCompany } from '../lib/settings';
 import { Icon } from '../ui/icons';
 import { Badge, Card, Notice, PasswordInput, Select, Sheet, TextInput, download, toast, useAction } from '../ui/kit';
@@ -71,7 +72,7 @@ export function SalesPage() {
     const head = ['Date', 'Heure', 'Ticket', 'Vendeur', 'Type', 'Menu', 'Quantité', 'Prix unitaire payé', 'Prix par défaut', 'Montant', 'Statut', 'Payée le', 'Encaissée par', 'Motif annulation', 'Autorisé par'];
     const rows = scoped.filter((s) => s.kind === 'sale').flatMap((s) => s.lines.map((l) => [
       s.date, time(s.at), s.number, s.sellerName ?? '', l.typeName, l.name, l.qty, l.unitPrice, l.defaultPrice ?? l.unitPrice, l.total,
-      cancels.has(s.id) ? 'Annulée' : isPaid(s) ? 'Payée' : 'Non payée', isPaid(s) && s.paidAt ? `${cashDateOf(s)} ${time(s.paidAt)}` : isPaid(s) ? `${s.date} ${time(s.at)}` : '', s.paidByName ?? (isPaid(s) ? s.sellerName ?? '' : ''),
+      cancels.has(s.id) ? 'Annulée' : isPaid(s) ? 'Payée' : 'Non payée', isPaid(s) && s.paidAt ? `${s.paidDate ?? s.date} ${time(s.paidAt)}` : isPaid(s) ? `${s.date} ${time(s.at)}` : '', s.paidByName ?? (isPaid(s) ? s.sellerName ?? '' : ''),
       cancels.get(s.id)?.reason ?? '', cancels.get(s.id)?.authorizedByName ?? '',
     ]));
     download(toCsv([head, ...rows]), `ventes-${date}.csv`);
@@ -120,7 +121,7 @@ export function SalesPage() {
                 <div key={s.id} className={`list-item sale-row ${k ? 'off' : ''}`} data-testid="sale-row" data-number={s.number}>
                   <button type="button" className="li-open" onClick={() => setOpen(s)} aria-label={`Ticket ${s.number}`}>
                     <div className="li-main"><div className="li-title">{s.number} {payBadge(s, cancels)}</div>
-                      <div className="li-sub">Commande {time(s.at)} · {s.sellerName ?? '—'}{s.paidAt && isPaid(s) && !k ? ` · payée ${cashDateOf(s) !== s.date ? frDate(cashDateOf(s) + 'T12:00:00') + ' ' : ''}${time(s.paidAt)} par ${s.paidByName ?? '—'}` : ''}</div>
+                      <div className="li-sub">Commande {time(s.at)} · {s.sellerName ?? '—'}{s.paidAt && isPaid(s) && !k ? ` · payée ${s.paidDate && s.paidDate !== s.date ? 'le ' + frDate(s.paidDate + 'T12:00:00') + ' à ' : ''}${time(s.paidAt)} par ${s.paidByName ?? '—'}${s.paidDate && s.paidDate !== s.date ? ' (compté le ' + frDate(s.date + 'T12:00:00') + ')' : ''}` : ''}</div>
                       <div className="li-sub">{s.lines.map((l) => `${l.qty} × ${l.name}`).join(', ')}{s.priceChanges?.length ? ' · prix modifié' : ''}</div></div>
                     <strong className="num">{money(s.total, c.currency)}</strong>
                   </button>
@@ -300,8 +301,21 @@ function PaySheet({ sale, onClose, onDone }: { sale: Sale; onClose: () => void; 
   const [key, setKey] = useState(0);
   const setTo = (v: number | null) => { setCash(v); setKey((k) => k + 1); };
   const short = cash != null && cash > 0 && cash < sale.total;
+  const can = useCan();
+  useTable('closings');
+  const [reopening, setReopening] = useState(false);
+  const closedDay = isDayClosed(sale.date);
+  const day = frDate(sale.date + 'T12:00:00');
+  if (reopening) return <ReopenSheet date={sale.date} onClose={() => setReopening(false)} />;
   return (
     <Sheet title={`Encaisser le ticket ${sale.number}`} onClose={onClose}>
+      {closedDay && (
+        <div className="stack-s" data-testid="pay-closed-day">
+          <Notice kind="error"><strong>La caisse du {day} est clôturée.</strong> Ce ticket a été commandé le {day} : son encaissement doit être compté dans la caisse du {day}, jamais dans celle d’aujourd’hui. {can('cash.reopen') ? `Rouvrez la caisse du ${day} (motif noté au journal), encaissez, puis clôturez-la de nouveau.` : 'Demandez à un responsable de rouvrir cette caisse.'}</Notice>
+          {can('cash.reopen') && <div><button type="button" className="btn btn-primary" data-testid="pay-reopen" onClick={() => setReopening(true)}>Rouvrir la caisse du {day}</button></div>}
+        </div>
+      )}
+      {!closedDay && sale.date !== ymd() && <Notice kind="info"><span data-testid="pay-day-info">Commande du {day} : cet encaissement sera compté dans la caisse et le chiffre d’affaires du {day} (jour de la commande). L’heure du paiement et votre nom sont notés.</span></Notice>}
       <form className="stack" data-testid="pay-sheet" onSubmit={(e) => { e.preventDefault(); a.run(async () => {
         await markPaid(sale.id, cash);
         toast(cash && cash > sale.total ? `Ticket ${sale.number} payé · rendre ${money(cash - sale.total, c.currency)}` : `Ticket ${sale.number} payé`);
@@ -323,7 +337,7 @@ function PaySheet({ sale, onClose, onDone }: { sale: Sale; onClose: () => void; 
         {a.error && <div className="field-error" role="alert">{a.error}</div>}
         <div className="row-end">
           <button type="button" className="btn btn-ghost" onClick={onClose}>Retour</button>
-          <button className="btn btn-primary btn-lg" data-testid="pay-confirm" disabled={a.busy || short}><Icon name="check" /> Confirmer le paiement</button>
+          <button className="btn btn-primary btn-lg" data-testid="pay-confirm" disabled={a.busy || short || closedDay}><Icon name="check" /> Confirmer le paiement</button>
         </div>
       </form>
     </Sheet>

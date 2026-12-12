@@ -6,7 +6,7 @@ import { addDays, daysIncl, rangeOf, type Range } from './period';
 import { cashedIn, recap, type Sale } from './sales';
 
 /**
- * Base du chiffre d'affaires : « cashed » = seulement l'argent encaissé (jour du paiement),
+ * Base du chiffre d'affaires : « cashed » = seulement l'argent encaissé (compté au jour de la commande, même réglé plus tard),
  * « ordered » = toutes les commandes (payées ou non). Choix de la propriétaire.
  */
 export const REVENUE_BASIS: 'cashed' | 'ordered' = 'cashed';

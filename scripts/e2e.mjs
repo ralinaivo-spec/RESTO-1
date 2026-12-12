@@ -953,7 +953,7 @@ try {
     for (let d = 1; d <= 365; d++) {
       const dt = new Date(); dt.setDate(dt.getDate() - d);
       const date = `${dt.getFullYear()}-${pad(dt.getMonth() + 1)}-${pad(dt.getDate())}`;
-      for (let i = 0; i < 40; i++) sales.push({ ...tpl, _f: undefined, id: `ld-${d}-${i}`, number: `L${d}-${i}`, date, at: `${date}T${pad(8 + (i % 12))}:00:00`, total: 2000 + (i % 7) * 500, lines: tpl.lines });
+      for (let i = 0; i < 40; i++) sales.push({ ...tpl, _f: undefined, id: `ld-${d}-${i}`, number: `L${d}-${i}`, date, ...(tpl.paidDate ? { paidDate: date, paidAt: `${date}T${pad(8 + (i % 12))}:00:00` } : {}), at: `${date}T${pad(8 + (i % 12))}:00:00`, total: 2000 + (i % 7) * 500, lines: tpl.lines });
       for (let i = 0; i < 4; i++) exps.push({ ...etpl, _f: undefined, id: `le-${d}-${i}`, date, at: `${date}T07:00:00`, total: 5000 + i * 1000, unitPrice: 5000 + i * 1000, qty: 1, cancelOf: undefined });
     }
     for (let i = 0; i < sales.length; i += 2000) await t.save('sales', sales.slice(i, i + 2000));
@@ -2185,6 +2185,157 @@ try {
     void oldCloud;
     await Tb.ctx.close();
     await Ph.ctx.close();
+  }
+  // ---------- 36. Date comptable : commande le jour J (téléphone hors connexion), encaissée à J+1, clôture de J faite à J+1 ----------
+  {
+    const A = await open();
+    await mockCloud(A.ctx);
+    p = A.p;
+    await p.goto(URL_);
+    await loginAs('patron', 'Nouveau2026');
+    await p.getByRole('heading', { name: 'Bonjour Rado' }).waitFor();
+    const T = await p.evaluate(() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; });
+    const J = await p.evaluate((t) => { const d = new Date(t + 'T12:00:00'); d.setDate(d.getDate() - 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; }, T);
+    const fr = (d) => d.split('-').reverse().join('/');
+    await p.evaluate(async ([j, t]) => {
+      const R = window.__resto1; const nem = R.all('menuItems').find((i) => i.name === 'Nem');
+      for (const d of [j, t]) { await R.save('dayMenus', { id: 'dm-' + d, date: d, lines: [{ itemId: nem.id, price: 500 }] }); if (R.get('closings', 'cl-' + d)?.status === 'closed') await R.save('closings', { id: 'cl-' + d, status: 'open' }); }
+    }, [J, T]);
+    const syncA = async () => { await p.goto(URL_ + '#/parametres/cloud'); await p.getByRole('button', { name: 'Synchroniser maintenant' }).click({ timeout: 5000 }).catch(() => {}); await p.waitForTimeout(800); };
+    let menuUp = false; for (let i = 0; i < 20 && !menuUp; i++) { menuUp = JSON.stringify(cloud.rows.get('dayMenus|dm-' + J) ?? '').includes('500'); if (!menuUp) await syncA(); }
+    ok(menuUp, `menu du ${fr(J)} envoyé au cloud`);
+    // Téléphone du serveur, horloge réglée au jour J (hier), commande prise HORS CONNEXION
+    const telDir = mkdtempSync(join(tmpdir(), 'resto1-e2e-telJ-'));
+    let B = await open({ width: 390, height: 844 }, telDir);
+    await B.p.clock.setFixedTime(new Date(J + 'T10:15:00+03:00'));
+    await mockCloud(B.ctx);
+    p = B.p;
+    await p.goto(URL_);
+    await p.getByRole('heading', { name: 'Bienvenue dans RESTO-1' }).waitFor();
+    await p.getByRole('button', { name: /Relier cet appareil/ }).click();
+    await p.getByRole('button', { name: 'Réglages avancés (autre projet)' }).click();
+    await p.getByLabel('Adresse du projet').fill(CLOUD);
+    await p.getByLabel('E-mail du compte cloud du restaurant').fill('resto@test.mg');
+    await p.getByLabel('Mot de passe du compte cloud').fill('Cloud-2026!');
+    await p.getByRole('button', { name: 'Relier cet appareil' }).click();
+    await p.getByRole('button', { name: 'Se connecter' }).waitFor({ timeout: 20000 });
+    await loginAs('serveur.tiana', 'Commande-2026');
+    await p.getByRole('heading', { name: 'Bonjour Tiana' }).waitFor();
+    await p.waitForFunction((j) => window.__resto1.get('dayMenus', 'dm-' + j)?.lines?.length === 1, J, { timeout: 20000 });
+    await p.goto(URL_ + '#/caisse');
+    await p.getByRole('button', { name: /^Nem, 500 Ar$/ }).waitFor({ timeout: 15000 });
+    await B.ctx.setOffline(true);
+    await p.getByRole('button', { name: /^Nem, 500 Ar$/ }).click();
+    await p.getByRole('button', { name: /^Nem, 500 Ar$/ }).click();
+    await p.getByRole('button', { name: 'Panier et commande' }).click();
+    await p.getByRole('dialog').getByTestId('pos-order').click();
+    await p.getByTestId('sale-done').waitFor();
+    const oJ = await p.evaluate(() => window.__resto1.all('sales').filter((s) => s.kind === 'sale' && s.device === window.__resto1.getMeta('deviceId')).sort((a, b) => b.at.localeCompare(a.at))[0]);
+    ok(oJ.date === J && oJ.payState === 'unpaid' && oJ.total === 1000, `jour J (${fr(J)}), téléphone hors connexion : commande ${oJ.number} non payée, 1 000 Ar`);
+    await B.ctx.close();
+    // Le lendemain (J+1) : le téléphone retrouve Internet et envoie la commande
+    B = await open({ width: 390, height: 844 }, telDir);
+    await mockCloud(B.ctx);
+    p = B.p;
+    await p.goto(URL_);
+    let upJ = false; for (let i = 0; i < 40 && !upJ; i++) { upJ = cloud.rows.has('sales|' + oJ.id); if (!upJ) await p.waitForTimeout(1000); }
+    ok(upJ, `J+1 : retour d’Internet, la commande du ${fr(J)} part au cloud`);
+    // Caisse (J+1) : alerte bien visible à l'ouverture
+    p = A.p;
+    await syncA();
+    await p.waitForFunction((id) => !!window.__resto1.get('sales', id), oJ.id, { timeout: 25000 });
+    await p.goto(URL_ + '#/caisse');
+    await p.getByTestId('pos-pending').waitFor();
+    const pend = N(await p.getByTestId('pos-pending').innerText());
+    ok(pend.includes(`non payée du ${fr(J)}`) && pend.includes(`Caisse du ${fr(J)} pas clôturée`), `ouverture de la Caisse à J+1 : alerte « vente non payée du ${fr(J)} » et « caisse du ${fr(J)} pas clôturée »`);
+    await p.getByTestId('pos-pending').scrollIntoViewIfNeeded();
+    await shot(p, '97-caisse-alerte-jours-precedents');
+    await p.getByTestId('pos-pending').getByRole('link', { name: /^Encaisser/ }).first().click();
+    await p.getByTestId('pay-filters').waitFor();
+    const f = p.getByTestId('ticket-find');
+    await f.fill(oJ.number); await f.press('Enter');
+    await p.getByTestId('sale-unpaid-info').waitFor();
+    await p.getByTestId('sheet-mark-paid').click();
+    await p.getByTestId('pay-sheet').waitFor();
+    ok(N(await p.getByTestId('pay-day-info').innerText()).includes(`caisse et le chiffre d’affaires du ${fr(J)}`), `encaissement à J+1 : « sera compté dans la caisse du ${fr(J)} »`);
+    await shot(p, '98-encaisser-commande-de-la-veille');
+    await p.getByTestId('pay-sheet').getByRole('button', { name: 'Compte juste' }).click();
+    await p.getByTestId('pay-confirm').click();
+    await p.getByTestId('pay-sheet').waitFor({ state: 'detached' });
+    const pJ = await p.evaluate((id) => window.__resto1.get('sales', id), oJ.id);
+    ok(pJ.payState === 'paid' && pJ.date === J && pJ.paidDate === T && pJ.paidByName === 'Rado Rakoto' && !!pJ.paidAt, `payée à J+1 : date de la vente gardée (${fr(J)}), heure réelle du paiement et caissier notés`);
+    // Caisse du jour J : l'encaissement y est ; clôture de J faite à J+1
+    const sumDay = (d) => p.evaluate((d) => { const l = window.__resto1.all('sales'); const c = new Set(l.filter((s) => s.kind === 'cancel').map((s) => s.cancelOf)); return l.filter((s) => s.kind === 'sale' && !c.has(s.id) && s.payState !== 'unpaid' && s.date === d).reduce((a, s) => a + s.total, 0); }, d);
+    await p.goto(URL_ + `#/caisse-du-jour?jour=${J}`);
+    await p.getByTestId('cash-date').waitFor();
+    ok(N(await p.getByTestId('cash-date').innerText()).includes(fr(J)) && await p.getByTestId('cash-other-day').isVisible(), `lien « bon jour » : Caisse du ${fr(J)} ouverte, date affichée en grand`);
+    const ctJ = N(await p.getByTestId('cash-table').innerText());
+    const sJ = await sumDay(J);
+    ok(ctJ.includes('+' + N(sJ.toLocaleString('fr-FR')) + ' Ar') && N(await p.getByTestId('cash-paid-later').innerText()).includes(oJ.number), `caisse du ${fr(J)} : ventes encaissées ${sJ} Ar, y compris ${oJ.number} réglé le ${fr(T)} (signalé)`);
+    const th = await p.getByTestId('theoretical').innerText();
+    await p.getByLabel('Argent compté dans la caisse (Ar)').fill(N(th).replace(' Ar', ''));
+    await p.getByRole('button', { name: /^Clôturer la caisse du/ }).click();
+    await p.getByTestId('close-date').waitFor();
+    const cd = N(await p.getByTestId('close-date').innerText());
+    ok(cd.includes(fr(J)) && cd.includes(`Clôture faite aujourd’hui (${fr(T)}) pour les mouvements du ${fr(J)}`), `écran de clôture : « ${fr(J)} » en grand, « clôture faite le ${fr(T)} pour les mouvements du ${fr(J)} »`);
+    await shot(p, '99-cloture-de-la-veille');
+    if (await p.getByTestId('close-unpaid').isVisible().catch(() => false)) await p.getByTestId('close-unpaid').getByRole('checkbox').check();
+    await p.getByRole('button', { name: 'Confirmer la clôture' }).click();
+    await p.getByText('Caisse clôturée').first().waitFor();
+    const clJ = await p.evaluate((j) => window.__resto1.get('closings', 'cl-' + j), J);
+    ok(clJ.status === 'closed' && clJ.date === J && clJ.closedAt.slice(0, 10) >= T.slice(0, 8), `clôture enregistrée dans le compte du ${fr(J)}`);
+    await p.waitForFunction(() => !document.querySelector('.toast'), null, { timeout: 10000 }).catch(() => {}); await p.evaluate(() => window.scrollTo(0, 0)); 
+    await shot(p, '100-caisse-du-jour-J');
+    // Caisse du jour J+1 : l'encaissement n'y est pas, il est signalé à part
+    await p.getByRole('button', { name: 'Jour suivant' }).click();
+    await p.getByTestId('cash-other-days').waitFor();
+    const sT = await sumDay(T);
+    ok(N(await p.getByTestId('cash-other-days').innerText()).includes(oJ.number) && N(await p.getByTestId('cash-table').innerText()).includes(N(sT.toLocaleString('fr-FR')) + ' Ar') && N(await p.getByTestId('cash-date').innerText()).includes(fr(T)), `caisse du ${fr(T)} : ${oJ.number} n’y est pas compté (signalé « reçu pour une commande d’un autre jour »)`);
+    await p.waitForFunction(() => !document.querySelector('.toast'), null, { timeout: 10000 }).catch(() => {}); await p.evaluate(() => window.scrollTo(0, 0)); 
+    await shot(p, '101-caisse-du-jour-J1');
+    // Rapports : chiffre d'affaires du jour J
+    const rev = await p.evaluate(([j, t, id]) => { const l = window.__resto1.all('sales'); const s = l.find((x) => x.id === id); return { j: s.date === j, t: s.paidDate === t }; }, [J, T, oJ.id]);
+    ok(rev.j && rev.t, 'rapports : la vente reste au jour de sa commande');
+    // Une autre commande du jour J arrive après la clôture de J : encaissement refusé en silence ? Non : message clair + réouverture
+    const late2 = await p.evaluate(async ([j]) => { const R = window.__resto1; const id = 'commande-tardive-' + Date.now(); await R.save('sales', { id, kind: 'sale', number: 'P-009001', date: j, at: j + 'T19:30:00.000Z', payState: 'unpaid', lines: [{ itemId: 'x', typeId: 'x', name: 'Nem', typeName: 'Snack', qty: 1, unitPrice: 500, total: 500 }], total: 500, sellerName: 'Tiana Serveur' }); return id; }, [J]);
+    const err = await p.evaluate(async (id) => { try { await window.__resto1.markPaid(id, null); return 'ok'; } catch (e) { return e.message; } }, late2);
+    ok(/caisse du .* est clôturée/.test(err) && err.includes('pas dans celle d’aujourd’hui') && await p.evaluate((id) => window.__resto1.get('sales', id).payState, late2) === 'unpaid', `encaisser une vente d’un jour clôturé : refusé clairement (« ${err.slice(0, 60)}… »)`);
+    await p.goto(URL_ + `#/ventes?statut=non-payees&jour=${J}&ticket=P-009001`);
+    await p.getByTestId('sale-unpaid-info').waitFor();
+    await p.getByTestId('sheet-mark-paid').click();
+    await p.getByTestId('pay-closed-day').waitFor();
+    ok(await p.getByTestId('pay-confirm').isDisabled() && N(await p.getByTestId('pay-closed-day').innerText()).includes(`La caisse du ${fr(J)} est clôturée`), `fenêtre d’encaissement : « La caisse du ${fr(J)} est clôturée », bouton Confirmer bloqué, « Rouvrir » proposé`);
+    await shot(p, '102-encaisser-jour-cloture');
+    await p.getByTestId('pay-reopen').click();
+    await p.getByLabel('Motif de la réouverture').fill('Commande du soir encaissée le lendemain');
+    await p.getByRole('button', { name: 'Rouvrir', exact: true }).click();
+    await p.getByTestId('pay-sheet').waitFor();
+    ok(!(await p.getByTestId('pay-closed-day').isVisible().catch(() => false)) && await p.evaluate((j) => window.__resto1.get('closings', 'cl-' + j).status, J) === 'open', `caisse du ${fr(J)} rouverte (motif), retour à l’encaissement`);
+    await p.getByTestId('pay-sheet').getByRole('button', { name: 'Compte juste' }).click();
+    await p.getByTestId('pay-confirm').click();
+    await p.getByTestId('pay-sheet').waitFor({ state: 'detached' });
+    const au = await p.evaluate(() => window.__resto1.all('audit').filter((a) => a.action === 'cash.reopen').sort((a, b) => b.at.localeCompare(a.at))[0]);
+    ok(au.details.includes('Commande du soir encaissée le lendemain') && await p.evaluate((id) => window.__resto1.get('sales', id).payState, late2) === 'paid', 'réouverture notée au journal avec le motif, puis encaissement compté au bon jour');
+    // Données déjà concernées (avant 1.6.3) : recalcul + note au journal, rien supprimé
+    const oldId = await p.evaluate(async ([j, t]) => { const R = window.__resto1; const id = 'vente-ancienne-regle-' + Date.now(); await R.save('sales', { id, kind: 'sale', number: 'C9-000777', date: j, at: j + 'T12:00:00.000Z', payState: 'paid', paidAt: new Date().toISOString(), paidDate: t, paidByName: 'Rado Rakoto', lines: [{ itemId: 'x', typeId: 'x', name: 'Nem', typeName: 'Snack', qty: 3, unitPrice: 500, total: 1500 }], total: 1500, sellerName: 'Tiana Serveur' }); return id; }, [J, T]);
+    const nBefore = await p.evaluate(() => window.__resto1.all('sales').length);
+    await p.reload();
+    await p.waitForFunction((id) => !!window.__resto1?.get('audit', 'audit-rattache-' + id), oldId, { timeout: 15000 });
+    const note = await p.evaluate((id) => window.__resto1.get('audit', 'audit-rattache-' + id), oldId);
+    const nAfter = await p.evaluate(() => window.__resto1.all('sales').length);
+    ok(note.details.includes('C9-000777') && note.details.includes(`compté dans la caisse et le chiffre d’affaires du ${fr(J)}`) && nAfter === nBefore, 'ancienne vente du J encaissée à J+1 : recalculée au jour J, note au journal, rien supprimé');
+    await p.reload();
+    await p.waitForFunction(() => !!window.__resto1);
+    await p.waitForTimeout(1500);
+    ok(await p.evaluate(() => window.__resto1.all('audit').filter((a) => a.action === 'sale.reattach').length) === await p.evaluate(() => new Set(window.__resto1.all('audit').filter((a) => a.action === 'sale.reattach').map((a) => a.id)).size), 'note au journal écrite une seule fois');
+    // Le téléphone reçoit le paiement par la synchronisation
+    p = B.p;
+    ok(await p.waitForFunction((id) => window.__resto1.get('sales', id)?.payState === 'paid', oJ.id, { timeout: 30000 }).then(() => true, () => false), 'synchronisation : le téléphone voit la commande payée');
+    // Remise en état (rien n'est effacé)
+    p = A.p;
+    await p.evaluate(async ([j, t, ids]) => { const R = window.__resto1; for (const d of [j, t]) await R.save('dayMenus', { id: 'dm-' + d, deleted: true }); for (const sid of ids) { const s = R.get('sales', sid); await R.save('sales', { id: 'annul-' + sid, kind: 'cancel', number: s.number, date: s.date, at: new Date().toISOString(), lines: s.lines.map((l) => ({ ...l, qty: -l.qty, total: -l.total })), total: -s.total, cancelOf: s.id, reason: 'test', authorizedByName: 'Rado Rakoto' }); } }, [J, T, [oJ.id, late2, oldId]]);
+    await A.ctx.close();
+    await B.ctx.close();
   }
 } catch (e) {
   console.log('FAIL ' + (e?.message ?? e)); fail++;

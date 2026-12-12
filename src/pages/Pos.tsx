@@ -9,6 +9,7 @@ import { perm } from '../lib/permissions';
 import { defaultTarget, printTo, saleTicketDoc } from '../lib/print';
 import { addToCart, cartTotal, createSale, deviceCode, usedDeviceCodes, isDayClosed, parseQty, setLineQty, setLinePrice, type CartLine, type Sale } from '../lib/sales';
 import { useCompany } from '../lib/settings';
+import { pendingDays, type Closing } from '../lib/cash';
 import { Icon } from '../ui/icons';
 import { DishPhoto } from '../ui/dish';
 import { holdUpdate } from '../lib/install';
@@ -114,6 +115,7 @@ export function PosPage() {
         <div><h1>Caisse</h1><p className="muted">{frDate(date + 'T12:00:00')} · tickets <strong data-testid="pos-code">{deviceCode()}-…</strong></p></div>
         {can(perm('sales', 'view')) && <a className="btn btn-ghost" href="#/ventes"><Icon name="receipt" /> Ventes du jour</a>}
       </header>
+      {(canPay || can(perm('cash', 'validate'))) && <PendingDays sales={salesTable} />}
       {canPay && <div className="card pos-find"><TicketFinder compact /><span className="small muted">Client qui apporte son ticket : tapez le numéro imprimé en grand, puis Entrée.</span></div>}
       {codeDup && <Notice kind="warn"><span data-testid="pos-code-dup">La lettre de ticket <strong>{deviceCode()}</strong> est aussi utilisée par « {codeDup} » : changez-la dans <a href="#/parametres/imprimantes">Paramètres › Imprimantes</a> pour ne pas avoir deux tickets identiques.</span></Notice>}
       {closed && <Notice kind="warn">La caisse d’aujourd’hui est clôturée : aucune vente ne peut être ajoutée tant qu’un responsable ne l’a pas rouverte.</Notice>}
@@ -251,3 +253,32 @@ function SaleDone({ sale, onClose, autoPrint }: { sale: Sale; onClose: () => voi
   );
 }
 
+
+/** Jours précédents pas terminés : ventes non payées et caisses non clôturées, avec un lien vers le bon jour. */
+function PendingDays({ sales }: { sales: Sale[] }) {
+  const c = useCompany();
+  const closings = useTable<Closing>('closings');
+  const p = useMemo(() => pendingDays(ymd(), sales, closings), [sales, closings]);
+  if (!p.unpaid.length && !p.unclosed.length) return null;
+  const d = (x: string) => frDate(x + 'T12:00:00');
+  return (
+    <div className="notice notice-error pos-pending" role="alert" data-testid="pos-pending">
+      <Icon name="alert" />
+      <div className="stack-s">
+        <strong>Jours précédents à terminer : à traiter dans le bon jour</strong>
+        {p.unpaid.map((u) => (
+          <div key={'u' + u.date} className="pp-row" data-testid="pos-pending-unpaid">
+            <span>{u.count} vente{u.count > 1 ? 's' : ''} non payée{u.count > 1 ? 's' : ''} du {d(u.date)} ({money(u.total, c.currency)})</span>
+            <a className="btn btn-sm btn-ghost" href={`#/ventes?statut=non-payees&jour=${u.date}`}>Encaisser (caisse du {d(u.date)})</a>
+          </div>
+        ))}
+        {p.unclosed.map((x) => (
+          <div key={'c' + x} className="pp-row" data-testid="pos-pending-unclosed">
+            <span>Caisse du {d(x)} pas clôturée</span>
+            <a className="btn btn-sm btn-ghost" href={`#/caisse-du-jour?jour=${x}`}>Clôturer le {d(x)}</a>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}

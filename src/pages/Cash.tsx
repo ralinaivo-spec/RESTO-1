@@ -1,5 +1,5 @@
 // Caisse du jour (solde théorique, argent compté, écart, clôture, réouverture) et versements hebdomadaires.
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useCan } from '../lib/auth';
 import { useTable } from '../lib/db';
 import { frDate, frDateTime, money, ymd } from '../lib/format';
@@ -9,7 +9,7 @@ import { perm } from '../lib/permissions';
 import { payoutReceiptDoc, summaryDoc } from '../lib/print';
 import { addPayout, cancelPayout, closeDay, daySummary, openingOf, reopenDay, setOpening, weekSummary, type Closing, type Payout, type PayoutInput } from '../lib/cash';
 import type { Expense } from '../lib/expenses';
-import type { Sale } from '../lib/sales';
+import { noteLatePayments, type Sale } from '../lib/sales';
 import { useCompany } from '../lib/settings';
 import { Icon } from '../ui/icons';
 import { Badge, Card, Notice, Sheet, TextInput, download, toast, useAction } from '../ui/kit';
@@ -31,7 +31,10 @@ export function DayCashPage() {
   const c = useCompany();
   const can = useCan();
   const d = useData();
-  const [date, setDate] = useState(ymd());
+  // Jour de caisse choisi (lien « traiter dans le bon jour » : #/caisse-du-jour?jour=2026-12-11)
+  const [date, setDate] = useState(() => { const j = new URLSearchParams(location.hash.split('?')[1] ?? '').get('jour'); return j && /^\d{4}-\d{2}-\d{2}$/.test(j) ? j : ymd(); });
+  const today = ymd();
+  useEffect(() => { noteLatePayments().catch(() => {}); }, [d.sales.length]);
   const s = useMemo(() => daySummary(date, d), [date, d.sales, d.expenses, d.payouts, d.closings]);
   const cl = d.closings.find((x) => x.date === date);
   const op = openingOf(date, d.closings);
@@ -66,6 +69,10 @@ export function DayCashPage() {
         <button type="button" className="icon-btn" aria-label="Jour suivant" onClick={() => setDate(addDays(date, 1))}>›</button>
         {open ? <Badge kind="ok">Caisse ouverte</Badge> : <Badge kind="err">Caisse clôturée</Badge>}
       </div>
+      <h2 className="cash-day" data-testid="cash-date">Caisse du {frDate(date + 'T12:00:00')}{date === today ? ' (aujourd’hui)' : ''}</h2>
+      {date !== today && <Notice kind="info"><span data-testid="cash-other-day">Vous êtes sur la caisse du <strong>{frDate(date + 'T12:00:00')}</strong> : les ventes, encaissements et la clôture faits ici comptent pour le {frDate(date + 'T12:00:00')}, pas pour aujourd’hui.</span></Notice>}
+      {s.paidLater.length > 0 && <Notice kind="info"><span data-testid="cash-paid-later">Dont {s.paidLater.length} vente{s.paidLater.length > 1 ? 's' : ''} commandée{s.paidLater.length > 1 ? 's' : ''} ce jour et encaissée{s.paidLater.length > 1 ? 's' : ''} plus tard ({money(s.paidLater.reduce((a, x) => a + x.total, 0), cur)}) : {s.paidLater.map((x) => `${x.number} payé le ${frDate(x.paidDate + 'T12:00:00')} à ${hm(x.paidAt!)}${x.paidByName ? ' par ' + x.paidByName : ''}`).join(' ; ')}. Comptée{s.paidLater.length > 1 ? 's' : ''} ici, au jour de la commande.</span></Notice>}
+      {s.paidForOtherDays.length > 0 && <Notice kind="warn"><span data-testid="cash-other-days">Reçu ce jour pour des commandes d’autres jours : {money(s.paidForOtherDays.reduce((a, x) => a + x.total, 0), cur)} ({s.paidForOtherDays.map((x) => `${x.number} du ${frDate(x.date + 'T12:00:00')}`).join(', ')}). Cet argent est compté dans la caisse du jour de la commande, pas ici : mettez-le de côté pour cette caisse-là.</span></Notice>}
       {open && op.from === 'none' && !op.prevClosed && <Notice kind="warn">La caisse de la veille ({frDate(op.prevDate + 'T12:00:00')}) n’a pas été clôturée : vérifiez le fonds de caisse de début de journée.</Notice>}
       {s.unpaid.length > 0 && <UnpaidNotice date={date} s={s} />}
       <div className="grid2">
@@ -120,7 +127,9 @@ function CloseSheet({ date, counted, note, s, onClose, onDone }: { date: string;
   const [ack, setAck] = useState(false);
   const n = s.unpaid.length;
   return (
-    <Sheet title="Confirmer la clôture" onClose={onClose}>
+    <Sheet title={`Clôturer la caisse du ${frDate(date + 'T12:00:00')}`} onClose={onClose}>
+      <div className="close-day" data-testid="close-date"><span className="small muted">Jour de caisse clôturé (date des mouvements)</span><strong>{frDate(date + 'T12:00:00')}</strong>
+        {date !== ymd() && <span className="small">Clôture faite aujourd’hui ({frDate(ymd() + 'T12:00:00')}) pour les mouvements du {frDate(date + 'T12:00:00')} : elle alimente le compte du {frDate(date + 'T12:00:00')}.</span>}</div>
       {n > 0 && (
         <div className="stack-s" data-testid="close-unpaid">
           <Notice kind="error"><strong>Attention : {n} vente{n > 1 ? 's' : ''} non payée{n > 1 ? 's' : ''}</strong> ({money(s.unpaidTotal, c.currency)}). {n > 1 ? 'Ces clients ne sont peut-être pas passés à la caisse. Ces ventes ne sont pas comptées' : 'Ce client n’est peut-être pas passé à la caisse. Cette vente n’est pas comptée'} dans la caisse.</Notice>
@@ -171,12 +180,12 @@ function UnpaidNotice({ date, s }: { date: string; s: ReturnType<typeof daySumma
     </div>
   );
 }
-function ReopenSheet({ date, onClose }: { date: string; onClose: () => void }) {
+export function ReopenSheet({ date, onClose, onDone }: { date: string; onClose: () => void; onDone?: () => void }) {
   const [reason, setReason] = useState('');
   const a = useAction();
   return (
     <Sheet title={`Rouvrir la caisse du ${frDate(date + 'T12:00:00')}`} onClose={onClose}>
-      <form className="stack" onSubmit={(e) => { e.preventDefault(); a.run(async () => { await reopenDay(date, reason); toast('Caisse rouverte'); onClose(); }); }}>
+      <form className="stack" onSubmit={(e) => { e.preventDefault(); a.run(async () => { await reopenDay(date, reason); toast(`Caisse rouverte : ${frDate(date + 'T12:00:00')}`); (onDone ?? onClose)(); }); }}>
         <Notice kind="warn">La réouverture est enregistrée dans le journal avec votre nom et le motif. Pensez à clôturer de nouveau après la correction.</Notice>
         <TextInput label="Motif de la réouverture" value={reason} onChange={(e) => setReason(e.target.value)} required autoFocus placeholder="Ex. : vente oubliée, erreur de comptage" />
         {a.error && <div className="field-error" role="alert">{a.error}</div>}

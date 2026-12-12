@@ -184,13 +184,25 @@ export function recap(sales: Sale[]): Recap {
 // ---------- Paiement ----------
 /** Vente payée ? (les ventes d'avant 1.6.0 n'ont pas de statut : elles sont payées.) */
 export const isPaid = (s: Pick<Sale, 'payState'>) => s.payState !== 'unpaid';
-/** Jour de caisse où l'argent est entré : jour du paiement (une commande peut être réglée le lendemain). */
-export const cashDateOf = (s: Pick<Sale, 'date' | 'paidDate'>) => s.paidDate ?? s.date;
+/**
+ * Jour de caisse (comptable) d'une vente et de son encaissement : TOUJOURS le jour de la commande, même si elle est
+ * réglée plus tard (1.6.3). L'heure réelle du paiement (paidAt, paidDate) et la personne qui a encaissé restent notées.
+ */
+export const cashDateOf = (s: Pick<Sale, 'date'>) => s.date;
+/** Encaissée un autre jour que celui de la commande ? */
+export const paidLater = (s: Pick<Sale, 'date' | 'paidDate' | 'payState'>) => isPaid(s) && !!s.paidDate && s.paidDate !== s.date;
+const frD = (d: string) => d.split('-').reverse().join('/');
+/** Encaissement refusé parce que la caisse du jour de la commande est clôturée : l'écran propose de la rouvrir. */
+export class ClosedDayError extends Error {
+  constructor(public date: string, number: string) {
+    super(`La caisse du ${frD(date)} est clôturée. Le ticket ${number} appartient au ${frD(date)} : son encaissement doit être compté dans la caisse du ${frD(date)}, pas dans celle d’aujourd’hui. Rouvrez la caisse du ${frD(date)} (avec un motif) pour l’encaisser, puis clôturez-la de nouveau.`);
+  }
+}
 /** Ventes valides (ni annulations, ni ventes annulées). */
 export function validSales(sales: Sale[], cancels = cancelMap(sales)) { return sales.filter((s) => s.kind === 'sale' && !cancels.has(s.id)); }
 /** Commandes pas encore réglées (non annulées). */
 export const unpaidSales = (sales: Sale[], cancels = cancelMap(sales)) => validSales(sales, cancels).filter((s) => !isPaid(s));
-/** Argent encaissé entre deux jours (jour du paiement), ventes annulées exclues. `pool` : toutes les ventes (pour les annulations). */
+/** Argent encaissé pour les ventes commandées entre deux jours (jour de la commande), ventes annulées exclues. `pool` : toutes les ventes (pour les annulations). */
 export function cashedIn(pool: Sale[], from: string, to: string) {
   const list = validSales(pool).filter((s) => isPaid(s) && cashDateOf(s) >= from && cashDateOf(s) <= to);
   return { count: list.length, total: list.reduce((a, s) => a + s.total, 0), list };
@@ -286,7 +298,7 @@ const hhmm = (iso: string) => new Date(iso).toLocaleTimeString('fr-FR', { hour: 
 
 /**
  * Marque une commande « Payée » (espèces) : montant reçu facultatif, monnaie rendue calculée.
- * L'argent compte dans la caisse du jour du paiement. Une vente déjà payée ou annulée est refusée :
+ * L'argent compte dans la caisse du jour de la COMMANDE (date du mouvement). Une vente déjà payée ou annulée est refusée :
  * jamais de double encaissement (entre appareils, la synchronisation garde un seul paiement).
  */
 export async function markPaid(saleId: string, cashGiven?: number | null): Promise<Sale> {
@@ -297,12 +309,13 @@ export async function markPaid(saleId: string, cashGiven?: number | null): Promi
   if (cancelMap(all<Sale>('sales')).has(s.id)) throw new Error(`Le ticket ${s.number} est annulé : il ne peut pas être encaissé.`);
   if (isPaid(s)) throw new Error(`Le ticket ${s.number} est déjà payé${s.paidAt ? ` (encaissé à ${hhmm(s.paidAt)}${s.paidByName ? ' par ' + s.paidByName : ''})` : ''}.`);
   const today = ymd();
-  if (isDayClosed(today)) throw new Error('La caisse du jour est clôturée : demandez à un responsable de la rouvrir.');
+  // L'encaissement appartient au jour de la commande : jamais glissé en silence dans la caisse d'aujourd'hui.
+  if (isDayClosed(s.date)) throw new ClosedDayError(s.date, s.number);
   if (cashGiven != null && cashGiven > 0 && cashGiven < s.total) throw new Error('Le montant reçu est inférieur au total.');
   const given = cashGiven && cashGiven > 0 ? cashGiven : undefined;
   const at = nowIso();
   const [r] = await save('sales', { id: s.id, payState: 'paid', paidAt: at, paidDate: today, paidById: u.id, paidByName: u.fullName, paidDevice: getMeta('deviceId', ''), cashGiven: given } as Partial<Sale>);
-  await audit('sale.pay', `Ticket ${s.number} encaissé : ${frAr(s.total)}${given ? ` · reçu ${frAr(given)} · rendu ${frAr(given - s.total)}` : ''}${s.date !== today ? ` (commande du ${s.date.split('-').reverse().join('/')})` : ''}`, 'medium');
+  await audit('sale.pay', `Ticket ${s.number} encaissé : ${frAr(s.total)}${given ? ` · reçu ${frAr(given)} · rendu ${frAr(given - s.total)}` : ''}${s.date !== today ? ` (commande du ${frD(s.date)} : compté dans la caisse du ${frD(s.date)})` : ''}`, 'medium');
   return r as Sale;
 }
 
@@ -342,4 +355,29 @@ export async function cancelSale(saleId: string, reason: string, authorizer?: { 
     cancelOf: s.id, reason: why, authorizedById: by.id, authorizedByName: by.fullName,
   });
   await audit('sale.cancel', `${isPaid(s) ? 'Ticket' : 'Commande non payée'} ${s.number} annulé${isPaid(s) ? '' : 'e'} (${s.total} Ar) · motif : ${why} · autorisé par ${by.fullName}`, 'high');
+}
+
+/**
+ * Mise à jour 1.6.3 : les ventes encaissées un autre jour que leur commande sont désormais comptées au jour de la
+ * commande (le calcul se refait tout seul). Rien n'est supprimé ni modifié : une note par vente est ajoutée au journal,
+ * avec un identifiant fixe (une seule note, même si plusieurs appareils font la mise à jour).
+ */
+export async function noteLatePayments(): Promise<number> {
+  const list = validSales(all<Sale>('sales')).filter(paidLater);
+  const closings = all<BaseRecord & { date?: string; status?: string; closedAt?: string }>('closings');
+  const notes: Record<string, unknown>[] = [];
+  for (const s of list) {
+    const id = 'audit-rattache-' + s.id;
+    if (get('audit', id)) continue;
+    const orderCl = closings.find((c) => c.id === 'cl-' + s.date);
+    const payCl = closings.find((c) => c.id === 'cl-' + s.paidDate);
+    const warn = [
+      orderCl?.status === 'closed' && (orderCl.closedAt ?? '') < (s.paidAt ?? '') ? `la caisse du ${frD(s.date)} avait été clôturée sans cet encaissement : rouvrez-la pour recompter` : '',
+      payCl?.status === 'closed' && (payCl.closedAt ?? '') > (s.paidAt ?? '') ? `la clôture du ${frD(s.paidDate!)} l’avait comptée : son solde théorique a changé` : '',
+    ].filter(Boolean);
+    notes.push({ id, at: nowIso(), userName: 'RESTO-1 (mise à jour 1.6.3)', action: 'sale.reattach', level: warn.length ? 'high' : 'medium', review: warn.length ? 'todo' : undefined, device: getMeta('deviceId', ''),
+      details: `Ticket ${s.number} (${frAr(s.total)}) : commandé le ${frD(s.date)}, encaissé le ${frD(s.paidDate!)}${s.paidAt ? ' à ' + hhmm(s.paidAt) : ''}${s.paidByName ? ' par ' + s.paidByName : ''}. Désormais compté dans la caisse et le chiffre d’affaires du ${frD(s.date)} (règle : date de la commande). Rien n’a été supprimé.${warn.length ? ' À vérifier : ' + warn.join(' ; ') + '.' : ''}` });
+  }
+  for (let i = 0; i < notes.length; i += 500) await save('audit', notes.slice(i, i + 500) as any);
+  return notes.length;
 }

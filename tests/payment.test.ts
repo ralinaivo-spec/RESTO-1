@@ -1,7 +1,7 @@
 // Suivi du paiement (1.6.0) : commande non payée, encaissement, caisse du jour, rapports, recherche de ticket, fusion.
 declare const process: { exit(code?: number): never };
 import { cashDateOf, cashedIn, findByNumber, isPaid, recap, unpaidSales, type Sale } from '../src/lib/sales';
-import { daySummary, weekSummary } from '../src/lib/cash';
+import { daySummary, pendingDays, weekSummary } from '../src/lib/cash';
 import { buildReport } from '../src/lib/reports';
 import { computeNotifications } from '../src/lib/notify';
 import { mergeRecords, stampWrite } from '../src/lib/merge';
@@ -21,18 +21,23 @@ const cancelRec = { ...S('6', D, -2000), kind: 'cancel' as const, number: cancel
 const sales = [legacy, direct, order, lateP, cancelled, cancelRec];
 
 ok(isPaid(legacy) && isPaid(direct) && !isPaid(order), 'ventes d’avant 1.6.0 : considérées comme payées ; commande : non payée');
-ok(cashDateOf(lateP) === D2 && cashDateOf(legacy) === D, 'jour de caisse = jour du paiement (commande réglée le lendemain)');
+ok(cashDateOf(lateP) === D && cashDateOf(legacy) === D && lateP.paidDate === D2, 'jour de caisse = jour de la COMMANDE, même réglée le lendemain (date réelle du paiement gardée)');
 ok(unpaidSales(sales).map((s) => s.id).join() === '3', 'non payées : seulement la commande 3 (l’annulée n’y est pas)');
 const c1 = cashedIn(sales, D, D);
-ok(c1.total === 8000 && c1.count === 2, 'encaissé le 11 : 5 000 + 3 000 (la commande non payée n’entre pas)');
-ok(cashedIn(sales, D2, D2).total === 4000, 'encaissé le 12 : la commande du 11 réglée le 12');
+ok(c1.total === 12000 && c1.count === 3, 'encaissé du 11 : 5 000 + 3 000 + 4 000 réglés le 12 (la commande non payée n’entre pas)');
+ok(cashedIn(sales, D2, D2).total === 0, 'encaissé du 12 : rien (la commande du 11 réglée le 12 reste au 11)');
 const r = recap(sales.filter((s) => s.date === D));
 ok(r.total === 20000 && r.count === 4 && r.paidTotal === 12000 && r.unpaidTotal === 8000 && r.unpaidCount === 1 && r.cancelledCount === 1, 'récap du 11 : commandé 20 000 = payé 12 000 + non payé 8 000 ; annulée à part');
 const data = { sales, expenses: [], payouts: [], closings: [] };
 const ds = daySummary(D, data);
-ok(ds.sales === 8000 && ds.salesCount === 2 && ds.theoretical === 8000, 'caisse du jour : seulement l’encaissé (8 000)');
+ok(ds.sales === 12000 && ds.salesCount === 3 && ds.theoretical === 12000, 'caisse du 11 : l’encaissé du 11, y compris le ticket réglé le 12 (12 000)');
+ok(ds.paidLater.length === 1 && ds.paidLater[0].id === '4', 'caisse du 11 : « dont 1 vente encaissée plus tard » signalée');
 ok(ds.unpaid.length === 1 && ds.unpaidTotal === 8000, 'caisse du jour : 1 vente non payée (8 000) signalée');
-ok(daySummary(D2, data).sales === 4000, 'caisse du lendemain : la commande réglée ce jour-là');
+const ds2 = daySummary(D2, data);
+ok(ds2.sales === 0 && ds2.paidForOtherDays.length === 1, 'caisse du 12 : 0 ; argent reçu le 12 pour la commande du 11 signalé à part');
+const pd = pendingDays(D2, sales, []);
+ok(pd.unpaid.length === 1 && pd.unpaid[0].date === D && pd.unpaid[0].total === 8000 && pd.unclosed.join() === D, 'ouverture le 12 : 1 vente non payée du 11 et caisse du 11 non clôturée signalées');
+ok(pendingDays(D2, sales, [{ id: 'cl-' + D, date: D, status: 'closed' } as any]).unclosed.length === 0 && pendingDays(D, sales, []).unpaid.length === 0, 'caisse du 11 clôturée : plus signalée ; le jour même : rien des jours précédents');
 ok(weekSummary(D, data).sales === 12000, 'semaine : 12 000 encaissés (non payées exclues)');
 const rep = buildReport({ from: D, to: D2 } as any, data);
 ok(rep.ordered === 20000 && rep.cashed === 12000 && rep.toCollect === 8000, 'rapport : commandé 20 000, encaissé 12 000, reste à encaisser 8 000');

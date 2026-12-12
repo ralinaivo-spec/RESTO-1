@@ -279,7 +279,7 @@ export const AUDIT_LABELS: Record<string, string> = {
   'user.password.reset': 'Mot de passe changé par un administrateur', 'user.rights': 'Droits d’une personne', 'user.import': 'Importation de comptes',
   'menu.type.add': 'Type de menu ajouté', 'menu.type.edit': 'Type de menu modifié', 'menu.type.delete': 'Type de menu supprimé',
   'menu.item.add': 'Menu ajouté', 'menu.item.edit': 'Menu modifié', 'menu.item.delete': 'Menu supprimé', 'menu.sample': 'Menus d’exemple', 'daymenu.save': 'Menu du jour',
-  'sale.cancel': 'Annulation de vente', 'sale.price': 'Prix modifié à la vente', 'sale.order': 'Commande (non payée)', 'sale.pay': 'Vente encaissée', 'sale.cancel.refused': 'Annulation refusée', 'printer': 'Imprimante',
+  'sale.cancel': 'Annulation de vente', 'sale.price': 'Prix modifié à la vente', 'sale.order': 'Commande (non payée)', 'sale.pay': 'Vente encaissée', 'sale.reattach': 'Encaissement rattaché au jour de la commande', 'sale.cancel.refused': 'Annulation refusée', 'printer': 'Imprimante',
   'expense.add': 'Dépense', 'income.add': 'Recette diverse', 'expense.cancel': 'Opération annulée', 'expense.category': 'Catégorie de dépenses',
   'cash.opening': 'Fonds de caisse', 'cash.close': 'Clôture de caisse', 'cash.reopen': 'Réouverture de caisse', 'payout.add': 'Versement', 'payout.cancel': 'Versement annulé', 'sync.connect': 'Appareil relié au cloud', 'sync.disconnect': 'Appareil délié du cloud', 'sync.restore': 'Valeur rétablie (conflit)', 'sync.repair': 'Synchronisation réparée', 'data.export': 'Export Excel complet',
   'backup.file': 'Fichier de sauvegarde', 'backup.cloud': 'Copie dans le cloud', 'backup.restore': 'Restauration', 'backup.transfer': 'Installation depuis une sauvegarde',

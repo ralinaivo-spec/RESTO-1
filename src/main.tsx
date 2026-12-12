@@ -38,6 +38,8 @@ async function boot() {
     await seedRoles();
     await (await import('./lib/userMerge')).mergeDuplicateUsers().catch(() => {});
     await (await import('./lib/expenses')).seedCategories();
+    // 1.6.3 : encaissements tardifs rattachés au jour de la commande (note au journal, rien n'est supprimé).
+    void import('./lib/sales').then((m) => m.noteLatePayments()).catch(() => {}); // en arrière-plan : n'allonge pas l'ouverture
     // Retour par le lien « mot de passe oublié » envoyé à l'e-mail du compte cloud.
     await (await import('./lib/emailReset')).consumeEmailLink().catch(() => {});
     persistStorage();

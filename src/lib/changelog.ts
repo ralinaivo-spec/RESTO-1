@@ -4,6 +4,15 @@ export interface Release { version: string; date: string; items: string[] }
 
 export const CHANGELOG: Release[] = [
   {
+    version: '1.6.3', date: '2026-12-12', items: [
+      'Une vente et son encaissement appartiennent toujours au jour de la commande : une commande du 11 réglée le 12 compte dans la caisse, le chiffre d’affaires, la clôture et les rapports du 11. L’heure réelle du paiement et la personne qui a encaissé restent notées.',
+      'Caisse du jour : date de la caisse affichée en grand ; la clôture porte sur le jour choisi, même si elle est faite le lendemain.',
+      'Caisse : alerte bien visible s’il reste des ventes non payées ou une caisse non clôturée des jours précédents, avec un lien vers le bon jour.',
+      'Encaisser une vente d’un jour déjà clôturé : message clair et bouton pour rouvrir la caisse de ce jour (motif noté au journal).',
+      'Les ventes déjà encaissées un autre jour sont recomptées au jour de leur commande, avec une note au journal. Rien n’est supprimé.',
+    ],
+  },
+  {
     version: '1.6.2', date: '2026-12-11', items: [
       'Chaque appareil a sa lettre devant le numéro de ticket : « T-245 » pour la tablette, « P-245 » pour le téléphone. Deux tickets n’ont plus jamais le même numéro, même sans Internet.',
       'La lettre est proposée automatiquement (libre parmi les appareils reliés au cloud) et se change dans Paramètres › Imprimantes ; avertissement si deux appareils ont la même.',

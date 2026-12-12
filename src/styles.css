@@ -699,3 +699,9 @@ a.list-item { text-decoration: none; color: inherit; }
 .tf-letters .chip { min-height: 40px; min-width: 48px; font-size: 1.1rem; font-weight: 800; }
 .pos-find .tf-letters { flex: 1 1 100%; margin-top: 0; }
 .code-big { font-size: 1.4rem; letter-spacing: .04em; color: var(--brand); }
+/* 1.6.3 : jour de caisse = jour de la commande */
+.cash-day { font-size: 1.25rem; margin: 4px 0 8px; color: var(--brand); }
+.close-day { display: flex; flex-direction: column; gap: 2px; padding: 12px 14px; border: 2px solid var(--brand); border-radius: 12px; margin-bottom: 12px; }
+.close-day strong { font-size: 1.6rem; color: var(--brand); }
+.pos-pending { margin-bottom: 12px; }
+.pos-pending .pp-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; }
