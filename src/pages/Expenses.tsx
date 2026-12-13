@@ -151,7 +151,9 @@ function ExpenseForm({ flow: initialFlow, defaultDate, onClose }: { flow: Flow; 
         <Select label="Catégorie" value={x.categoryId} required onChange={(e) => { const cc = mine.find((y) => y.id === e.target.value); set({ categoryId: e.target.value, imputation: cc?.imputation ?? x.imputation }); }}
           options={[{ value: '', label: 'Choisir…' }, ...mine.map((y) => ({ value: y.id, label: y.name }))]} />
         {x.flow === 'expense' && menuTypes.length > 0 && <Select label="Destination (facultatif)" value={x.destination ?? ''} onChange={(e) => set({ destination: e.target.value })} options={[{ value: '', label: 'Général' }, ...menuTypes.map((t) => ({ value: t.id, label: t.name }))]} />}
+        {x.flow === 'income' && <p className="small muted" data-testid="income-help">« Autres recettes » : vraies recettes hors menu, par exemple vente de bouteilles vides, de sacs ou d’huile usagée. N’y mettez <strong>ni le fonds de caisse, ni l’argent apporté par le propriétaire</strong> : utilisez « Apport du propriétaire » (Caisse du jour ou Versements).</p>}
         <TextInput label="Description" value={x.description} onChange={(e) => set({ description: e.target.value })} placeholder={x.flow === 'expense' ? 'Ex. : viande de porc pour henakisoa' : 'Ex. : vente de sacs vides'} />
+        {x.flow === 'income' && looksLikeContribution(x.description) && <Notice kind="warn"><span data-testid="income-contribution-hint">Cela ressemble à de l’argent mis dans la caisse par le propriétaire. Ce n’est pas une recette : utilisez plutôt « Apport du propriétaire »{' '}<a className="link inline" href={`#/caisse-du-jour?jour=${x.date}`}>dans la Caisse du jour du {frDate(x.date + 'T12:00:00')}</a>.</span></Notice>}
         <div className="grid3">
           <TextInput label="Quantité" inputMode="decimal" value={qtyTxt} onChange={(e) => { setQtyTxt(e.target.value); set({ qty: parseNumber(e.target.value) }); }} required />
           <TextInput label="Unité" list="units" value={x.unit} onChange={(e) => set({ unit: e.target.value })} />
@@ -257,3 +259,6 @@ function CategoryForm({ cat, onClose }: { cat?: Category; onClose: () => void })
     </Sheet>
   );
 }
+
+/** Une « recette » qui ressemble à un apport du propriétaire ou au fonds de caisse (à saisir ailleurs). */
+export const looksLikeContribution = (t: string) => /\b(apport|propri[ée]taire|patron|boss|fonds de caisse|fond de caisse|renflou|d[ée]pannage|avance du|pr[êe]t du|mis(e)? dans la caisse|remis en caisse|monnaie de d[ée]part)/i.test(t.normalize('NFC'));

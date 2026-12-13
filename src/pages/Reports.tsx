@@ -9,7 +9,7 @@ import { summaryDoc } from '../lib/print';
 import { REVENUE_BASIS, buildReport, reportRows, type Report } from '../lib/reports';
 
 const REVENUE_LABEL = REVENUE_BASIS === 'cashed' ? 'Chiffre d’affaires (encaissé)' : 'Chiffre d’affaires (commandes)';
-import type { Closing, Payout } from '../lib/cash';
+import type { Closing, Payout, Contribution } from '../lib/cash';
 import type { Expense } from '../lib/expenses';
 import type { Sale } from '../lib/sales';
 import { useCompany, type Company } from '../lib/settings';
@@ -25,7 +25,8 @@ export function useReportData() {
   const expenses = useTable<Expense>('expenses');
   const payouts = useTable<Payout>('payouts');
   const closings = useTable<Closing>('closings');
-  return { sales, expenses, payouts, closings };
+  const contributions = useTable<Contribution>('contributions');
+  return { sales, expenses, payouts, closings, contributions };
 }
 const signed = (n: number, cur: string) => (n > 0 ? '+' : '') + money(n, cur);
 
@@ -34,7 +35,7 @@ export function ReportsPage() {
   const can = useCan();
   const d = useReportData();
   const p = usePeriod('week');
-  const rep = useMemo(() => buildReport(p.range, d), [p.range.from, p.range.to, d.sales, d.expenses, d.payouts, d.closings]);
+  const rep = useMemo(() => buildReport(p.range, d), [p.range.from, p.range.to, d.sales, d.expenses, d.payouts, d.closings, d.contributions]);
   const [ticket, setTicket] = useState(false);
   const cur = c.currency;
   const title = `Rapport · ${p.label}`;
@@ -61,7 +62,7 @@ export function reportDoc(c: Company, rep: Report, label: string) {
   return summaryDoc(c, 'RAPPORT', label, [
     { title: 'Ventes', rows: [['Ventes commandées', money(rep.ordered, cur)], ['Encaissé', money(rep.cashed, cur)], ['Reste à encaisser', money(rep.toCollect, cur)]] },
     { title: 'Résultat', rows: [[REVENUE_LABEL, money(rep.revenue, cur)], ['Recettes diverses', money(rep.expenses.income, cur)], ['Charges imputées', money(-rep.expenses.imputed, cur)], [rep.result >= 0 ? 'BÉNÉFICE' : 'PERTE', money(rep.result, cur)]] },
-    { title: 'Caisse', rows: [['Dépenses payées par la caisse', money(rep.expenses.byCash, cur)], ['Versements', money(rep.payouts, cur)], ['Écarts de caisse', money(rep.gaps, cur)]] },
+    { title: 'Caisse', rows: [['Dépenses payées par la caisse', money(rep.expenses.byCash, cur)], ['Versements', money(rep.payouts, cur)], ['Apports du propriétaire', money(rep.contributions, cur)], ['Net reçu par le propriétaire', money(rep.netToOwner, cur)], ['Écarts de caisse', money(rep.gaps, cur)]] },
     { title: 'Charges par catégorie', rows: rep.chargesByCategory.map((x) => [x.name, money(x.total, cur)]) },
     { title: 'Menus les plus vendus', rows: rep.recap.byItem.slice(0, 10).map((i) => [`${i.qty} x ${i.name}`, money(i.total, cur)]) },
   ]);
@@ -103,7 +104,9 @@ export function ReportBody({ rep, cur, compact }: { rep: Report; cur: string; co
               <div className="ct-row"><span>Recettes mises en caisse</span><strong className="num">{signed(rep.expenses.incomeCash, cur)}</strong></div>
               <div className="ct-row"><span>Dépenses payées par la caisse</span><strong className="num neg">{signed(-rep.expenses.byCash, cur)}</strong></div>
               <div className="ct-row"><span>Versements au propriétaire</span><strong className="num neg">{signed(-rep.payouts, cur)}</strong></div>
+              <div className="ct-row"><span>Apports du propriétaire</span><strong className="num" data-testid="r-contributions">{signed(rep.contributions, cur)}</strong></div>
               <div className="ct-row ct-total"><span>Reste dans la caisse sur la période</span><strong className="num">{signed(rep.cashFlow, cur)}</strong></div>
+              <div className="ct-row"><span className="small muted">Net reçu par le propriétaire (versements − apports, hors bénéfice)</span><span className="num small" data-testid="r-net-owner">{money(rep.netToOwner, cur)}</span></div>
               <div className="ct-row"><span className="small muted">Payé directement par le propriétaire (hors caisse)</span><span className="num small">{money(rep.expenses.byOwner, cur)}</span></div>
               {rep.closedDays > 0 && <div className="ct-row"><span className="small muted">Écarts de caisse ({rep.closedDays} clôture{rep.closedDays > 1 ? 's' : ''})</span><span className="num small">{signed(rep.gaps, cur)}</span></div>}
             </div>
@@ -135,7 +138,7 @@ export function printReportA4(c: Company, rep: Report, label: string) {
   const body = `<div class="kpis">${kpi(REVENUE_LABEL, rep.revenue)}${kpi('Charges de la période', rep.expenses.imputed)}${kpi(rep.result >= 0 ? 'Bénéfice' : 'Perte', rep.result, true)}${kpi('Versements', rep.payouts)}</div>`
     + a4Table({ title: 'Ventes de la période', head: ['', 'Valeur'], num: [1], rows: [['Ventes commandées', A(rep.ordered)], ['Encaissé', A(rep.cashed)], ['Reste à encaisser', A(rep.toCollect)], ['Nombre de ventes', String(rep.recap.count)], ['Montant moyen par vente', A(rep.recap.average)]] })
     + a4Table({ title: 'Compte de résultat', head: ['', 'Montant'], num: [1], rows: [[REVENUE_LABEL, A(rep.revenue)], ['Recettes diverses', A(rep.expenses.income)], ['Charges imputées', A(-rep.expenses.imputed)]], foot: [rep.result >= 0 ? 'Bénéfice' : 'Perte', A(rep.result)] })
-    + a4Table({ title: 'Caisse', head: ['', 'Montant'], num: [1], rows: [['Dépenses payées par la caisse', A(rep.expenses.byCash)], ['Versements', A(rep.payouts)], ['Écarts de caisse', A(rep.gaps)], ['Journées clôturées', `${rep.closedDays} / ${rep.days}`]] })
+    + a4Table({ title: 'Caisse', head: ['', 'Montant'], num: [1], rows: [['Dépenses payées par la caisse', A(rep.expenses.byCash)], ['Versements', A(rep.payouts)], ['Apports du propriétaire', A(rep.contributions)], ['Net reçu par le propriétaire', A(rep.netToOwner)], ['Écarts de caisse', A(rep.gaps)], ['Journées clôturées', `${rep.closedDays} / ${rep.days}`]] })
     + (rep.chargesByCategory.length ? a4Table({ title: 'Charges par catégorie', head: ['Catégorie', 'Montant'], num: [1], rows: rep.chargesByCategory.map((x) => [h(x.name), A(x.total)]), foot: ['Total', A(rep.chargesByCategory.reduce((s, x) => s + x.total, 0))] }) : '')
     + (rep.recap.byItem.length ? a4Table({ title: 'Menus vendus', head: ['Menu', 'Quantité', 'Montant'], num: [1, 2], rows: rep.recap.byItem.map((i) => [h(i.name), i.qty, A(i.total)]) }) : '')
     + a4Table({ title: rep.series[0]?.key.length === 7 ? 'Par mois' : 'Par jour', head: ['Période', REVENUE_BASIS === 'cashed' ? 'Encaissé' : 'Ventes', 'Charges imputées'], num: [1, 2], rows: rep.series.map((b) => [h(b.label), A(b.sales), A(b.charges)]) });

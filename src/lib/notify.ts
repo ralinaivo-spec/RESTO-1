@@ -48,7 +48,7 @@ const frDay = (d: string) => new Date(d + 'T12:00:00').toLocaleDateString('fr-FR
 /** Calcul pur (testable) des notifications du restaurant. */
 export function computeNotifications(d: {
   today: string; hour: number; allowed: (p: string) => boolean;
-  sales: Sale[]; expenses: Expense[]; closings: Closing[]; payouts: Payout[]; dayMenus: DayMenu[];
+  sales: Sale[]; expenses: Expense[]; closings: Closing[]; payouts: Payout[]; contributions?: any[]; dayMenus: DayMenu[];
   conflicts: { resolved?: boolean; tbl?: string; recId?: string; field?: string }[]; audits?: { id: string; at: string; action: string; userName?: string; review?: string }[]; lastFile: string | null; lastCloud: string | null; now: number;
 }): Notif[] {
   const out: Notif[] = [];
@@ -118,15 +118,15 @@ export function useNotifications(): (Notif & { until?: string })[] {
   const user = useCurrentUser();
   useTable('roles');
   const sales = useTable<Sale>('sales'); const expenses = useTable<Expense>('expenses'); const closings = useTable<Closing>('closings');
-  const payouts = useTable<Payout>('payouts'); const dayMenus = useTable<DayMenu>('dayMenus'); const conflicts = useTable<any>('syncConflicts'); const audits = useTable<any>('audit');
+  const payouts = useTable<Payout>('payouts'); const contributions = useTable<any>('contributions'); const dayMenus = useTable<DayMenu>('dayMenus'); const conflicts = useTable<any>('syncConflicts'); const audits = useTable<any>('audit');
   const snoozes = useMeta<Snoozes>('notifSnooze', {});
   const hidden = useMeta<Hidden>('notifHidden', {});
   const lastFile = useMeta<string | null>('lastFileBackup', null); const lastCloud = useMeta<string | null>('lastCloudCopy', null);
   const minute = Math.floor(Date.now() / 60000);
   const list = useMemo(() => user ? computeNotifications({
     today: ymd(), hour: new Date().getHours(), allowed: (p) => can(user, p),
-    sales, expenses, closings, payouts, dayMenus, conflicts, audits, lastFile, lastCloud, now: Date.now(),
-  }) : [], [user, sales, expenses, closings, payouts, dayMenus, conflicts, audits, lastFile, lastCloud, minute]);
+    sales, expenses, closings, payouts, contributions, dayMenus, conflicts, audits, lastFile, lastCloud, now: Date.now(),
+  }) : [], [user, sales, expenses, closings, payouts, contributions, dayMenus, conflicts, audits, lastFile, lastCloud, minute]);
   const now = new Date().toISOString();
   return list.filter((n) => !hidden[notifSig(n)]).map((n) => ({ ...n, until: snoozes[n.id] && snoozes[n.id] > now ? snoozes[n.id] : undefined }));
 }

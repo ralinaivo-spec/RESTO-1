@@ -1,7 +1,7 @@
 // Synchronisation avec le cloud (Supabase), reprise de TSENA-1 : envoie les modifications locales,
 // récupère celles des autres appareils. Toutes les 15 s, et juste après chaque saisie.
 import { useSyncExternalStore } from 'react';
-import { all, applyRemote, get, getMeta, outboxClear, outboxCount, outboxEntries, getRaw, requeueAll, save, setMeta, setWriteHook, type BaseRecord, type SyncConflictLog } from './db';
+import { TABLES, all, applyRemote, get, getMeta, outboxClear, outboxCount, outboxEntries, getRaw, requeueAll, save, setMeta, setWriteHook, type BaseRecord, type SyncConflictLog } from './db';
 
 export interface CloudConfig {
   url: string;
@@ -226,6 +226,10 @@ async function logSync(l: Omit<SyncLogLine, 'at'>) {
 
 let debounce: ReturnType<typeof setTimeout> | undefined;
 export function startSync() {
+  // Nouvelle table (ex. « contributions » en 1.6.5) : une version précédente a pu ignorer ses lignes reçues du cloud.
+  // On retélécharge une fois tout le cloud (fusion champ par champ : rien n'est effacé ni dupliqué).
+  const known = TABLES.join(',');
+  if (getMeta<string>('knownTables', '') !== known) { void setMeta('lastRev', 0).then(() => setMeta('knownTables', known)); }
   setWriteHook(() => {
     outboxCount().then((pending) => setStatus({ pending }));
     clearTimeout(debounce);

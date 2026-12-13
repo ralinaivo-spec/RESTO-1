@@ -4,6 +4,14 @@ export interface Release { version: string; date: string; items: string[] }
 
 export const CHANGELOG: Release[] = [
   {
+    version: '1.6.5', date: '2026-12-13', items: [
+      'Apports du propriétaire : argent mis dans la caisse pour aider au fonctionnement, saisi depuis la Caisse du jour ou Versements (droit dédié, donné à l’Administrateur).',
+      'Caisse du jour : ligne « Apports du propriétaire » comprise dans le solde théorique, avec son détail. Ni recette ni charge : le bénéfice ne change pas.',
+      'Versements et Rapports : versements, apports et « net reçu par le propriétaire » (versements − apports). Exports et impressions à jour.',
+      'Achats et dépenses : aide sur « Autres recettes » et suggestion d’utiliser « Apport du propriétaire » quand une saisie y ressemble.',
+    ],
+  },
+  {
     version: '1.6.4', date: '2026-12-13', items: [
       'Caisse du jour : chaque ligne s’ouvre sur son détail dans une petite fenêtre (fonds de caisse, ventes encaissées, recettes, achats, charges, versements, solde théorique).',
       'Ventes encaissées : tickets avec heure de commande, heure et auteur de l’encaissement, serveur et plats ; total par plat ; un ticket s’ouvre et se réimprime.',

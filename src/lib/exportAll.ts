@@ -3,7 +3,7 @@
 import { all } from './db';
 import type { Sale } from './sales';
 import type { Category, Expense } from './expenses';
-import type { Closing, Payout } from './cash';
+import type { Closing, Contribution, Payout } from './cash';
 import type { DayMenu, MenuItem, MenuType } from './menus';
 import type { User } from './auth';
 import { writeXlsx, type OutSheet } from './xlsx';
@@ -26,6 +26,8 @@ export function exportSheets(): OutSheet[] {
       rows: all<Expense>('expenses').slice().sort((a, b) => a.at.localeCompare(b.at)).map((e) => [e.date, e.time, e.flow === 'income' ? 'Recette' : 'Dépense', e.categoryName, ({ day: 'Jour', week: 'Semaine', month: 'Mois' } as any)[e.imputation] ?? e.imputation, e.description, e.destinationName ?? '', e.qty, e.unit, e.unitPrice, e.total, e.paidBy === 'cash' ? 'Caisse' : 'Propriétaire', e.byName ?? '']) },
     { name: 'Versements', columns: [{ header: 'Date', width: 11 }, { header: 'Heure', width: 8 }, { header: 'Montant', ...N }, { header: 'Reçu par', width: 18 }, { header: 'Saisi par', width: 18 }, { header: 'Observation', width: 26 }, { header: 'État', width: 10 }],
       rows: (() => { const l = all<Payout>('payouts'); const cancelled = new Set(l.filter((p) => p.cancelOf).map((p) => p.cancelOf)); return l.filter((p) => !p.cancelOf).sort((a, b) => a.at.localeCompare(b.at)).map((p) => [p.date, p.time, p.amount, p.receivedBy, p.byName ?? '', p.note ?? '', cancelled.has(p.id) ? 'Annulé' : 'Valide']); })() },
+    { name: 'Apports du propriétaire', columns: [{ header: 'Date de caisse', width: 12 }, { header: 'Heure', width: 8 }, { header: 'Montant', ...N }, { header: 'Apporté par', width: 18 }, { header: 'Saisi par', width: 18 }, { header: 'Observation', width: 26 }, { header: 'État', width: 10 }],
+      rows: (() => { const l = all<Contribution>('contributions'); const cancelled = new Set(l.filter((p) => p.cancelOf).map((p) => p.cancelOf)); return l.filter((p) => !p.cancelOf).sort((a, b) => a.at.localeCompare(b.at)).map((p) => [p.date, p.time, p.amount, p.givenBy, p.byName ?? '', p.note ?? '', cancelled.has(p.id) ? 'Annulé' : 'Valide']); })() },
     { name: 'Caisse journalière', columns: [{ header: 'Date', width: 11 }, { header: 'État', width: 10 }, { header: 'Fonds de caisse', ...N }, { header: 'Théorique', ...N }, { header: 'Compté', ...N }, { header: 'Écart', ...N }, { header: 'Clôturée par', width: 18 }, { header: 'Note', width: 24 }],
       rows: all<Closing>('closings').slice().sort((a, b) => a.date.localeCompare(b.date)).map((c) => [c.date, c.status === 'closed' ? 'Clôturée' : 'Ouverte', c.opening ?? null, c.theoretical ?? null, c.counted ?? null, c.gap ?? null, c.closedByName ?? '', c.note ?? '']) },
     { name: 'Menus et prix', columns: [{ header: 'Type de menu', width: 18 }, { header: 'Menu', width: 22 }, { header: 'Prix', ...N }, { header: 'Actif', width: 8 }],

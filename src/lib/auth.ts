@@ -2,7 +2,7 @@
 // Aucun mot de passe universel : le Super Administrateur est créé au premier lancement avec SON mot de passe.
 import { all, get, getMeta, newId, nowIso, save, setMeta, setWriter, useMeta, useTable, type BaseRecord } from './db';
 import { hashSecret, verifySecret } from './crypto';
-import { DEFAULT_ROLES, PERM_SEEDS, SUPERADMIN_ROLE, effectivePermissions } from './permissions';
+import { ADMIN_ROLE, ADMIN_SEEDS, DEFAULT_ROLES, PERM_SEEDS, SUPERADMIN_ROLE, effectivePermissions } from './permissions';
 import { DEFAULT_COMPANY, saveCompany } from './settings';
 
 export interface User extends BaseRecord {
@@ -49,6 +49,12 @@ export async function seedRoles() {
     if (!todo.length) continue;
     const add = r.permissions.includes('sales.add') ? todo.filter((p) => !r.permissions.includes(p)) : [];
     await save('roles', { id: r.id, permSeeds: [...(r.permSeeds ?? []), ...todo], ...(add.length ? { permissions: [...r.permissions, ...add].sort() } : {}) });
+  }
+  const adm = get<Role>('roles', ADMIN_ROLE);
+  const admTodo = adm ? ADMIN_SEEDS.filter((p) => !adm.permSeeds?.includes(p)) : [];
+  if (adm && admTodo.length) {
+    const add = admTodo.filter((p) => !adm.permissions.includes(p));
+    await save('roles', { id: adm.id, permSeeds: [...(adm.permSeeds ?? []), ...admTodo], ...(add.length ? { permissions: [...adm.permissions, ...add].sort() } : {}) });
   }
 }
 export const roleOf = (u?: User) => (u ? get<Role>('roles', u.roleId) : undefined);
@@ -281,7 +287,7 @@ export const AUDIT_LABELS: Record<string, string> = {
   'menu.item.add': 'Menu ajouté', 'menu.item.edit': 'Menu modifié', 'menu.item.delete': 'Menu supprimé', 'menu.sample': 'Menus d’exemple', 'daymenu.save': 'Menu du jour',
   'sale.cancel': 'Annulation de vente', 'sale.price': 'Prix modifié à la vente', 'sale.order': 'Commande (non payée)', 'sale.pay': 'Vente encaissée', 'sale.reattach': 'Encaissement rattaché au jour de la commande', 'sale.cancel.refused': 'Annulation refusée', 'printer': 'Imprimante',
   'expense.add': 'Dépense', 'income.add': 'Recette diverse', 'expense.cancel': 'Opération annulée', 'expense.category': 'Catégorie de dépenses',
-  'cash.opening': 'Fonds de caisse', 'cash.close': 'Clôture de caisse', 'cash.reopen': 'Réouverture de caisse', 'payout.add': 'Versement', 'payout.cancel': 'Versement annulé', 'sync.connect': 'Appareil relié au cloud', 'sync.disconnect': 'Appareil délié du cloud', 'sync.restore': 'Valeur rétablie (conflit)', 'sync.repair': 'Synchronisation réparée', 'data.export': 'Export Excel complet',
+  'cash.opening': 'Fonds de caisse', 'cash.close': 'Clôture de caisse', 'cash.reopen': 'Réouverture de caisse', 'payout.add': 'Versement', 'payout.cancel': 'Versement annulé', 'contribution.add': 'Apport du propriétaire', 'contribution.cancel': 'Apport du propriétaire annulé', 'sync.connect': 'Appareil relié au cloud', 'sync.disconnect': 'Appareil délié du cloud', 'sync.restore': 'Valeur rétablie (conflit)', 'sync.repair': 'Synchronisation réparée', 'data.export': 'Export Excel complet',
   'backup.file': 'Fichier de sauvegarde', 'backup.cloud': 'Copie dans le cloud', 'backup.restore': 'Restauration', 'backup.transfer': 'Installation depuis une sauvegarde',
   'system.reset.operations': 'Remise à zéro des opérations', 'system.reset.all': 'Remise à zéro complète',
   'pin.set': 'Code PIN choisi', 'pin.remove': 'Code PIN retiré', 'pin.blocked': 'Code PIN désactivé', 'password.recover.email': 'Mot de passe oublié (e-mail)', 'password.reset.request': 'Demande de lien par e-mail',

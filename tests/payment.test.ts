@@ -40,8 +40,16 @@ ok(pd.unpaid.length === 1 && pd.unpaid[0].date === D && pd.unpaid[0].total === 8
 ok(pendingDays(D2, sales, [{ id: 'cl-' + D, date: D, status: 'closed' } as any]).unclosed.length === 0 && pendingDays(D, sales, []).unpaid.length === 0, 'caisse du 11 clôturée : plus signalée ; le jour même : rien des jours précédents');
 const det = cashDetail('sales', D, data);
 ok(det.items.length === 3 && det.total === 12000 && det.byItem!.reduce((a, b) => a + b.total, 0) === 12000 && det.items.every((x) => x.saleId), 'détail « Ventes encaissées » : 3 tickets, total 12 000 = somme par plat');
-ok(cashDetail('charges', D, data).empty && cashDetail('theoretical', D, data).items.length === 6 && cashDetail('theoretical', D, data).total === ds.theoretical, 'détail : ligne vide « Aucun mouvement », solde théorique en 6 lignes');
+ok(cashDetail('charges', D, data).empty && cashDetail('theoretical', D, data).items.length === 7 && cashDetail('theoretical', D, data).total === ds.theoretical, 'détail : ligne vide « Aucun mouvement », solde théorique en 7 lignes (apports compris)');
 ok(cashDetail('unpaid', D, data).total === 8000 && cashDetail('paidLater', D, data).items[0].sub.includes('encaissé le 12/12/2026'), 'détail : non payées (8 000), encaissée plus tard (le 12/12)');
+const withC = { ...data, contributions: [{ id: 'c1', date: D, time: '08:00', at: D + 'T05:00:00Z', amount: 10000, givenBy: 'Propriétaire', note: '' }, { id: 'c2', date: D, time: '09:00', at: D + 'T06:00:00Z', amount: -10000, givenBy: 'Propriétaire', note: '', cancelOf: 'c3' }, { id: 'c3', date: D, time: '09:00', at: D + 'T06:00:00Z', amount: 10000, givenBy: 'Propriétaire', note: '' }] as any };
+const dsC = daySummary(D, withC);
+ok(dsC.contributions === 10000 && dsC.theoretical === ds.theoretical + 10000, 'apport du propriétaire : +10 000 dans la caisse (l’apport annulé ne compte pas)');
+const wC = weekSummary(D, withC), w0 = weekSummary(D, data);
+ok(wC.contributed === 10000 && wC.netPaid === w0.paid - 10000 && wC.result === w0.result && wC.remaining === w0.remaining + 10000, 'semaine : net reçu = versements − apports ; résultat inchangé');
+const rep0 = buildReport({ from: D, to: D2 } as any, data); const repC = buildReport({ from: D, to: D2 } as any, withC);
+ok(repC.contributions === 10000 && repC.result === rep0.result && repC.revenue === rep0.revenue && repC.cashFlow === rep0.cashFlow + 10000 && repC.netToOwner === rep0.payouts - 10000, 'rapport : apports affichés, bénéfice et chiffre d’affaires inchangés');
+ok(cashDetail('contributions', D, withC).items.length === 3 && cashDetail('theoretical', D, withC).items.some((x) => x.title.includes('Apports')), 'détail : ligne « Apports du propriétaire »');
 ok(weekSummary(D, data).sales === 12000, 'semaine : 12 000 encaissés (non payées exclues)');
 const rep = buildReport({ from: D, to: D2 } as any, data);
 ok(rep.ordered === 20000 && rep.cashed === 12000 && rep.toCollect === 8000, 'rapport : commandé 20 000, encaissé 12 000, reste à encaisser 8 000');

@@ -26,7 +26,7 @@ export function Dashboard() {
   const p = usePeriod('day');
   const today = ymd();
   const full = can(perm('reports', 'view')) && can('sales.all');
-  const rep = useMemo(() => (full ? buildReport(p.range, d) : null), [full, p.range.from, p.range.to, d.sales, d.expenses, d.payouts, d.closings]);
+  const rep = useMemo(() => (full ? buildReport(p.range, d) : null), [full, p.range.from, p.range.to, d.sales, d.expenses, d.payouts, d.closings, d.contributions]);
   if (!can(perm('dashboard', 'view'))) return null;
   const cur = c.currency;
 

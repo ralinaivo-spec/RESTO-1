@@ -26,7 +26,7 @@ const URL_ = 'http://localhost:5174/';
 let fail = 0;
 const ok = (c, m) => { console.log((c ? 'OK   ' : 'FAIL ') + m); if (!c) fail++; };
 const N = (t) => t.replace(/[  ]/g, ' ');
-const shot = async (p, name) => { if (SHOTS) await p.screenshot({ path: join(SHOTS, name + '.png'), timeout: 15000 }).catch((e) => console.log('(capture ' + name + ' impossible : ' + e.message.split('\n')[0] + ')')); };
+const shot = async (p, name) => { if (SHOTS) await p.screenshot({ path: join(SHOTS, name + '.png'), timeout: 15000, style: '.toast, .toasts { display: none !important; }' }).catch((e) => console.log('(capture ' + name + ' impossible : ' + e.message.split('\n')[0] + ')')); };
 const profile = mkdtempSync(join(tmpdir(), 'resto1-e2e-'));
 const open = async (viewport = { width: 1280, height: 860 }, dir = profile) => {
   const ctx = await chromium.launchPersistentContext(dir, { executablePath: CHROME, viewport, timezoneId: 'Indian/Antananarivo', locale: 'fr-FR' });
@@ -1007,7 +1007,7 @@ try {
   await loginAs('patron', 'Nouveau2026');
   await p.getByRole('heading', { name: 'Bonjour Rado' }).waitFor();
   const up = await p.evaluate(() => new Promise((res) => { const r = indexedDB.open('resto1'); r.onsuccess = () => { res({ v: r.result.version, copies: r.result.objectStoreNames.contains('_copies') }); r.result.close(); }; }));
-  ok(up.v === 5 && up.copies && await p.evaluate(() => window.__resto1.all('sales').length) === bf.payload.sales.length, 'mise à jour d’un appareil existant : données gardées, base passée à la nouvelle version');
+  ok(up.v === 6 && up.copies && await p.evaluate(() => window.__resto1.all('sales').length) === bf.payload.sales.length, 'mise à jour d’un appareil existant : données gardées, base passée à la nouvelle version');
   await U.ctx.close();
 
   // ---------- 20. Design : écran de connexion du restaurant, photo d'un plat ----------
@@ -1522,7 +1522,7 @@ try {
     const zip = await JSZip.loadAsync(readFileSync(xlPath));
     const wb = await zip.file('xl/workbook.xml').async('string');
     const all = (await Promise.all(Object.keys(zip.files).filter((f) => /^xl\/worksheets\/sheet\d+\.xml$/.test(f)).map((f) => zip.file(f).async('string')))).join('');
-    ok(['Ventes', 'Lignes de vente', 'Dépenses et recettes', 'Versements', 'Caisse journalière', 'Menus et prix', 'Utilisateurs'].every((n) => wb.includes(`name="${n}"`)) && all.includes('M. Rakoto') && !all.includes('passwordHash') && !/\$2|pbkdf2|[0-9a-f]{64}/.test(all), 'export Excel complet : ' + xl.suggestedFilename() + ' (une feuille par type, sans mot de passe)');
+    ok(['Ventes', 'Lignes de vente', 'Dépenses et recettes', 'Versements', 'Apports du propriétaire', 'Caisse journalière', 'Menus et prix', 'Utilisateurs'].every((n) => wb.includes(`name="${n}"`)) && all.includes('M. Rakoto') && !all.includes('passwordHash') && !/\$2|pbkdf2|[0-9a-f]{64}/.test(all), 'export Excel complet : ' + xl.suggestedFilename() + ' (une feuille par type, sans mot de passe)');
     await p.evaluate(async (d) => { await window.__resto1.save('payouts', { id: 'pv-recu', deleted: true }); if (d) await window.__resto1.save('closings', { id: 'cl-' + d, deleted: true }); }, gapDay);
     await ctx.close();
   }
@@ -2442,6 +2442,126 @@ try {
     // Remise en état (rien n'est effacé : annulations)
     await p.evaluate(async ([D, k]) => { const R = window.__resto1; for (const n of ['1', '2', '3']) { const s = R.get('sales', k + '-' + n); await R.save('sales', { id: 'annul-' + s.id, kind: 'cancel', number: s.number, date: s.date, at: new Date().toISOString(), lines: s.lines.map((l) => ({ ...l, qty: -l.qty, total: -l.total })), total: -s.total, cancelOf: s.id, reason: 'test', authorizedByName: 'Rado Rakoto' }); } }, [D, ids]);
     await A.ctx.close();
+  }
+  // ---------- 38. Apports du propriétaire : argent mis dans la caisse, ni recette ni charge ----------
+  {
+    const A = await open();
+    await mockCloud(A.ctx);
+    p = A.p;
+    await p.goto(URL_);
+    await loginAs('patron', 'Nouveau2026');
+    await p.getByRole('heading', { name: 'Bonjour Rado' }).waitFor();
+    const T = await p.evaluate(() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; });
+    const roles = await p.evaluate(() => ({ a: window.__resto1.get('roles', 'role-admin'), g: window.__resto1.get('roles', 'role-gerante'), v: window.__resto1.get('roles', 'role-vendeur') }));
+    ok(roles.a.permissions.includes('cash.contribution') && !roles.g.permissions.includes('cash.contribution') && !roles.v.permissions.includes('cash.contribution'), 'droit « Enregistrer un apport du propriétaire » : Administrateur oui, gérante et vendeur non (à attribuer par l’Administrateur)');
+    await p.evaluate(async (t) => { const R = window.__resto1; if (R.get('closings', 'cl-' + t)?.status === 'closed') await R.save('closings', { id: 'cl-' + t, status: 'open' }); }, T);
+    const benef = async () => { await p.goto(URL_ + '#/rapports'); await p.getByTestId('report-kpis').waitFor(); await p.getByRole('radio', { name: 'Semaine' }).click().catch(() => {}); return N(await p.getByTestId('report-kpis').innerText()); };
+    const kBefore = await benef();
+    await p.goto(URL_ + '#/caisse-du-jour');
+    await p.getByTestId('cash-table').waitFor();
+    const th0 = Number(N(await p.getByTestId('theoretical').innerText()).replace(/\D/g, ''));
+    await p.getByTestId('add-contribution').click();
+    await p.getByTestId('contribution-form').waitFor();
+    ok(await p.getByTestId('contribution-form').getByLabel('Date de caisse').isDisabled() && await p.getByTestId('contribution-form').getByLabel('Date de caisse').inputValue() === T, 'Caisse du jour : apport sur la date de caisse affichée');
+    await p.getByTestId('contribution-form').getByLabel('Montant apporté (Ar)').fill('10 000');
+    await p.getByTestId('contribution-form').getByLabel('Apporté par').fill('M. Rakoto (propriétaire)');
+    await p.getByTestId('contribution-form').getByLabel('Remarque (facultatif)').fill('Pour le marché du matin');
+    await shot(p, '120-apport-saisie');
+    await p.getByTestId('contribution-save').click();
+    await p.getByTestId('contribution-form').waitFor({ state: 'detached' });
+    const row = N(await p.getByTestId('ct-contributions').innerText());
+    const th1 = Number(N(await p.getByTestId('theoretical').innerText()).replace(/\D/g, ''));
+    ok(row.includes('Apports du propriétaire') && row.includes('+10 000 Ar') && th1 === th0 + 10000, `ligne « Apports du propriétaire » +10 000 Ar, solde théorique ${th0} → ${th1}`);
+    await p.getByTestId('ct-contributions').click();
+    await p.getByTestId('cash-detail').waitFor();
+    const det = N(await p.getByTestId('cash-detail').innerText());
+    ok(det.includes('Apport de M. Rakoto (propriétaire)') && det.includes('saisi par Rado Rakoto') && det.includes('Pour le marché du matin') && det.includes('ni recette, ni charge'), 'détail de la ligne : qui, quand, remarque');
+    await p.waitForFunction(() => !document.querySelector('.toast'), null, { timeout: 10000 }).catch(() => {});
+    await shot(p, '121-apport-detail-caisse');
+    await p.keyboard.press('Escape');
+    await p.getByTestId('ct-theoretical').click();
+    ok(N(await p.getByTestId('cash-detail').innerText()).includes('+ Apports du propriétaire'), 'solde théorique : l’apport y figure');
+    await p.keyboard.press('Escape');
+    const au = await p.evaluate(() => window.__resto1.all('audit').filter((a) => a.action === 'contribution.add').sort((a, b) => b.at.localeCompare(a.at))[0]);
+    ok(au && N(au.details).includes('10 000 Ar') && au.details.includes('M. Rakoto'), 'journal : « Apport du propriétaire »');
+    // Bénéfice inchangé
+    const kAfter = await benef();
+    const pick = (k) => (k.match(/(Bénéfice|Perte)\s*-?[\d\s]+Ar/) ?? [''])[0];
+    ok(pick(kBefore) && pick(kBefore) === pick(kAfter), `rapports : bénéfice inchangé (${pick(kAfter)})`);
+    ok(N(await p.getByTestId('r-contributions').innerText()).includes('10 000 Ar'), 'rapports : apports du propriétaire affichés, net reçu par le propriétaire');
+    // Versements : apports et net reçu ; saisie et annulation depuis Versements
+    await p.goto(URL_ + '#/versements');
+    await p.getByTestId('w-contributed').waitFor();
+    const paid = Number(N(await p.getByTestId('w-paid').innerText()).replace(/\D/g, ''));
+    const contributed = Number(N(await p.getByTestId('w-contributed').innerText()).replace(/\D/g, ''));
+    const net = N(await p.getByTestId('w-net').innerText());
+    ok(contributed >= 10000 && net.replace(/[^\d-]/g, '').replace(/^-?/, (m) => m) !== '' , `Versements : apports ${contributed} Ar, net reçu par le propriétaire ${net}`);
+    ok(Number(net.replace(/[^\d]/g, '')) === Math.abs(paid - contributed), 'net reçu = versements − apports');
+    await p.getByTestId('add-contribution').click();
+    await p.getByTestId('contribution-form').getByLabel('Montant apporté (Ar)').fill('3 000');
+    await p.getByTestId('contribution-form').getByLabel('Apporté par').fill('M. Rakoto (propriétaire)');
+    await p.getByTestId('contribution-save').click();
+    await p.getByTestId('contribution-form').waitFor({ state: 'detached' });
+    await p.getByTestId('contribution-list').locator('.list-item', { hasText: '3 000 Ar' }).getByRole('button', { name: 'Annuler' }).click();
+    await p.getByLabel('Motif de l’annulation').fill('Saisi deux fois');
+    await p.getByRole('button', { name: 'Confirmer l’annulation' }).click();
+    await p.getByTestId('contribution-list').locator('.list-item', { hasText: '3 000 Ar' }).getByText('Annulé').waitFor();
+    ok(Number(N(await p.getByTestId('w-contributed').innerText()).replace(/\D/g, '')) === contributed, 'apport saisi depuis Versements puis annulé (motif) : total des apports inchangé');
+    await p.getByTestId('contribution-list').scrollIntoViewIfNeeded();
+    await shot(p, '122-versements-apports-net');
+    await p.evaluate(() => window.scrollTo(0, 0));
+    await shot(p, '123-versements-kpis');
+    // Achats et dépenses : aide « Autres recettes » et suggestion
+    await p.goto(URL_ + '#/depenses');
+    await p.getByRole('button', { name: '+ Recette diverse' }).click();
+    await p.getByTestId('income-help').waitFor();
+    await p.getByRole('dialog').getByLabel('Description').fill('Apport du patron pour le gaz');
+    ok(await p.getByTestId('income-contribution-hint').isVisible(), '« Autres recettes » : texte d’aide, et une saisie qui ressemble à un apport propose « Apport du propriétaire »');
+    await shot(p, '124-recette-suggestion-apport');
+    await p.getByRole('dialog').getByLabel('Description').fill('Vente de bouteilles vides');
+    ok(!(await p.getByTestId('income-contribution-hint').isVisible().catch(() => false)), 'vraie recette (bouteilles vides) : pas de suggestion');
+    await p.keyboard.press('Escape');
+    // Synchronisation et hors connexion : un 2e appareil saisit un apport hors connexion
+    let up = false; for (let i = 0; i < 20 && !up; i++) { up = [...cloud.rows.values()].some((r) => r.tbl === 'contributions'); if (!up) { await p.goto(URL_ + '#/parametres/cloud'); await p.getByRole('button', { name: 'Synchroniser maintenant' }).click({ timeout: 3000 }).catch(() => {}); await p.waitForTimeout(800); } }
+    ok(up, 'l’apport part au cloud');
+    const B = await open({ width: 390, height: 844 }, mkdtempSync(join(tmpdir(), 'resto1-e2e-apport-')));
+    await mockCloud(B.ctx);
+    p = B.p;
+    await p.goto(URL_);
+    await p.getByRole('heading', { name: 'Bienvenue dans RESTO-1' }).waitFor();
+    await p.getByRole('button', { name: /Relier cet appareil/ }).click();
+    await p.getByRole('button', { name: 'Réglages avancés (autre projet)' }).click();
+    await p.getByLabel('Adresse du projet').fill(CLOUD);
+    await p.getByLabel('E-mail du compte cloud du restaurant').fill('resto@test.mg');
+    await p.getByLabel('Mot de passe du compte cloud').fill('Cloud-2026!');
+    await p.getByRole('button', { name: 'Relier cet appareil' }).click();
+    await p.getByRole('button', { name: 'Se connecter' }).waitFor({ timeout: 20000 });
+    await loginAs('patron', 'Nouveau2026');
+    await p.getByRole('heading', { name: 'Bonjour Rado' }).waitFor();
+    ok(await p.waitForFunction(() => window.__resto1.all('contributions').length >= 1, null, { timeout: 25000 }).then(() => true, () => false), 'téléphone relié : les apports arrivent par la synchronisation');
+    await B.ctx.setOffline(true);
+    await p.goto(URL_ + '#/caisse-du-jour');
+    await p.getByTestId('add-contribution').click();
+    await p.getByTestId('contribution-form').getByLabel('Montant apporté (Ar)').fill('5 000');
+    await p.getByTestId('contribution-form').getByLabel('Apporté par').fill('M. Rakoto (propriétaire)');
+    await p.getByTestId('contribution-save').click();
+    await p.getByTestId('contribution-form').waitFor({ state: 'detached' });
+    const offId = await p.evaluate(() => window.__resto1.all('contributions').filter((c) => c.amount === 5000).sort((a, b) => b.at.localeCompare(a.at))[0]?.id);
+    ok(!!offId, 'téléphone HORS CONNEXION : apport de 5 000 Ar enregistré');
+    await B.ctx.setOffline(false);
+    p = A.p;
+    let got = false; for (let i = 0; i < 30 && !got; i++) { got = await p.evaluate((id) => !!window.__resto1.get('contributions', id), offId); if (!got) { await p.goto(URL_ + '#/parametres/cloud'); await p.getByRole('button', { name: 'Synchroniser maintenant' }).click({ timeout: 3000 }).catch(() => {}); await p.waitForTimeout(1000); } }
+    ok(got, 'retour d’Internet : l’apport du téléphone arrive sur la caisse');
+    await p.goto(URL_ + '#/caisse-du-jour');
+    await p.getByTestId('cash-table').waitFor();
+    ok(N(await p.getByTestId('ct-contributions').innerText()).includes('+15 000 Ar'), 'Caisse du jour : apports 10 000 + 5 000 = +15 000 Ar');
+    await p.evaluate(() => window.scrollTo(0, 0));
+    await p.getByTestId('cash-table').scrollIntoViewIfNeeded();
+    await shot(p, '125-caisse-du-jour-apports');
+    // Remise en état (rien n'est effacé : annulation des apports de test)
+    await p.evaluate(async () => { const R = window.__resto1; const l = R.all('contributions'); const done = new Set(l.filter((c) => c.cancelOf).map((c) => c.cancelOf)); for (const c of l.filter((c) => !c.cancelOf && !done.has(c.id))) await R.save('contributions', { id: 'annul-' + c.id, date: c.date, time: c.time, at: new Date().toISOString(), amount: -c.amount, givenBy: c.givenBy, note: c.note, byName: 'Rado Rakoto', cancelOf: c.id, reason: 'test' }); });
+    await A.ctx.close();
+    await B.ctx.close();
   }
 } catch (e) {
   console.log('FAIL ' + (e?.message ?? e)); fail++;

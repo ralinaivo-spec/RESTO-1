@@ -37,6 +37,7 @@ export const SPECIAL = [
   { key: 'sales.price', label: 'Modifier le prix à la vente (prix réellement payé)' },
   { key: 'sales.all', label: 'Voir les ventes de tous les utilisateurs (sinon : seulement les siennes)' },
   { key: 'cash.reopen', label: 'Rouvrir une journée clôturée' },
+  { key: 'cash.contribution', label: 'Enregistrer un apport du propriétaire (argent mis dans la caisse)' },
   { key: 'system.reset', label: 'Réinitialiser le logiciel (Super Administrateur)' },
 ] as const;
 
@@ -58,6 +59,8 @@ export interface RoleSeed { id: string; name: string; description: string; permi
 
 /** Droits ajoutés après coup : donnés une seule fois aux rôles existants qui peuvent vendre (l'administrateur peut ensuite les retirer). */
 export const PERM_SEEDS = ['sales.price', 'sales.pay'];
+/** Nouveaux droits donnés une seule fois au rôle Administrateur (il peut ensuite les attribuer à d'autres rôles). */
+export const ADMIN_SEEDS = ['cash.contribution'];
 
 /** Rôles de départ (identifiants fixes : identiques sur tous les appareils). Modifiables ensuite, sauf le Super Administrateur. */
 export const DEFAULT_ROLES: RoleSeed[] = [
@@ -73,7 +76,7 @@ export const DEFAULT_ROLES: RoleSeed[] = [
       ...every('sales'), ...every('dayMenu'), ...every('menus'), ...every('expenses'), ...every('cash'), ...every('payouts'),
       ...every('reports'), ...every('dashboard'), ...every('users'), ...some('company', 'view', 'edit'),
       ...some('backup', 'view', 'add', 'export'), ...some('audit', 'view', 'print', 'export'), ...some('sync', 'view'),
-      'sales.all', 'sales.pay', 'sales.price', 'cash.reopen',
+      'sales.all', 'sales.pay', 'sales.price', 'cash.reopen', 'cash.contribution',
     ],
   },
   {

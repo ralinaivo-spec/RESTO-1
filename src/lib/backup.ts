@@ -18,7 +18,7 @@ export interface Counts { total: number; sales: number; expenses: number; payout
 /** Tables jamais remises en arrière par une restauration : la trace de ce qui s'est passé. */
 const KEEP: TableName[] = ['audit', 'logins', 'syncConflicts', 'printStations', 'printJobs', 'devices'];
 /** Remise à zéro des opérations : ce qui est effacé (comptes, menus, catégories et paramètres sont gardés). */
-export const OPERATION_TABLES: TableName[] = ['sales', 'expenses', 'closings', 'payouts', 'dayMenus'];
+export const OPERATION_TABLES: TableName[] = ['sales', 'expenses', 'closings', 'payouts', 'contributions', 'dayMenus'];
 
 const live = (rows: BaseRecord[] | undefined) => (Array.isArray(rows) ? rows.filter((r) => r && !r.deleted) : []);
 export function countsOf(data: Data = dumpAll()): Counts {

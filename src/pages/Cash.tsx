@@ -7,7 +7,7 @@ import { toCsv } from '../lib/csv';
 import { addDays } from '../lib/period';
 import { perm } from '../lib/permissions';
 import { payoutReceiptDoc, summaryDoc } from '../lib/print';
-import { addPayout, cancelPayout, cashDetail, closeDay, type CashDetailKind, daySummary, openingOf, reopenDay, setOpening, weekSummary, type Closing, type Payout, type PayoutInput } from '../lib/cash';
+import { addContribution, addPayout, cancelContribution, cancelPayout, cashDetail, type Contribution, type ContributionInput, closeDay, type CashDetailKind, daySummary, openingOf, reopenDay, setOpening, weekSummary, type Closing, type Payout, type PayoutInput } from '../lib/cash';
 import type { Expense } from '../lib/expenses';
 import { noteLatePayments, type Sale } from '../lib/sales';
 import { useCompany } from '../lib/settings';
@@ -23,7 +23,8 @@ function useData() {
   const expenses = useTable<Expense>('expenses');
   const payouts = useTable<Payout>('payouts');
   const closings = useTable<Closing>('closings');
-  return { sales, expenses, payouts, closings };
+  const contributions = useTable<Contribution>('contributions');
+  return { sales, expenses, payouts, closings, contributions };
 }
 const nowTime = () => new Date().toTimeString().slice(0, 5);
 const signed = (n: number, cur: string) => (n > 0 ? '+' : '') + money(n, cur);
@@ -36,7 +37,7 @@ export function DayCashPage() {
   const [date, setDate] = useState(() => { const j = new URLSearchParams(location.hash.split('?')[1] ?? '').get('jour'); return j && /^\d{4}-\d{2}-\d{2}$/.test(j) ? j : ymd(); });
   const today = ymd();
   useEffect(() => { noteLatePayments().catch(() => {}); }, [d.sales.length]);
-  const s = useMemo(() => daySummary(date, d), [date, d.sales, d.expenses, d.payouts, d.closings]);
+  const s = useMemo(() => daySummary(date, d), [date, d.sales, d.expenses, d.payouts, d.closings, d.contributions]);
   const cl = d.closings.find((x) => x.date === date);
   const op = openingOf(date, d.closings);
   const [counted, setCounted] = useState<number | null>(null);
@@ -49,11 +50,13 @@ export function DayCashPage() {
   const gap = counted != null ? counted - s.theoretical : null;
   const cur = c.currency;
   const [detail, setDetail] = useState<CashDetailKind | null>(null);
-  const kinds: CashDetailKind[] = ['opening', 'sales', 'income', 'purchases', 'charges', 'payouts'];
+  const kinds: CashDetailKind[] = ['opening', 'sales', 'income', 'contributions', 'purchases', 'charges', 'payouts'];
+  const [contributing, setContributing] = useState(false);
   const rows: [string, number, string?][] = [
     ['Fonds de caisse (début de journée)', s.opening],
     [`Ventes encaissées (${s.salesCount} ticket${s.salesCount > 1 ? 's' : ''}${s.cancelled ? `, ${s.cancelled} annulé${s.cancelled > 1 ? 's' : ''}` : ''})`, s.sales],
     ['Recettes diverses mises dans la caisse', s.incomeCash],
+    ['Apports du propriétaire', s.contributions],
     ['Achats du jour payés par la caisse', -s.dailyPurchases],
     ['Autres charges payées par la caisse', -s.otherCharges],
     ['Versements au propriétaire', -s.payouts],
@@ -98,6 +101,7 @@ export function DayCashPage() {
           </div>
           {!open && cl && <p className="small muted">Clôturée par {cl.closedByName} le {frDateTime(cl.closedAt!)}{cl.note ? ` · remarque : ${cl.note}` : ''}</p>}
           <div className="row-end">
+            {open && can('cash.contribution') && <button className="btn btn-ghost" data-testid="add-contribution" onClick={() => setContributing(true)}><Icon name="wallet" /> Apport du propriétaire</button>}
             {can(perm('cash', 'print')) && <button className="btn btn-ghost" onClick={() => setPrint(true)}><Icon name="printer" /> Imprimer</button>}
             {!open && can('cash.reopen') && <button className="btn btn-ghost" onClick={() => setReopen(true)}>Rouvrir la caisse</button>}
           </div>
@@ -117,6 +121,7 @@ export function DayCashPage() {
           <div className="list">{cl.history.slice().reverse().map((h, i) => <div key={i} className="list-item static"><div className="li-main"><div className="li-title">{{ close: 'Clôture', reopen: 'Réouverture', opening: 'Fonds de caisse' }[h.action]}</div><div className="li-sub">{frDateTime(h.at)} · {h.byName} · {h.detail}</div></div></div>)}</div>
         </Card>
       ) : null}
+      {contributing && <ContributionForm date={date} names={[...new Set((d.contributions ?? []).map((x) => x.givenBy))]} onClose={() => setContributing(false)} />}
       {detail && <CashDetailSheet detail={cashDetail(detail, date, d, s)} date={date} sales={d.sales} onClose={() => setDetail(null)} />}
       {confirm && <CloseSheet date={date} counted={counted!} note={note} s={s} onClose={() => setConfirm(false)} onDone={() => { setConfirm(false); setCounted(null); setNote(''); }} />}
       {reopen && <ReopenSheet date={date} onClose={() => setReopen(false)} />}
@@ -221,8 +226,11 @@ export function PayoutsPage() {
   const can = useCan();
   const d = useData();
   const p = usePeriod('week');
-  const w = useMemo(() => weekSummary(p.date, d), [p.date, d.sales, d.expenses, d.payouts, d.closings]);
+  const w = useMemo(() => weekSummary(p.date, d), [p.date, d.sales, d.expenses, d.payouts, d.closings, d.contributions]);
   const [adding, setAdding] = useState(false);
+  const [contributing, setContributing] = useState(false);
+  const [cancelC, setCancelC] = useState<Contribution | null>(null);
+  const cancelledC = new Set((d.contributions ?? []).filter((x) => x.cancelOf).map((x) => x.cancelOf));
   const [receipt, setReceipt] = useState<Payout | null>(null);
   const [cancelling, setCancelling] = useState<Payout | null>(null);
   const [print, setPrint] = useState(false);
@@ -230,23 +238,30 @@ export function PayoutsPage() {
   const cancelled = new Set(d.payouts.filter((x) => x.cancelOf).map((x) => x.cancelOf));
   const flow: [string, number][] = [['Ventes de la semaine', w.sales], ['Recettes diverses mises en caisse', w.incomeCash], ['Dépenses payées par la caisse', -w.cashExpenses]];
   const doc = () => summaryDoc(c, 'VERSEMENTS DE LA SEMAINE', p.label, [
-    { title: 'Argent à verser', rows: [...flow.map(([l, v]) => [l, signed(v, cur)] as [string, string]), ['À VERSER', money(w.due, cur)], ['Déjà versé', money(w.paid, cur)], [w.remaining >= 0 ? 'RESTE À VERSER' : 'TROP VERSÉ', money(Math.abs(w.remaining), cur)]] },
+    { title: 'Argent à verser', rows: [...flow.map(([l, v]) => [l, signed(v, cur)] as [string, string]), ['À VERSER', money(w.due, cur)], ['Déjà versé', money(w.paid, cur)], ['Apports du propriétaire', money(w.contributed, cur)], ['Net reçu par le propriétaire', money(w.netPaid, cur)], [w.remaining >= 0 ? 'RESTE À VERSER' : 'TROP VERSÉ', money(Math.abs(w.remaining), cur)]] },
     { title: 'Versements', rows: w.payouts.filter((x) => !cancelled.has(x.id)).map((x) => [`${x.date.slice(8)}/${x.date.slice(5, 7)} ${x.time} ${x.receivedBy}`, money(x.amount, cur)]) },
-    { title: 'Résultat de la semaine', rows: [['Ventes + recettes', money(w.sales + w.income, cur)], ['Charges imputées', money(-w.chargesImputed, cur)], [w.result >= 0 ? 'EXCÉDENT' : 'DÉFICIT', money(w.result, cur)]] },
+    { title: 'Apports du propriétaire', rows: w.contributions.filter((x) => !cancelledC.has(x.id)).map((x) => [`${x.date.slice(8)}/${x.date.slice(5, 7)} ${x.time} ${x.givenBy}`, money(x.amount, cur)]) },
+    { title: 'Résultat de la semaine (les apports n’y entrent pas)', rows: [['Ventes + recettes', money(w.sales + w.income, cur)], ['Charges imputées', money(-w.chargesImputed, cur)], [w.result >= 0 ? 'EXCÉDENT' : 'DÉFICIT', money(w.result, cur)]] },
   ]);
-  const exportCsv = () => download(toCsv([['Date', 'Heure', 'Montant', 'Reçu par', 'Remarque', 'Saisi par', 'Statut'],
-    ...d.payouts.filter((x) => !x.cancelOf && x.date >= w.range.from && x.date <= w.range.to).map((x) => [x.date, x.time, x.amount, x.receivedBy, x.note, x.byName ?? '', cancelled.has(x.id) ? 'Annulé' : 'Valide'])]), `versements-${w.range.from}.csv`);
+  const exportCsv = () => download(toCsv([['Type', 'Date', 'Heure', 'Montant', 'Reçu par / apporté par', 'Remarque', 'Saisi par', 'Statut'],
+    ...d.payouts.filter((x) => !x.cancelOf && x.date >= w.range.from && x.date <= w.range.to).map((x) => ['Versement au propriétaire', x.date, x.time, x.amount, x.receivedBy, x.note, x.byName ?? '', cancelled.has(x.id) ? 'Annulé' : 'Valide']),
+    ...(d.contributions ?? []).filter((x) => !x.cancelOf && x.date >= w.range.from && x.date <= w.range.to).map((x) => ['Apport du propriétaire', x.date, x.time, x.amount, x.givenBy, x.note, x.byName ?? '', cancelledC.has(x.id) ? 'Annulé' : 'Valide'])]), `versements-${w.range.from}.csv`);
 
   return (
     <div className="page">
       <header className="page-head"><h1>Versements</h1><p className="muted">Semaine de versement du lundi au dimanche. Plusieurs versements possibles par semaine. Un versement n’est pas une dépense.</p></header>
       <div className="row-between">
         <PeriodPicker p={p} kinds={['week']} />
-        {can(perm('payouts', 'add')) && <button className="btn btn-primary" onClick={() => setAdding(true)}><Icon name="wallet" /> Nouveau versement</button>}
+        <div className="row">
+          {can('cash.contribution') && <button className="btn btn-ghost" data-testid="add-contribution" onClick={() => setContributing(true)}><Icon name="wallet" /> Apport du propriétaire</button>}
+          {can(perm('payouts', 'add')) && <button className="btn btn-primary" onClick={() => setAdding(true)}><Icon name="wallet" /> Nouveau versement</button>}
+        </div>
       </div>
       <div className="kpis">
         <div className="kpi"><span>À verser pour la semaine</span><strong data-testid="w-due">{money(w.due, cur)}</strong></div>
         <div className="kpi"><span>Déjà versé</span><strong data-testid="w-paid">{money(w.paid, cur)}</strong></div>
+        <div className="kpi"><span>Apports du propriétaire</span><strong data-testid="w-contributed">{money(w.contributed, cur)}</strong></div>
+        <div className="kpi"><span>Net reçu par le propriétaire</span><strong data-testid="w-net">{money(w.netPaid, cur)}</strong><small className="muted">versements − apports</small></div>
         <div className={`kpi ${w.remaining < 0 ? 'kpi-warn' : ''}`}><span>{w.remaining >= 0 ? 'Reste à verser' : 'Trop versé'}</span><strong data-testid="w-remaining">{money(Math.abs(w.remaining), cur)}</strong></div>
         <div className={`kpi ${w.result >= 0 ? 'kpi-ok' : 'kpi-bad'}`}><span>{w.result >= 0 ? 'Excédent de la semaine' : 'Déficit de la semaine'}</span><strong data-testid="w-result">{money(w.result, cur)}</strong></div>
       </div>
@@ -256,6 +271,8 @@ export function PayoutsPage() {
             {flow.map(([l, v]) => <div key={l} className="ct-row"><span>{l}</span><strong className={`num ${v < 0 ? 'neg' : ''}`}>{signed(v, cur)}</strong></div>)}
             <div className="ct-row ct-total"><span>À verser</span><strong className="num">{money(w.due, cur)}</strong></div>
             <div className="ct-row"><span>Versements de la semaine</span><strong className="num neg">{signed(-w.paid, cur)}</strong></div>
+            <div className="ct-row"><span>Apports du propriétaire (remis dans la caisse)</span><strong className="num">{signed(w.contributed, cur)}</strong></div>
+            <div className="ct-row"><span className="small muted">Net reçu par le propriétaire (versements − apports)</span><strong className="num small">{money(w.netPaid, cur)}</strong></div>
             <div className="ct-row ct-total"><span>{w.remaining >= 0 ? 'Reste à verser' : 'Trop versé'}</span><strong className="num">{money(Math.abs(w.remaining), cur)}</strong></div>
             {w.closedDays > 0 && <div className="ct-row"><span className="small muted">Écarts de caisse constatés ({w.closedDays} clôture{w.closedDays > 1 ? 's' : ''})</span><span className="num small">{signed(w.gaps, cur)}</span></div>}
           </div>
@@ -282,6 +299,19 @@ export function PayoutsPage() {
           ))}
         </div>
       </Card>
+      <Card title="Apports du propriétaire de la semaine" icon="wallet">
+        <p className="small muted">Argent mis dans la caisse par le propriétaire pour aider au fonctionnement. Ce n’est ni une recette ni une charge : le résultat de la semaine ne change pas.</p>
+        <div className="list" data-testid="contribution-list">
+          {w.contributions.length === 0 && <div className="empty">Aucun apport cette semaine.</div>}
+          {w.contributions.map((x) => (
+            <div key={x.id} className={`list-item static ${cancelledC.has(x.id) ? 'off' : ''}`}>
+              <div className="li-main"><div className="li-title">{money(x.amount, cur)} · apporté par {x.givenBy} {cancelledC.has(x.id) && <Badge kind="err">Annulé</Badge>}</div>
+                <div className="li-sub">Caisse du {frDate(x.date + 'T12:00:00')} {x.time} · saisi par {x.byName}{x.note ? ` · ${x.note}` : ''}</div></div>
+              {!cancelledC.has(x.id) && can('cash.contribution') && <button className="btn btn-ghost btn-sm" onClick={() => setCancelC(x)}>Annuler</button>}
+            </div>
+          ))}
+        </div>
+      </Card>
       <Card title="Jour par jour">
         <div className="table-wrap"><table className="t">
           <thead><tr><th>Jour</th><th className="r">Ventes</th><th className="r">Dépenses caisse</th><th className="r">Versements</th><th>Caisse</th><th className="r">Écart</th></tr></thead>
@@ -299,6 +329,8 @@ export function PayoutsPage() {
       </div>
       {adding && <PayoutForm remaining={Math.max(0, w.remaining)} names={[...new Set(d.payouts.map((x) => x.receivedBy))]} onClose={() => setAdding(false)} />}
       {cancelling && <CancelPayoutSheet payout={cancelling} onClose={() => setCancelling(null)} />}
+      {contributing && <ContributionForm names={[...new Set((d.contributions ?? []).map((x) => x.givenBy))]} onClose={() => setContributing(false)} />}
+      {cancelC && <CancelContributionSheet c={cancelC} onClose={() => setCancelC(null)} />}
       {receipt && <PrintDialog title="Reçu de versement" docs={[{ key: 'r', label: 'Reçu', build: () => payoutReceiptDoc(c, receipt, `du ${frDate(w.range.from + 'T12:00:00')} au ${frDate(w.range.to + 'T12:00:00')}`) }]} onClose={() => setReceipt(null)} />}
       {print && <PrintDialog title="Imprimer les versements" docs={[{ key: 'w', label: 'Semaine', build: doc }]} onClose={() => setPrint(false)} />}
     </div>
@@ -336,6 +368,44 @@ function CancelPayoutSheet({ payout, onClose }: { payout: Payout; onClose: () =>
     <Sheet title="Annuler le versement" onClose={onClose}>
       <form className="stack" onSubmit={(e) => { e.preventDefault(); a.run(async () => { await cancelPayout(payout.id, reason); toast('Versement annulé'); onClose(); }); }}>
         <p>Versement de <strong>{money(payout.amount, c.currency)}</strong> du {frDate(payout.date + 'T12:00:00')} à {payout.receivedBy}.</p>
+        <TextInput label="Motif de l’annulation" value={reason} onChange={(e) => setReason(e.target.value)} required autoFocus />
+        {a.error && <div className="field-error" role="alert">{a.error}</div>}
+        <div className="row-end"><button type="button" className="btn btn-ghost" onClick={onClose}>Retour</button><button className="btn btn-primary danger-fill" disabled={a.busy}>Confirmer l’annulation</button></div>
+      </form>
+    </Sheet>
+  );
+}
+
+/** Apport du propriétaire : argent mis dans la caisse (ni recette, ni charge). Date de caisse imposée depuis la Caisse du jour. */
+export function ContributionForm({ date, names, onClose }: { date?: string; names: string[]; onClose: () => void }) {
+  const [x, setX] = useState<ContributionInput>({ date: date ?? ymd(), time: nowTime(), amount: null, givenBy: names[0] ?? '', note: '' });
+  const a = useAction();
+  return (
+    <Sheet title="Apport du propriétaire" onClose={onClose}>
+      <form className="stack" data-testid="contribution-form" onSubmit={(e) => { e.preventDefault(); a.run(async () => { await addContribution(x); toast(`Apport enregistré dans la caisse du ${frDate(x.date + 'T12:00:00')}`); onClose(); }); }}>
+        <Notice kind="info">Argent que le propriétaire met dans la caisse pour aider au fonctionnement. Il augmente l’argent en caisse, mais ce n’est <strong>ni une recette ni une charge</strong> : le bénéfice ne change pas. Les achats payés avec cet argent se saisissent dans « Achats et dépenses ».</Notice>
+        <div className="grid2 tight">
+          <TextInput label="Date de caisse" type="date" value={x.date} onChange={(e) => setX({ ...x, date: e.target.value })} required disabled={!!date} />
+          <TextInput label="Heure" type="time" value={x.time} onChange={(e) => setX({ ...x, time: e.target.value })} required />
+        </div>
+        <MoneyField label="Montant apporté (Ar)" value={x.amount} onChange={(v) => setX({ ...x, amount: v })} required autoFocus />
+        <TextInput label="Apporté par" list="givers" value={x.givenBy} onChange={(e) => setX({ ...x, givenBy: e.target.value })} required placeholder="Ex. : M. Rakoto (propriétaire)" />
+        <datalist id="givers">{names.map((n) => <option key={n} value={n} />)}</datalist>
+        <TextInput label="Remarque (facultatif)" value={x.note} onChange={(e) => setX({ ...x, note: e.target.value })} placeholder="Ex. : pour payer le marché du matin" />
+        {a.error && <div className="field-error" role="alert">{a.error}</div>}
+        <div className="row-end"><button type="button" className="btn btn-ghost" onClick={onClose}>Annuler</button><button className="btn btn-primary" data-testid="contribution-save" disabled={a.busy}>Enregistrer l’apport</button></div>
+      </form>
+    </Sheet>
+  );
+}
+function CancelContributionSheet({ c: x, onClose }: { c: Contribution; onClose: () => void }) {
+  const c = useCompany();
+  const [reason, setReason] = useState('');
+  const a = useAction();
+  return (
+    <Sheet title="Annuler l’apport" onClose={onClose}>
+      <form className="stack" onSubmit={(e) => { e.preventDefault(); a.run(async () => { await cancelContribution(x.id, reason); toast('Apport annulé'); onClose(); }); }}>
+        <p>Apport de <strong>{money(x.amount, c.currency)}</strong> du {frDate(x.date + 'T12:00:00')} par {x.givenBy}.</p>
         <TextInput label="Motif de l’annulation" value={reason} onChange={(e) => setReason(e.target.value)} required autoFocus />
         {a.error && <div className="field-error" role="alert">{a.error}</div>}
         <div className="row-end"><button type="button" className="btn btn-ghost" onClick={onClose}>Retour</button><button className="btn btn-primary danger-fill" disabled={a.busy}>Confirmer l’annulation</button></div>
