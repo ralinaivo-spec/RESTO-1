@@ -1,7 +1,7 @@
 // Rapports financiers d'une période (jour, semaine, mois, année) : ventes, recettes, charges imputées,
 // bénéfice, trésorerie de la caisse, versements, détail par menu / type / vendeur / catégorie, et séries pour les graphiques.
 import type { Closing, Contribution, Payout } from './cash';
-import { imputedAmount, totals, type Expense } from './expenses';
+import { imputedShareText, makeImputer, totals, type Expense } from './expenses';
 import { addDays, daysIncl, rangeOf, type Range } from './period';
 import { cashedIn, recap, type Sale } from './sales';
 
@@ -21,8 +21,14 @@ const JOURS = ['lun', 'mar', 'mer', 'jeu', 'ven', 'sam', 'dim'];
 export function buckets(r: Range): Omit<Bucket, 'sales' | 'charges'>[] {
   const n = daysIncl(r.from, r.to);
   if (n > 31) {
+    // Par mois (année, ou période libre de plus d'un mois : chaque mois est limité à la période choisie).
     const out = [];
-    for (let m = 1; m <= 12; m++) { const d = `${r.from.slice(0, 4)}-${String(m).padStart(2, '0')}-01`; const mr = rangeOf('month', d); out.push({ key: d.slice(0, 7), label: MOIS[m - 1], from: mr.from, to: mr.to }); }
+    const multiYear = r.from.slice(0, 4) !== r.to.slice(0, 4);
+    for (let d = r.from.slice(0, 8) + '01'; d <= r.to; ) {
+      const mr = rangeOf('month', d), m = Number(d.slice(5, 7));
+      out.push({ key: d.slice(0, 7), label: MOIS[m - 1] + (multiYear ? ' ' + d.slice(2, 4) : ''), from: mr.from < r.from ? r.from : mr.from, to: mr.to > r.to ? r.to : mr.to });
+      d = addDays(mr.to, 1);
+    }
     return out;
   }
   return Array.from({ length: n }, (_, i) => {
@@ -38,7 +44,8 @@ export function buildReport(r: Range, d: ReportData) {
   const cashed = cashedIn(d.sales, r.from, r.to);
   /** Chiffre d'affaires retenu (voir REVENUE_BASIS). */
   const revenue = REVENUE_BASIS === 'cashed' ? cashed.total : rc.total;
-  const t = totals(d.expenses, r);
+  const imp = makeImputer(d.sales);
+  const t = totals(d.expenses, r, imp);
   const payouts = inR(d.payouts).reduce((s, p) => s + p.amount, 0);
   /** Apports du propriétaire : mouvement de trésorerie (ni recette ni charge, le résultat ne change pas). */
   const contributions = inR(d.contributions ?? []).reduce((s, p) => s + p.amount, 0);
@@ -46,18 +53,24 @@ export function buildReport(r: Range, d: ReportData) {
   const cat = new Map<string, number>();
   for (const e of d.expenses) {
     if (e.flow !== 'expense') continue;
-    const v = imputedAmount(e, r);
+    const v = imp.amount(e, r);
     if (v) cat.set(e.categoryName, (cat.get(e.categoryName) ?? 0) + v);
   }
+  // Charges de la semaine ou du mois vues sur une période plus courte (ex. un jour) : part explicite.
+  // « Henakisoa 40 kg (semaine) : 1/7 = 102 857 Ar ».
+  const periodShares = d.expenses.filter((e) => e.flow === 'expense' && e.imputation !== 'day').map((e) => {
+    const text = imputedShareText(e, r, imp);
+    return text ? { id: e.id, label: `${e.cancelOf ? 'Annulation : ' : ''}${e.description || e.categoryName} ${String(e.qty).replace('.', ',')} ${e.unit} (${e.imputation === 'week' ? 'semaine' : 'mois'})`.replace(/\s+/g, ' ').trim(), total: e.total, text, amount: imp.amount(e, r) } : null;
+  }).filter((x): x is NonNullable<typeof x> => !!x).sort((a, b) => b.amount - a.amount);
   const chargesByCategory = [...cat.entries()].map(([name, total]) => ({ name, total })).filter((x) => x.total !== 0).sort((a, b) => b.total - a.total);
   const series: Bucket[] = buckets(r).map((b) => ({
     ...b,
     sales: REVENUE_BASIS === 'cashed' ? cashedIn(d.sales, b.from, b.to).total : recap(d.sales.filter((s) => s.date >= b.from && s.date <= b.to)).total,
-    charges: d.expenses.filter((e) => e.flow === 'expense').reduce((a, e) => a + imputedAmount(e, { from: b.from, to: b.to }), 0),
+    charges: d.expenses.filter((e) => e.flow === 'expense').reduce((a, e) => a + imp.amount(e, { from: b.from, to: b.to }), 0),
   }));
   const closings = inR(d.closings).filter((c) => c.status === 'closed');
   return {
-    range: r, recap: rc, expenses: t, payouts, contributions, netToOwner: payouts - contributions, chargesByCategory, series,
+    range: r, recap: rc, expenses: t, periodShares, payouts, contributions, netToOwner: payouts - contributions, chargesByCategory, series,
     /** Ventes commandées (jour de la commande), encaissé (jour du paiement), reste à encaisser (commandes de la période non réglées). */
     ordered: rc.total, cashed: cashed.total, cashedCount: cashed.count, toCollect: rc.unpaidTotal, toCollectCount: rc.unpaidCount, revenue,
     result: revenue + t.income - t.imputed,
@@ -75,6 +88,7 @@ export function reportRows(rep: Report, label: string): (string | number)[][] {
   rows.push(['Recettes diverses', rep.expenses.income], ['Charges imputées à la période', rep.expenses.imputed], ['Bénéfice (ou perte)', rep.result]);
   rows.push(['Dépenses payées par la caisse', rep.expenses.byCash], ['Dépenses payées par le propriétaire', rep.expenses.byOwner], ['Versements au propriétaire', rep.payouts], ['Apports du propriétaire', rep.contributions], ['Net reçu par le propriétaire (versements − apports)', rep.netToOwner], ['Écarts de caisse', rep.gaps], []);
   rows.push(['Charges par catégorie', 'Montant imputé (Ar)'], ...rep.chargesByCategory.map((c) => [c.name, c.total]), []);
+  if (rep.periodShares.length) rows.push(['Charges de la semaine ou du mois : part de la période', 'Total de l’achat (Ar)', 'Part', 'Montant (Ar)'], ...rep.periodShares.map((x) => [x.label, x.total, x.text, x.amount]), []);
   rows.push(['Ventes par menu', 'Type', 'Quantité', 'Montant (Ar)'], ...rep.recap.byItem.map((i) => [i.name, i.typeName, i.qty, i.total]), []);
   rows.push(['Ventes par vendeur', 'Ventes', 'Montant (Ar)'], ...rep.recap.bySeller.map((s) => [s.name, s.count, s.total]), []);
   rows.push(['Période', REVENUE_BASIS === 'cashed' ? 'Encaissé (Ar)' : 'Ventes (Ar)', 'Charges imputées (Ar)'], ...rep.series.map((b) => [b.key, b.sales, b.charges]));

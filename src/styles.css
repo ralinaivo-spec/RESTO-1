@@ -722,3 +722,24 @@ button.ct-click:hover, button.ct-click:focus-visible { background: var(--brand-s
 .cd-total { position: sticky; bottom: 0; background: var(--surface); }
 .cd-calc .li-title { font-weight: 600; }
 .cd-item .li-title, .cd-item .li-sub { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; }
+/* 1.7.0 : résultat par menu */
+.mm { display: flex; flex-direction: column; gap: 12px; }
+.mm-table td, .mm-table th { white-space: nowrap; }
+.mm-table td:first-child { white-space: normal; min-width: 140px; }
+.mm-table tr.mm-type td { background: var(--surface-2); font-weight: 800; color: var(--brand); padding-top: 7px; padding-bottom: 7px; }
+.mm-table tr.mm-sub td { font-weight: 700; font-style: italic; border-bottom: 2px solid var(--line); }
+.mm-table tfoot td { font-weight: 800; border-top: 2px solid var(--brand); }
+button.mm-cell { background: none; border: 0; font: inherit; color: inherit; cursor: pointer; padding: 4px 6px; margin: -4px -6px; border-radius: 6px; text-decoration: underline dotted; text-underline-offset: 3px; min-height: 32px; }
+button.mm-cell:hover, button.mm-cell:focus-visible { background: var(--brand-soft, rgba(142,27,43,.06)); }
+button.mm-cell.strong { font-weight: 800; }
+.mm-end { max-width: 520px; margin-left: auto; width: 100%; }
+.ct-warn span:first-child { color: var(--warn, #9a6700); font-weight: 700; }
+.imputation-reminder { background: var(--surface-2); border-left: 3px solid var(--brand); padding: 8px 10px; border-radius: 6px; margin: 4px 0 0; }
+.period-free { flex-wrap: wrap; }
+.period-free .input { width: auto; }
+.ct-note { padding: 0 6px 8px; } .period-shares { border-top: 1px dashed var(--line); padding-top: 6px; }
+.dest-multi { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; padding: 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-2); }
+.dest-items { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+.chip-check { display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); cursor: pointer; min-height: 36px; }
+.chip-check.on { border-color: var(--brand); background: var(--brand-soft, rgba(142,27,43,.08)); font-weight: 700; }
+.dest-group-save .input { flex: 1; min-width: 180px; }

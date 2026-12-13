@@ -7,7 +7,7 @@ import { perm } from './permissions';
 import { groupDigits } from './format';
 import { addDays, mondayOf, rangeOf, type Range } from './period';
 import { cancelMap, cashedIn, paidLater, unpaidSales, validSales, type Sale } from './sales';
-import { imputedAmount, type Expense } from './expenses';
+import { makeImputer, type Expense } from './expenses';
 
 export interface Closing extends BaseRecord {
   date: string; status: 'open' | 'closed'; opening?: number; counted?: number; theoretical?: number; gap?: number; note?: string;
@@ -117,7 +117,8 @@ export function weekSummary(anyDate: string, d: CashData): WeekSummary {
   const contribs = contributionsIn(d.contributions, range);
   const contributed = sum(contribs);
   const due = sales + incomeCash - cashExpenses;
-  const chargesImputed = d.expenses.filter((e) => e.flow === 'expense').reduce((s, e) => s + imputedAmount(e, range), 0);
+  const imp = makeImputer(d.sales);
+  const chargesImputed = d.expenses.filter((e) => e.flow === 'expense').reduce((s, e) => s + imp.amount(e, range), 0);
   const days: WeekSummary['days'] = [];
   let gaps = 0, closedDays = 0;
   for (let i = 0; i < 7; i++) {
@@ -288,7 +289,7 @@ const saleItem = (s: Sale, mode: 'paid' | 'unpaid' | 'other'): CashDetailItem =>
 const opItem = (e: Expense): CashDetailItem => ({
   key: e.id, amount: e.flow === 'expense' ? -e.total : e.total,
   title: `${e.cancelOf ? 'Annulation : ' : ''}${e.description || e.categoryName}`,
-  sub: [e.categoryName, `${e.time || hhmmOf(e.at)}`, e.byName ? `saisi par ${e.byName}` : '', e.qty > 1 ? `${e.qty} ${e.unit || ''} × ${groupDigits(e.unitPrice)} Ar`.replace(/\s+/g, ' ') : '', e.reason ? `motif : ${e.reason}` : '', 'justificatif : aucun'].filter(Boolean).join(' · '),
+  sub: [e.categoryName, `${e.time || hhmmOf(e.at)}`, e.byName ? `saisi par ${e.byName}` : '', e.qty > 1 ? `${e.qty} ${e.unit || ''} × ${groupDigits(e.unitPrice)} Ar`.replace(/\s+/g, ' ') : '', e.reason ? `motif : ${e.reason}` : '', e.flow === 'expense' && e.imputation === 'week' ? 'charge répartie sur la semaine (entre les jours du lundi au dimanche, selon leurs ventes ; l’argent est sorti en entier ce jour)' : e.flow === 'expense' && e.imputation === 'month' ? 'charge répartie sur le mois (entre les jours, selon leurs ventes ; l’argent est sorti en entier ce jour)' : '', 'justificatif : aucun'].filter(Boolean).join(' · '),
 });
 
 /** Ce qui compose une ligne de la Caisse du jour : liste, total par plat, calcul du solde. Rien n'est modifié. */

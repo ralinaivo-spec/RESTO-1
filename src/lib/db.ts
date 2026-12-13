@@ -4,12 +4,12 @@
 import { useSyncExternalStore } from 'react';
 
 export const DB_NAME = 'resto1';
-export const DB_VERSION = 6;
+export const DB_VERSION = 7;
 
 /** Tables métier synchronisées. Ajouter un nom ici (et augmenter DB_VERSION) crée la table. */
 import { META, mergeRecords, observe, sameContent, stampWrite, tick, baseStamp, type Conflict } from './merge';
 
-export const TABLES = ['users', 'roles', 'settings', 'audit', 'logins', 'syncConflicts', 'menuTypes', 'menuItems', 'dayMenus', 'sales', 'expenses', 'expenseCategories', 'closings', 'payouts', 'contributions', 'printStations', 'printJobs', 'devices'] as const;
+export const TABLES = ['users', 'roles', 'settings', 'audit', 'logins', 'syncConflicts', 'menuTypes', 'menuItems', 'dayMenus', 'sales', 'expenses', 'expenseCategories', 'closings', 'payouts', 'contributions', 'dishGroups', 'printStations', 'printJobs', 'devices'] as const;
 export type TableName = (typeof TABLES)[number];
 
 export interface BaseRecord {

@@ -52,6 +52,9 @@ export function DayCashPage() {
   const [detail, setDetail] = useState<CashDetailKind | null>(null);
   const kinds: CashDetailKind[] = ['opening', 'sales', 'income', 'contributions', 'purchases', 'charges', 'payouts'];
   const [contributing, setContributing] = useState(false);
+  // Charges de la semaine / du mois payées ce jour : l'argent sort en entier aujourd'hui, la charge est répartie dans les résultats.
+  const spreadKinds = new Set(d.expenses.filter((e) => e.flow === 'expense' && e.paidBy === 'cash' && e.date === date && e.imputation !== 'day').map((e) => e.imputation));
+  const spread = spreadKinds.size ? `Sorti en entier aujourd’hui · charge répartie sur ${[spreadKinds.has('week') ? 'la semaine' : '', spreadKinds.has('month') ? 'le mois' : ''].filter(Boolean).join(' et ')} dans les résultats` : '';
   const rows: [string, number, string?][] = [
     ['Fonds de caisse (début de journée)', s.opening],
     [`Ventes encaissées (${s.salesCount} ticket${s.salesCount > 1 ? 's' : ''}${s.cancelled ? `, ${s.cancelled} annulé${s.cancelled > 1 ? 's' : ''}` : ''})`, s.sales],
@@ -90,6 +93,7 @@ export function DayCashPage() {
                   <span>{l}{i === 0 && op.from === 'previous' && <span className="small muted"> (compté à la clôture du {frDate(op.prevDate + 'T12:00:00')})</span>}</span>
                   <strong className={`num ${v < 0 ? 'neg' : ''}`}>{i === 0 ? money(v, cur) : signed(v, cur)}<span className="ct-go" aria-hidden="true">›</span></strong>
                 </button>
+                {kinds[i] === 'charges' && spread && <div className="small muted ct-note" data-testid="ct-spread">{spread}</div>}
                 {i === 0 && open && can(perm('cash', 'add')) && <button type="button" className="link inline small ct-edit" onClick={() => setEditOpening(true)}>Modifier le fonds de caisse</button>}
               </div>
             ))}

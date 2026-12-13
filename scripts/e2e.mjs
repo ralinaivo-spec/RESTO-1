@@ -539,12 +539,27 @@ try {
   const now = new Date();
   const dim = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
   const mon = new Date(now); mon.setDate(now.getDate() - ((now.getDay() + 6) % 7));
-  let inMonth = 0; for (let i = 0; i < 7; i++) { const d = new Date(mon); d.setDate(mon.getDate() + i); if (d.getMonth() === now.getMonth()) inMonth++; }
+  let inMonth = 0, weekHasLast = false; for (let i = 0; i < 7; i++) { const d = new Date(mon); d.setDate(mon.getDate() + i); if (d.getMonth() === now.getMonth()) { inMonth++; if (d.getDate() === dim) weekHasLast = true; } }
+  // Part du loyer de 300 000 Ar (1.7.0) : répartie entre les jours du mois au prorata des ventes encaissées de chaque jour.
+  const ymdL = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const rentPart = async (from, to) => {
+    const m0 = ymdL(new Date(now.getFullYear(), now.getMonth(), 1)), m1 = ymdL(new Date(now.getFullYear(), now.getMonth(), dim));
+    if (from <= m0 && to >= m1) return 300000;
+    const byDay = await p.evaluate(([a, b]) => { const l = window.__resto1.all('sales'); const c = new Set(l.filter((s) => s.kind === 'cancel').map((s) => s.cancelOf)); const m = {}; for (const s of l) if (s.kind === 'sale' && !c.has(s.id) && s.payState !== 'unpaid' && s.date >= a && s.date <= b) m[s.date] = (m[s.date] ?? 0) + s.total; return m; }, [m0, m1]);
+    const w = Object.entries(byDay).filter(([, v]) => v > 0).sort((a, b) => a[0].localeCompare(b[0]));
+    const tot = w.reduce((x, [, v]) => x + v, 0); if (!tot) return 0;
+    const raw = w.map(([k, v]) => ({ k, e: 300000 * v / tot })); const out = {}; let given = 0;
+    for (const x of raw) { out[x.k] = Math.floor(x.e); given += out[x.k]; }
+    raw.sort((a, b) => (b.e - Math.floor(b.e)) - (a.e - Math.floor(a.e)) || a.k.localeCompare(b.k));
+    for (let i = 0; given < 300000; i++, given++) out[raw[i % raw.length].k]++;
+    return Object.entries(out).filter(([k]) => k >= from && k <= to).reduce((x, [, v]) => x + v, 0);
+  };
+  const monL = ymdL(mon), sunL = ymdL(new Date(mon.getFullYear(), mon.getMonth(), mon.getDate() + 6)), todayL = ymdL(now);
   const g = (n) => n.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ' ') + ' Ar';
   ok(N(await p.getByTestId('kpi-expenses').innerText()) === '335 000 Ar' && N(await p.getByTestId('kpi-cash').innerText()) === '35 000 Ar', 'jour : 335 000 Ar de dépenses dont 35 000 Ar par la caisse');
-  ok(N(await p.getByTestId('kpi-imputed').innerText()) === g(35000 + Math.round(300000 / dim)), `charges imputées au jour : 35 000 + loyer / ${dim} jours`);
+  ok(N(await p.getByTestId('kpi-imputed').innerText()) === g(35000 + await rentPart(todayL, todayL)), 'charges imputées au jour : 35 000 + part du loyer selon les ventes du jour');
   await p.getByRole('radio', { name: 'Semaine' }).click();
-  ok(N(await p.getByTestId('kpi-imputed').innerText()) === g(35000 + Math.round(300000 * inMonth / dim)), `semaine (lundi → dimanche) : 35 000 + loyer × ${inMonth}/${dim}`);
+  ok(N(await p.getByTestId('kpi-imputed').innerText()) === g(35000 + await rentPart(monL, sunL)), 'semaine (lundi → dimanche) : 35 000 + part du loyer selon les ventes de la semaine');
   ok((await p.getByTestId('period-label').innerText()).startsWith('semaine du lundi'), 'libellé : semaine du lundi au dimanche');
   await p.getByRole('radio', { name: 'Jour' }).click();
   // Recette diverse
@@ -675,7 +690,7 @@ try {
   await shot(p, '29-tableau-de-bord');
   await p.goto(URL_ + '#/rapports');
   await p.getByTestId('report-kpis').waitFor();
-  const chargesW = Math.round(300000 * inMonth / dim);
+  const chargesW = await rentPart(monL, sunL);
   ok(N(await p.getByTestId('r-sales').innerText()) === '10 500 Ar' && N(await p.getByTestId('r-charges').innerText()) === g(chargesW), 'rapport de la semaine : ventes 10 500 Ar, charges = part du loyer');
   const res8 = 13500 - chargesW;
   ok(N(await p.getByTestId('r-result').innerText()) === (res8 < 0 ? '−' : '') + g(Math.abs(res8)), 'rapport : bénéfice ou perte = ventes + recettes − charges');
@@ -1007,7 +1022,7 @@ try {
   await loginAs('patron', 'Nouveau2026');
   await p.getByRole('heading', { name: 'Bonjour Rado' }).waitFor();
   const up = await p.evaluate(() => new Promise((res) => { const r = indexedDB.open('resto1'); r.onsuccess = () => { res({ v: r.result.version, copies: r.result.objectStoreNames.contains('_copies') }); r.result.close(); }; }));
-  ok(up.v === 6 && up.copies && await p.evaluate(() => window.__resto1.all('sales').length) === bf.payload.sales.length, 'mise à jour d’un appareil existant : données gardées, base passée à la nouvelle version');
+  ok(up.v === 7 && up.copies && await p.evaluate(() => window.__resto1.all('sales').length) === bf.payload.sales.length, 'mise à jour d’un appareil existant : données gardées, base passée à la nouvelle version');
   await U.ctx.close();
 
   // ---------- 20. Design : écran de connexion du restaurant, photo d'un plat ----------
@@ -2560,6 +2575,235 @@ try {
     await shot(p, '125-caisse-du-jour-apports');
     // Remise en état (rien n'est effacé : annulation des apports de test)
     await p.evaluate(async () => { const R = window.__resto1; const l = R.all('contributions'); const done = new Set(l.filter((c) => c.cancelOf).map((c) => c.cancelOf)); for (const c of l.filter((c) => !c.cancelOf && !done.has(c.id))) await R.save('contributions', { id: 'annul-' + c.id, date: c.date, time: c.time, at: new Date().toISOString(), amount: -c.amount, givenBy: c.givenBy, note: c.note, byName: 'Rado Rakoto', cancelOf: c.id, reason: 'test' }); });
+    await A.ctx.close();
+    await B.ctx.close();
+  }
+  // ---------- 39. Résultat par menu : marge par plat (exemple chiffré) ----------
+  {
+    const A = await open();
+    await mockCloud(A.ctx);
+    p = A.p;
+    await p.goto(URL_);
+    await loginAs('patron', 'Nouveau2026');
+    await p.getByRole('heading', { name: 'Bonjour Rado' }).waitFor();
+    const W = '2030-03-04', W2 = '2030-03-05';   // semaine du lundi 04/03/2030 au dimanche 10/03/2030, sans autre donnée
+    const snapBefore = await p.evaluate(() => JSON.stringify(window.__resto1.all('expenses').map((e) => [e.id, e.destination ?? '', e.destItem ?? '', e.total])));
+    // Plats et ventes de l'exemple (8 000 le Vorona sy henakisoa, 10 000 le Tilapia sauce, 2 000 le jus)
+    await p.evaluate(async ([W, W2]) => {
+      const R = window.__resto1;
+      await R.save('menuTypes', [{ id: 'mm-vl', name: 'VARY SY LAOKA', order: 50, active: true }, { id: 'mm-bo', name: 'BOISSONS (exemple)', order: 51, active: true }]);
+      await R.save('menuItems', [{ id: 'mm-henak', typeId: 'mm-vl', name: 'Vorona sy henakisoa', price: 8000, order: 1, active: true }, { id: 'mm-tilap', typeId: 'mm-vl', name: 'Tilapia sauce', price: 10000, order: 2, active: true }, { id: 'mm-ravi', typeId: 'mm-vl', name: 'Ravitoto (exemple)', price: 6000, order: 3, active: true }, { id: 'mm-jus', typeId: 'mm-bo', name: 'Jus (exemple)', price: 2000, order: 1, active: true }]);
+      const L = (id, typeId, name, typeName, qty, p) => ({ itemId: id, typeId, name, typeName, qty, unitPrice: p, total: qty * p });
+      const H = (q) => L('mm-henak', 'mm-vl', 'Vorona sy henakisoa', 'VARY SY LAOKA', q, 8000), T = (q) => L('mm-tilap', 'mm-vl', 'Tilapia sauce', 'VARY SY LAOKA', q, 10000), J = (q) => L('mm-jus', 'mm-bo', 'Jus (exemple)', 'BOISSONS (exemple)', q, 2000);
+      const mk = (id, date, lines, x = {}) => ({ id, kind: 'sale', number: 'X-' + id, date, at: date + 'T09:00:00.000Z', lines, total: lines.reduce((s, l) => s + l.total, 0), sellerName: 'Rado Rakoto', payState: 'paid', paidDate: date, paidAt: date + 'T09:05:00.000Z', ...x });
+      await R.save('sales', [mk('mm-s1', W, [H(3), T(2), J(5)]), mk('mm-s2', W2, [H(2)]), mk('mm-s3', W2, [T(4)], { payState: 'unpaid', paidDate: undefined, paidAt: undefined })]);
+    }, [W, W2]);
+    // Achats saisis à l'écran avec leur destination
+    await p.goto(URL_ + '#/depenses');
+    const addExp = async ({ cat, desc, dest, price, week }) => {
+      await p.getByRole('button', { name: 'Nouvelle dépense' }).click();
+      const dlg = p.getByRole('dialog', { name: 'Nouvelle dépense' });
+      await dlg.getByLabel('Date').fill(W);
+      await dlg.getByLabel('Catégorie').selectOption({ label: cat });
+      await dlg.getByTestId('expense-dest').selectOption(dest);
+      await dlg.getByLabel('Description').fill(desc);
+      await dlg.getByLabel('Prix unitaire (Ar)').fill(price);
+      if (week) await dlg.getByRole('radio', { name: 'De la semaine' }).click();
+      return dlg;
+    };
+    let dlg = await addExp({ cat: 'Viande et volaille', desc: 'vorona et henakisoa', dest: 'i:mm-henak', price: '15 000' });
+    ok(N(await dlg.getByTestId('expense-dest-help').innerText()).includes('déduit des ventes de ce plat seulement') && await dlg.getByTestId('imputation-reminder').isVisible(), 'saisie : destination « plat précis » expliquée, rappel de l’imputation');
+    await shot(p, '130-achat-destination-plat');
+    await dlg.getByRole('button', { name: 'Enregistrer', exact: true }).click(); await dlg.waitFor({ state: 'detached' });
+    dlg = await addExp({ cat: 'Poisson', desc: 'tilapia', dest: 'i:mm-tilap', price: '9 000' });
+    await dlg.getByRole('button', { name: 'Enregistrer', exact: true }).click(); await dlg.waitFor({ state: 'detached' });
+    dlg = await addExp({ cat: 'Riz', desc: 'riz et tomates', dest: 't:mm-vl', price: '6 600' });
+    ok(N(await dlg.getByTestId('expense-dest-help').innerText()).includes('réparti entre les plats de ce type'), 'saisie : destination « type de menu »');
+    await dlg.getByRole('button', { name: 'Enregistrer', exact: true }).click(); await dlg.waitFor({ state: 'detached' });
+    dlg = await addExp({ cat: 'Charbon, gaz, bois', desc: 'charbon pour la semaine', dest: '', price: '7 000', week: true });
+    ok(N(await dlg.getByTestId('expense-dest-help').innerText()).includes('Général') && N(await dlg.getByTestId('imputation-reminder').innerText()).includes('charbon acheté pour toute la semaine'), 'saisie : charbon en Général, imputé à la semaine (rappel affiché)');
+    await shot(p, '131-achat-charbon-semaine');
+    await dlg.getByRole('button', { name: 'Enregistrer', exact: true }).click(); await dlg.waitFor({ state: 'detached' });
+    dlg = await addExp({ cat: 'Légumes et brèdes', desc: 'brèdes pour ravitoto', dest: 'i:mm-ravi', price: '3 000' });
+    await dlg.getByRole('button', { name: 'Enregistrer', exact: true }).click(); await dlg.waitFor({ state: 'detached' });
+    const saved = await p.evaluate(() => window.__resto1.all('expenses').filter((e) => e.date === '2030-03-04').map((e) => [e.description, e.destItemName ?? '', e.destinationName ?? '', e.imputation]));
+    ok(saved.some(([d, i]) => d === 'vorona et henakisoa' && i === 'Vorona sy henakisoa') && saved.some(([d, , t]) => d === 'riz et tomates' && t === 'VARY SY LAOKA') && saved.some(([d, i, t, imp]) => d === 'charbon pour la semaine' && !i && !t && imp === 'week'), 'achats enregistrés avec leur destination (plat, type, Général) et leur imputation');
+    // Rapports : semaine du 04/03/2030
+    await p.goto(URL_ + '#/rapports');
+    await p.getByTestId('report-kpis').waitFor();
+    await p.getByRole('radio', { name: 'Semaine' }).click();
+    await p.getByLabel('Date', { exact: true }).fill(W);
+    await p.getByTestId('mm-table').waitFor();
+    const mrow = async (name) => N(await p.locator(`[data-testid="mm-row"][data-name="${name}"]`).innerText()).replace(/\s+/g, ' ');
+    const h = await mrow('Vorona sy henakisoa'), t = await mrow('Tilapia sauce'), j = await mrow('Jus (exemple)');
+    console.log('   ', h, '|', t, '|', j);
+    ok(h.includes('40 000 Ar') && h.includes('−15 000 Ar') && h.includes('−7 600 Ar') && h.includes('17 400 Ar') && h.includes('43,5 %'), 'Vorona sy henakisoa : ventes 40 000, achats directs 15 000, part répartie 7 600 (riz du lundi 3 600 + charbon 4 000), marge 17 400 (43,5 %)');
+    ok(t.includes('20 000 Ar') && t.includes('−9 000 Ar') && t.includes('−5 000 Ar') && t.includes('6 000 Ar') && t.includes('30 %'), 'Tilapia sauce : ventes 20 000 (commande non payée exclue), achats 9 000, part 5 000 (riz 3 000 + charbon 2 000), marge 6 000 (30 %)');
+    ok(j.includes('10 000 Ar') && j.includes('−1 000 Ar') && j.includes('9 000 Ar') && j.includes('90 %'), 'Jus : pas de riz, 1 000 de charbon (au prorata des ventes de la semaine), marge 9 000');
+    const resTxt = N(await p.getByTestId('mm-result').innerText()), benef = N(await p.getByTestId('r-result').innerText());
+    ok(resTxt === '29 400 Ar' && benef === '29 400 Ar' && N(await p.getByTestId('mm-unallocated').innerText()).includes('3 000 Ar') && N(await p.getByTestId('mm-total-margin').innerText()) === '32 400 Ar', 'total : marges 32 400 − non réparti 3 000 (Ravitoto sans vente) = 29 400 = bénéfice des Rapports');
+    ok(N(await p.getByTestId('mm-check').innerText()).includes('égal au bénéfice des Rapports'), 'contrôle automatique affiché');
+    ok(N(await p.locator('[data-testid="mm-subtotal"][data-name="VARY SY LAOKA"]').innerText()).includes('23 400 Ar'), 'sous-total VARY SY LAOKA : 17 400 + 6 000 = 23 400');
+    await p.getByTestId('menu-margin').scrollIntoViewIfNeeded();
+    await shot(p, '132-resultat-par-menu-rapports');
+    await p.locator('[data-testid="mm-row"][data-name="Vorona sy henakisoa"]').getByTestId('mm-shared').click();
+    const det = N(await p.getByTestId('mm-detail').innerText());
+    ok(det.includes('riz et tomates') && det.includes('charbon pour la semaine') && det.includes('de la semaine') && det.includes('3 600 Ar') && det.includes('4 000 Ar'), 'détail de la part répartie : riz (type, du lundi) et charbon (semaine) avec la règle de calcul');
+    await shot(p, '133-detail-part-repartie');
+    await p.keyboard.press('Escape');
+    await p.getByTestId('mm-unallocated').click();
+    ok(N(await p.getByTestId('mm-detail').innerText()).includes('Aucune vente de « Ravitoto (exemple) »'), 'charges non réparties : visibles avec la raison');
+    await p.keyboard.press('Escape');
+    await p.getByTestId('menu-margin').getByRole('radio', { name: 'Par marge' }).click();
+    const first = await p.locator('[data-testid="mm-row"]').first().getAttribute('data-name');
+    ok(first === 'Vorona sy henakisoa', 'tri par marge : la plus forte en premier (' + first + ')');
+    await p.getByTestId('menu-margin').getByRole('radio', { name: 'Par type' }).click();
+    const [dl] = await Promise.all([p.waitForEvent('download'), p.getByTestId('mm-csv').click()]);
+    const csv = readFileSync(await dl.path(), 'utf8');
+    ok(dl.suggestedFilename() === 'resultat-par-menu-2030-03-04_2030-03-10.csv' && csv.includes('Vorona sy henakisoa') && csv.includes('17400') && csv.includes('Charges non réparties'), 'export CSV du résultat par menu');
+    const [dx] = await Promise.all([p.waitForEvent('download'), p.getByTestId('mm-xlsx').click()]);
+    ok(dx.suggestedFilename().endsWith('.xlsx') && readFileSync(await dx.path()).length > 1000, 'export Excel du résultat par menu');
+    await p.evaluate(() => { window.print = () => {}; HTMLIFrameElement.prototype.focus = () => {}; });
+    await p.getByTestId('mm-print').click();
+    const a4 = await p.evaluate(() => window.__lastA4 ?? '');
+    ok(a4.includes('Résultat par menu') && a4.includes('Vorona sy henakisoa') && a4.includes('Sous-total') && a4.includes('Contrôle : égal au bénéfice'), 'impression A4 / PDF du résultat par menu');
+    { const P = await A.ctx.newPage(); await P.setViewportSize({ width: 900, height: 1200 }); await P.setContent(a4); await shot(P, '134-resultat-par-menu-a4'); await P.close(); }
+    // Période libre
+    await p.getByRole('radio', { name: 'Libre' }).click();
+    await p.getByTestId('period-from').fill('2030-03-04');
+    await p.getByTestId('period-to').fill('2030-03-04');
+    await p.getByTestId('mm-table').waitFor();
+    ok(N(await p.getByTestId('mm-check').innerText()).includes('égal au bénéfice') && N(await p.getByTestId('period-label').innerText()) === '04/03/2030', 'période libre (lundi seul) : part du charbon selon les ventes du lundi, contrôle juste');
+    // Ventes › Récapitulatif
+    await p.goto(URL_ + '#/ventes?jour=' + W);
+    await p.getByRole('tab', { name: 'Récapitulatif' }).click();
+    await p.getByTestId('sales-margin').getByRole('radio', { name: 'Semaine' }).click();
+    await p.getByTestId('sales-margin').getByTestId('mm-table').waitFor();
+    ok(N(await p.getByTestId('sales-margin').getByTestId('mm-result').innerText()) === '29 400 Ar', 'Ventes › Récapitulatif : même résultat par menu (29 400 Ar)');
+    await p.getByTestId('sales-margin').scrollIntoViewIfNeeded();
+    await shot(p, '135-resultat-par-menu-ventes');
+    // ---------- Cas réel : 40 kg de henakisoa × 18 000 Ar = 720 000 Ar le lundi, pour la semaine, « Plats au porc » ----------
+    const P1 = '2030-03-11', P2 = '2030-03-12', PS = '2030-03-17';
+    await p.evaluate(async ([P1, P2]) => {
+      const R = window.__resto1;
+      await R.save('menuItems', [{ id: 'mm-porc1', typeId: 'mm-vl', name: 'Henakisoa sy ravitoto', price: 7000, order: 4, active: true }, { id: 'mm-porc3', typeId: 'mm-vl', name: 'Henakisoa ritra', price: 9000, order: 5, active: true }]);
+      const L = (id, name, qty, p) => ({ itemId: id, typeId: 'mm-vl', name, typeName: 'VARY SY LAOKA', qty, unitPrice: p, total: qty * p });
+      const mk = (id, date, lines) => ({ id, kind: 'sale', number: 'X-' + id, date, at: date + 'T09:00:00.000Z', lines, total: lines.reduce((s, l) => s + l.total, 0), sellerName: 'Rado Rakoto', payState: 'paid', paidDate: date, paidAt: date + 'T09:05:00.000Z' });
+      await R.save('sales', [mk('mm-s4', P1, [L('mm-porc1', 'Henakisoa sy ravitoto', 4, 7000), L('mm-henak', 'Vorona sy henakisoa', 2, 8000), L('mm-porc3', 'Henakisoa ritra', 4, 9000), L('mm-tilap', 'Tilapia sauce', 2, 10000)]),
+        mk('mm-s5', P2, [L('mm-porc1', 'Henakisoa sy ravitoto', 6, 7000), L('mm-henak', 'Vorona sy henakisoa', 3, 8000), L('mm-porc3', 'Henakisoa ritra', 6, 9000)])]);
+    }, [P1, P2]);
+    await p.goto(URL_ + '#/depenses');
+    await p.getByRole('button', { name: 'Nouvelle dépense' }).click();
+    dlg = p.getByRole('dialog', { name: 'Nouvelle dépense' });
+    await dlg.getByLabel('Date').fill(P1);
+    await dlg.getByLabel('Catégorie').selectOption({ label: 'Viande et volaille' });
+    await dlg.getByTestId('expense-dest').selectOption('m');
+    for (const n of ['Henakisoa sy ravitoto', 'Vorona sy henakisoa', 'Henakisoa ritra']) await dlg.locator(`[data-testid="dest-item"][data-name="${n}"]`).check();
+    ok(N(await dlg.getByTestId('dest-picked').innerText()) === '3 plats choisis' && N(await dlg.getByTestId('expense-dest-help').innerText()).includes('répartie entre ces plats seulement'), 'destination multiple : 3 plats au porc cochés');
+    await dlg.getByTestId('dest-group-name').fill('Plats au porc');
+    await dlg.getByTestId('dest-group-save').click();
+    await p.getByText('Groupe « Plats au porc » enregistré').first().waitFor();
+    ok(await p.evaluate(() => window.__resto1.all('dishGroups').some((g) => g.name === 'Plats au porc' && g.itemIds.length === 3)), 'groupe « Plats au porc » enregistré (réutilisable, synchronisé)');
+    await dlg.getByLabel('Description').fill('Henakisoa');
+    await dlg.getByLabel('Quantité').fill('40');
+    await dlg.getByLabel('Unité').fill('kg');
+    await dlg.getByLabel('Prix unitaire (Ar)').fill('18 000');
+    await dlg.getByRole('radio', { name: 'De la semaine' }).click();
+    ok(N(await dlg.getByTestId('expense-total').innerText()) === '720 000 Ar' && N(await dlg.getByTestId('imputation-example').innerText()).includes('faites les achats de la semaine à partir du lundi') && N(await dlg.getByTestId('imputation-example').innerText()).includes('selon les ventes encaissées de chaque jour'), 'saisie : 40 kg × 18 000 = 720 000 Ar, texte d’aide avec l’exemple et le conseil du lundi');
+    await dlg.getByTestId('dest-multi').scrollIntoViewIfNeeded();
+    await shot(p, '136-achat-plats-au-porc');
+    await dlg.getByRole('button', { name: 'Enregistrer', exact: true }).click(); await dlg.waitFor({ state: 'detached' });
+    const porc = await p.evaluate(() => window.__resto1.all('expenses').find((e) => e.date === '2030-03-11' && e.total === 720000));
+    ok(porc?.destItems?.length === 3 && porc.destGroup === 'Plats au porc' && porc.imputation === 'week', 'achat enregistré : 3 plats, groupe « Plats au porc », semaine');
+    await p.getByRole('button', { name: 'Nouvelle dépense' }).click();
+    const dlg2 = p.getByRole('dialog', { name: 'Nouvelle dépense' });
+    await dlg2.getByLabel('Date').fill('2030-03-15');
+    await dlg2.getByLabel('Catégorie').selectOption({ label: 'Viande et volaille' });
+    await dlg2.getByTestId('expense-dest').selectOption({ label: 'Plats au porc (3 plats)' });
+    ok(N(await dlg2.getByTestId('dest-picked').innerText()) === '3 plats choisis', 'vendredi : le groupe se choisit en un clic, sans recocher');
+    await dlg2.getByLabel('Description').fill('Henakisoa');
+    await dlg2.getByLabel('Quantité').fill('10');
+    await dlg2.getByLabel('Unité').fill('kg');
+    await dlg2.getByLabel('Prix unitaire (Ar)').fill('18 000');
+    await dlg2.getByRole('radio', { name: 'De la semaine' }).click();
+    await dlg2.getByRole('button', { name: 'Enregistrer', exact: true }).click(); await dlg2.waitFor({ state: 'detached' });
+    ok(await p.evaluate(() => window.__resto1.all('expenses').some((e) => e.date === '2030-03-15' && e.total === 180000 && e.destGroup === 'Plats au porc')), 'vendredi : 10 kg de plus (180 000 Ar), semaine, « Plats au porc »');
+    // Rapport du jour (lundi) : part explicite
+    await p.goto(URL_ + '#/rapports');
+    await p.getByRole('radio', { name: 'Jour' }).click();
+    await p.getByLabel('Date', { exact: true }).fill(P1);
+    await p.getByTestId('mm-table').waitFor();
+    const share = N(await p.getByTestId('r-period-shares').innerText());
+    ok(share.includes('Henakisoa 40 kg (semaine) : 40 % des ventes de la semaine (80 000 sur 200 000 Ar) = 288 000 Ar (provisoire)') && share.includes('Henakisoa 10 kg (semaine) : 40 % des ventes de la semaine (80 000 sur 200 000 Ar) = 72 000 Ar'), 'Rapport du lundi : part selon les ventes « 40 % … = 288 000 Ar (provisoire) » et 72 000 Ar pour les 10 kg du vendredi');
+    await p.getByTestId('r-period-shares').scrollIntoViewIfNeeded();
+    await shot(p, '137-rapport-jour-part-semaine');
+    const shared = async (n) => Number(N(await p.locator(`[data-testid="mm-row"][data-name="${n}"]`).getByTestId('mm-shared').innerText()).replace(/\D/g, ''));
+    const sMon = (await shared('Henakisoa sy ravitoto')) + (await shared('Vorona sy henakisoa')) + (await shared('Henakisoa ritra'));
+    ok(sMon === 360000 && N(await p.getByTestId('mm-check').innerText()).includes('égal au bénéfice') && await p.getByTestId('mm-provisional').isVisible(), 'Résultat par menu du lundi : 360 000 répartis entre les plats au porc, marqué « provisoire » ; contrôle juste');
+    await p.locator('[data-testid="mm-row"][data-name="Henakisoa sy ravitoto"]').getByTestId('mm-shared').click();
+    const dd = N(await p.getByTestId('mm-detail').innerText());
+    ok(dd.includes('Henakisoa 40 kg (semaine)') && dd.includes('= 288 000 Ar (provisoire)') && dd.includes('Plats au porc'), 'détail : part du jour selon les ventes (288 000 Ar, provisoire), groupe « Plats au porc »');
+    await shot(p, '138-detail-part-du-jour');
+    await p.keyboard.press('Escape');
+    await p.getByLabel('Date', { exact: true }).fill(P2);
+    await p.getByTestId('r-period-shares').waitFor();
+    const tue = N(await p.getByTestId('r-period-shares').innerText());
+    ok(tue.includes('60 % des ventes de la semaine (120 000 sur 200 000 Ar) = 432 000 Ar') && tue.includes('= 108 000 Ar'), 'mardi : 432 000 + 108 000 ; lundi + mardi = 900 000 (aucune vente les autres jours)');
+    await p.getByLabel('Date', { exact: true }).fill(PS);
+    await p.waitForTimeout(300);
+    ok(N(await p.getByTestId('r-period-shares').innerText()).includes('0 % des ventes de la semaine'), 'dimanche sans vente : part 0');
+    await p.getByRole('radio', { name: 'Semaine' }).click();
+    await p.getByLabel('Date', { exact: true }).fill(P1);
+    await p.getByTestId('mm-table').waitFor();
+    ok(await shared('Henakisoa sy ravitoto') === 315000 && await shared('Vorona sy henakisoa') === 180000 && await shared('Henakisoa ritra') === 405000 && await shared('Tilapia sauce') === 0, 'semaine : 900 000 répartis entre les 3 plats au porc (315 000 / 180 000 / 405 000), rien pour le tilapia');
+    // Caisse du jour du lundi : l'argent sort en entier
+    await p.goto(URL_ + '#/caisse-du-jour?jour=' + P1);
+    await p.getByTestId('cash-table').waitFor();
+    ok(N(await p.getByTestId('ct-charges').innerText()).includes('720 000 Ar') && N(await p.getByTestId('ct-spread').innerText()).includes('charge répartie sur la semaine'), 'Caisse du jour du lundi : 720 000 Ar sortis en entier, mention « charge répartie sur la semaine »');
+    await p.getByTestId('cash-table').scrollIntoViewIfNeeded();
+    await shot(p, '139-caisse-lundi-porc');
+    await p.getByTestId('ct-charges').click();
+    ok(N(await p.getByTestId('cash-detail').innerText()).includes('charge répartie sur la semaine'), 'détail de la ligne : charge répartie sur la semaine');
+    await p.keyboard.press('Escape');
+    // Téléphone relié, hors connexion : un achat pour un plat, synchronisé ensuite
+    let pushed = false; for (let i = 0; i < 20 && !pushed; i++) { pushed = [...cloud.rows.values()].some((r) => r.id === 'mm-tilap'); if (!pushed) { await p.goto(URL_ + '#/parametres/cloud'); await p.getByRole('button', { name: 'Synchroniser maintenant' }).click({ timeout: 3000 }).catch(() => {}); await p.waitForTimeout(800); } }
+    const B = await open({ width: 390, height: 844 }, mkdtempSync(join(tmpdir(), 'resto1-e2e-marge-')));
+    await mockCloud(B.ctx);
+    p = B.p;
+    await p.goto(URL_);
+    await p.getByRole('heading', { name: 'Bienvenue dans RESTO-1' }).waitFor();
+    await p.getByRole('button', { name: /Relier cet appareil/ }).click();
+    await p.getByRole('button', { name: 'Réglages avancés (autre projet)' }).click();
+    await p.getByLabel('Adresse du projet').fill(CLOUD);
+    await p.getByLabel('E-mail du compte cloud du restaurant').fill('resto@test.mg');
+    await p.getByLabel('Mot de passe du compte cloud').fill('Cloud-2026!');
+    await p.getByRole('button', { name: 'Relier cet appareil' }).click();
+    await p.getByRole('button', { name: 'Se connecter' }).waitFor({ timeout: 20000 });
+    await loginAs('patron', 'Nouveau2026');
+    await p.getByRole('heading', { name: 'Bonjour Rado' }).waitFor();
+    await p.waitForFunction(() => !!window.__resto1.get('menuItems', 'mm-tilap'), null, { timeout: 25000 }).catch(() => {});
+    await B.ctx.setOffline(true);
+    await p.goto(URL_ + '#/depenses');
+    dlg = await addExp({ cat: 'Huile, sel et condiments', desc: 'huile pour le tilapia', dest: 'i:mm-tilap', price: '1 000' });
+    await dlg.getByRole('button', { name: 'Enregistrer', exact: true }).click(); await dlg.waitFor({ state: 'detached' });
+    const offE = await p.evaluate(() => window.__resto1.all('expenses').find((e) => e.description === 'huile pour le tilapia'));
+    ok(offE?.destItem === 'mm-tilap', 'téléphone HORS CONNEXION : achat pour « Tilapia sauce » enregistré');
+    await B.ctx.setOffline(false);
+    p = A.p;
+    let got = false; for (let i = 0; i < 30 && !got; i++) { got = await p.evaluate((id) => window.__resto1.get('expenses', id)?.destItem === 'mm-tilap', offE?.id); if (!got) { await p.goto(URL_ + '#/parametres/cloud'); await p.getByRole('button', { name: 'Synchroniser maintenant' }).click({ timeout: 3000 }).catch(() => {}); await p.waitForTimeout(1000); } }
+    ok(got, 'retour d’Internet : l’achat arrive avec sa destination (plat)');
+    await p.goto(URL_ + '#/rapports');
+    await p.getByRole('radio', { name: 'Semaine' }).click();
+    await p.getByLabel('Date', { exact: true }).fill(W);
+    await p.getByTestId('mm-table').waitFor();
+    ok((await mrow('Tilapia sauce')).includes('−10 000 Ar') && N(await p.getByTestId('mm-result').innerText()) === '28 400 Ar' && N(await p.getByTestId('r-result').innerText()) === '28 400 Ar', 'après synchronisation : Tilapia achats directs 10 000, bénéfice 28 400 = Rapports');
+    const now = new Map(await p.evaluate(() => window.__resto1.all('expenses').map((e) => [e.id, JSON.stringify([e.id, e.destination ?? '', e.destItem ?? '', e.total])])));
+    const before = JSON.parse(snapBefore);
+    ok(before.length > 0 && before.every((x) => now.get(x[0]) === JSON.stringify(x)), `achats existants (${before.length}) : aucune modification (destination gardée)`);
+    const au = await p.evaluate(() => window.__resto1.all('audit').filter((a) => a.action === 'expense.add').map((a) => a.details).join('\n'));
+    ok(au.includes('pour : Vorona sy henakisoa') && au.includes('pour : Général') && au.includes('pour : Plats au porc (Henakisoa sy ravitoto, Vorona sy henakisoa, Henakisoa ritra)'), 'journal : destination de l’achat notée');
+    // Remise en état (rien n'est effacé : annulations)
+    await p.evaluate(async () => { const R = window.__resto1; for (const e of R.all('expenses').filter((x) => (x.date === '2030-03-04' || x.date === '2030-03-11' || x.date === '2030-03-15') && !x.cancelOf)) await R.save('expenses', { ...e, id: 'annul-' + e.id, at: new Date().toISOString(), qty: -e.qty, total: -e.total, cancelOf: e.id, reason: 'test' }); for (const s of R.all('sales').filter((x) => x.id.startsWith('mm-s'))) await R.save('sales', { id: 'annul-' + s.id, kind: 'cancel', number: s.number, date: s.date, at: new Date().toISOString(), lines: s.lines.map((l) => ({ ...l, qty: -l.qty, total: -l.total })), total: -s.total, cancelOf: s.id, reason: 'test' }); });
     await A.ctx.close();
     await B.ctx.close();
   }

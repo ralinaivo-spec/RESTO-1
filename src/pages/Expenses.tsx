@@ -7,10 +7,12 @@ import { toCsv } from '../lib/csv';
 import { perm } from '../lib/permissions';
 import { summaryDoc } from '../lib/print';
 import {
-  addExpense, cancelExpense, cancelledIds, IMPUTATIONS, PAID_BY, RECEIVED_BY, saveCategory, totals,
-  type Category, type Expense, type ExpenseInput, type Flow, type Imputation, type PaidBy,
+  addExpense, cancelExpense, cancelledIds, IMPUTATIONS, PAID_BY, RECEIVED_BY, saveCategory, saveDishGroup, totals, makeImputer,
+  type Category, type DishGroup, type Expense, type ExpenseInput, type Flow, type Imputation, type PaidBy,
 } from '../lib/expenses';
-import type { MenuType } from '../lib/menus';
+import type { MenuItem, MenuType } from '../lib/menus';
+import type { Sale } from '../lib/sales';
+import { destLabel } from '../lib/margin';
 import { useCompany } from '../lib/settings';
 import { Icon } from '../ui/icons';
 import { Badge, Card, Notice, Segmented, Select, Sheet, TextInput, Toggle, download, toast, useAction } from '../ui/kit';
@@ -52,15 +54,16 @@ function Operations() {
   const [print, setPrint] = useState(false);
   const cancelled = cancelledIds(all);
   const inPeriod = all.filter((e) => e.date >= p.range.from && e.date <= p.range.to);
-  const t = useMemo(() => totals(all, p.range), [all, p.range.from, p.range.to]);
+  const sales = useTable<Sale>('sales');
+  const t = useMemo(() => totals(all, p.range, makeImputer(sales)), [all, sales, p.range.from, p.range.to]);
   const list = inPeriod.filter((e) => !e.cancelOf && (!flow || e.flow === flow) && (!cat || e.categoryId === cat) && (!paid || e.paidBy === paid)
-    && (!q || `${e.categoryName} ${e.description} ${e.destinationName ?? ''} ${e.byName ?? ''}`.toLowerCase().includes(q.toLowerCase())))
+    && (!q || `${e.categoryName} ${e.description} ${e.destinationName ?? ''} ${e.destItemName ?? ''} ${e.byName ?? ''}`.toLowerCase().includes(q.toLowerCase())))
     .sort((a, b) => (b.date + b.time).localeCompare(a.date + a.time));
   const shownTotal = list.filter((e) => !cancelled.has(e.id)).reduce((s, e) => s + (e.flow === 'expense' ? e.total : 0), 0);
 
   const exportCsv = () => {
     const head = ['Date', 'Heure', 'Type', 'Catégorie', 'Destination', 'Description', 'Quantité', 'Unité', 'Prix unitaire', 'Montant', 'Imputation', 'Payé par', 'Saisi par', 'Statut', 'Motif annulation'];
-    const rows = inPeriod.filter((e) => !e.cancelOf).map((e) => [e.date, e.time, e.flow === 'expense' ? 'Dépense' : 'Recette', e.categoryName, e.destinationName ?? '', e.description, String(e.qty).replace('.', ','), e.unit, e.unitPrice, e.total,
+    const rows = inPeriod.filter((e) => !e.cancelOf).map((e) => [e.date, e.time, e.flow === 'expense' ? 'Dépense' : 'Recette', e.categoryName, e.flow === 'expense' ? destLabel(e) : '', e.description, String(e.qty).replace('.', ','), e.unit, e.unitPrice, e.total,
       IMP_LABEL[e.imputation], e.paidBy === 'cash' ? 'Caisse' : 'Propriétaire', e.byName ?? '', cancelled.has(e.id) ? 'Annulée' : 'Valide', all.find((x) => x.cancelOf === e.id)?.reason ?? '']);
     download(toCsv([head, ...rows]), `depenses-${p.range.from}_${p.range.to}.csv`);
   };
@@ -127,7 +130,10 @@ function ExpenseForm({ flow: initialFlow, defaultDate, onClose }: { flow: Flow; 
   const c = useCompany();
   const cats = useTable<Category>('expenseCategories').filter((x) => x.active).sort((a, b) => a.order - b.order);
   const menuTypes = useTable<MenuType>('menuTypes').filter((t) => t.active).sort((a, b) => a.order - b.order);
-  const empty = (flow: Flow): ExpenseInput => ({ flow, date: defaultDate, time: nowTime(), categoryId: '', destination: '', description: '', qty: 1, unit: 'pièce', unitPrice: null, imputation: 'day', paidBy: 'cash' });
+  const menuItems = useTable<MenuItem>('menuItems').filter((i) => i.active).sort((a, b) => a.order - b.order || a.name.localeCompare(b.name, 'fr'));
+  const groups = useTable<DishGroup>('dishGroups').filter((g) => g.active).sort((a, b) => a.name.localeCompare(b.name, 'fr'));
+  const [destSel, setDestSel] = useState('');
+  const empty = (flow: Flow): ExpenseInput => ({ flow, date: defaultDate, time: nowTime(), categoryId: '', destination: '', destItem: '', description: '', qty: 1, unit: 'pièce', unitPrice: null, imputation: 'day', paidBy: 'cash' });
   const [x, setX] = useState<ExpenseInput>(empty(initialFlow));
   const [qtyTxt, setQtyTxt] = useState('1');
   const [k, setK] = useState(0);
@@ -138,7 +144,7 @@ function ExpenseForm({ flow: initialFlow, defaultDate, onClose }: { flow: Flow; 
   const submit = (again: boolean) => a.run(async () => {
     await addExpense(x);
     toast(x.flow === 'expense' ? 'Dépense enregistrée' : 'Recette enregistrée');
-    if (again) { setX({ ...empty(x.flow), date: x.date, paidBy: x.paidBy }); setQtyTxt('1'); setK(k + 1); } else onClose();
+    if (again) { setX({ ...empty(x.flow), date: x.date, paidBy: x.paidBy }); setDestSel(''); setQtyTxt('1'); setK(k + 1); } else onClose();
   });
   return (
     <Sheet title={x.flow === 'expense' ? 'Nouvelle dépense' : 'Nouvelle recette diverse'} onClose={onClose}>
@@ -150,7 +156,17 @@ function ExpenseForm({ flow: initialFlow, defaultDate, onClose }: { flow: Flow; 
         </div>
         <Select label="Catégorie" value={x.categoryId} required onChange={(e) => { const cc = mine.find((y) => y.id === e.target.value); set({ categoryId: e.target.value, imputation: cc?.imputation ?? x.imputation }); }}
           options={[{ value: '', label: 'Choisir…' }, ...mine.map((y) => ({ value: y.id, label: y.name }))]} />
-        {x.flow === 'expense' && menuTypes.length > 0 && <Select label="Destination (facultatif)" value={x.destination ?? ''} onChange={(e) => set({ destination: e.target.value })} options={[{ value: '', label: 'Général' }, ...menuTypes.map((t) => ({ value: t.id, label: t.name }))]} />}
+        {x.flow === 'expense' && <DestinationField types={menuTypes} items={menuItems} groups={groups} value={destSel} picked={x.destItems ?? []} groupName={x.destGroup ?? ''}
+          onChange={(v) => {
+            setDestSel(v);
+            if (v.startsWith('i:')) set({ destItem: v.slice(2), destination: '', destItems: undefined, destGroup: undefined });
+            else if (v.startsWith('t:')) set({ destination: v.slice(2), destItem: '', destItems: undefined, destGroup: undefined });
+            else if (v.startsWith('g:')) { const g = groups.find((y) => y.id === v.slice(2)); set({ destination: '', destItem: '', destItems: [...(g?.itemIds ?? [])], destGroup: g?.name ?? '' }); }
+            else if (v === 'm') set({ destination: '', destItem: '', destItems: x.destItems ?? [], destGroup: '' });
+            else set({ destination: '', destItem: '', destItems: undefined, destGroup: undefined });
+          }}
+          onPick={(ids) => set({ destItems: ids })} onGroupName={(n) => set({ destGroup: n })}
+          onSaveGroup={() => a.run(async () => { const g = await saveDishGroup({ name: x.destGroup ?? '', itemIds: x.destItems ?? [] }); setDestSel('g:' + g.id); toast(`Groupe « ${g.name} » enregistré`); })} />}
         {x.flow === 'income' && <p className="small muted" data-testid="income-help">« Autres recettes » : vraies recettes hors menu, par exemple vente de bouteilles vides, de sacs ou d’huile usagée. N’y mettez <strong>ni le fonds de caisse, ni l’argent apporté par le propriétaire</strong> : utilisez « Apport du propriétaire » (Caisse du jour ou Versements).</p>}
         <TextInput label="Description" value={x.description} onChange={(e) => set({ description: e.target.value })} placeholder={x.flow === 'expense' ? 'Ex. : viande de porc pour henakisoa' : 'Ex. : vente de sacs vides'} />
         {x.flow === 'income' && looksLikeContribution(x.description) && <Notice kind="warn"><span data-testid="income-contribution-hint">Cela ressemble à de l’argent mis dans la caisse par le propriétaire. Ce n’est pas une recette : utilisez plutôt « Apport du propriétaire »{' '}<a className="link inline" href={`#/caisse-du-jour?jour=${x.date}`}>dans la Caisse du jour du {frDate(x.date + 'T12:00:00')}</a>.</span></Notice>}
@@ -166,6 +182,8 @@ function ExpenseForm({ flow: initialFlow, defaultDate, onClose }: { flow: Flow; 
             <strong>Cette dépense concerne</strong>
             <Segmented label="Imputation" value={x.imputation} onChange={(v) => set({ imputation: v })} options={IMPUTATIONS.map((i) => ({ value: i.value, label: i.label }))} />
             <span className="field-hint">{IMPUTATIONS.find((i) => i.value === x.imputation)?.hint}</span>
+            <p className="small imputation-reminder" data-testid="imputation-reminder"><strong>Rappel :</strong> choisissez la période que l’achat sert à couvrir. Par exemple, du charbon acheté pour toute la semaine → <strong>De la semaine</strong> : sa charge est répartie entre les jours de la semaine (du lundi au dimanche) selon les ventes de chaque jour. Le loyer → <strong>Du mois</strong>. La viande du jour → <strong>Du jour</strong>.</p>
+            <p className="small muted" data-testid="imputation-example"><strong>Exemple :</strong> lundi, 40 kg de henakisoa × 18 000 Ar = 720 000 Ar, et vendredi 10 kg de plus (180 000 Ar), tous deux « De la semaine », destination « Plats au porc ». Les 900 000 Ar sont répartis entre les 7 jours (lundi → dimanche) selon les ventes encaissées de chaque jour, et entre les plats au porc selon leurs ventes. La caisse sort l’argent en entier le jour de l’achat. Tant que la semaine n’est pas finie, la part d’un jour est « provisoire ». Un achat compte toujours dans la semaine de sa date : <strong>faites les achats de la semaine à partir du lundi</strong>.</p>
           </div>
         )}
         <Segmented label={x.flow === 'expense' ? 'Payé par' : 'Argent reçu'} value={x.paidBy} onChange={(v) => set({ paidBy: v })} options={(x.flow === 'expense' ? PAID_BY : RECEIVED_BY).map((o) => ({ value: o.value, label: o.label }))} />
@@ -179,6 +197,48 @@ function ExpenseForm({ flow: initialFlow, defaultDate, onClose }: { flow: Flow; 
   );
 }
 
+/** Destination d'un achat : plusieurs plats (ou un groupe enregistré), un plat précis, un type de menu, ou aucune (Général). */
+function DestinationField({ types, items, groups, value, picked, groupName, onChange, onPick, onGroupName, onSaveGroup }: {
+  types: MenuType[]; items: MenuItem[]; groups: DishGroup[]; value: string; picked: string[]; groupName: string;
+  onChange: (v: string) => void; onPick: (ids: string[]) => void; onGroupName: (n: string) => void; onSaveGroup: () => void;
+}) {
+  const multi = value === 'm' || value.startsWith('g:');
+  const lvl = multi ? 'multi' : value.startsWith('i:') ? 'item' : value.startsWith('t:') ? 'type' : 'general';
+  const g = value.startsWith('g:') ? groups.find((y) => y.id === value.slice(2)) : undefined;
+  const changed = !!g && (g.itemIds.length !== picked.length || g.itemIds.some((i) => !picked.includes(i)));
+  return (
+    <div className="field">
+      <label htmlFor="exp-dest">Destination de l’achat (facultatif)</label>
+      <select id="exp-dest" className="input" data-testid="expense-dest" value={value} onChange={(e) => onChange(e.target.value)}>
+        <option value="">Général (pour tout le restaurant)</option>
+        <option value="m">Plusieurs plats… (à cocher)</option>
+        {groups.length > 0 && <optgroup label="Groupes de plats enregistrés">{groups.map((y) => <option key={y.id} value={'g:' + y.id}>{y.name} ({y.itemIds.length} plats)</option>)}</optgroup>}
+        <optgroup label="Un type de menu (réparti entre ses plats)">{types.map((t) => <option key={t.id} value={'t:' + t.id}>{t.name}</option>)}</optgroup>
+        {types.map((t) => { const l = items.filter((i) => i.typeId === t.id); return l.length ? <optgroup key={t.id} label={`Un plat précis · ${t.name}`}>{l.map((i) => <option key={i.id} value={'i:' + i.id}>{i.name}</option>)}</optgroup> : null; })}
+      </select>
+      <div className="field-hint" data-testid="expense-dest-help">{lvl === 'multi' ? 'Plusieurs plats : la charge est répartie entre ces plats seulement, au prorata de leurs ventes sur la période d’imputation (ex. henakisoa → les plats au porc).'
+        : lvl === 'item' ? 'Plat précis : l’achat est déduit des ventes de ce plat seulement (ex. vorona et henakisoa → « Vorona sy henakisoa »).'
+        : lvl === 'type' ? 'Type de menu : l’achat est réparti entre les plats de ce type, au prorata de leurs ventes (ex. riz, tomates → « VARY SY LAOKA »).'
+        : 'Général : réparti entre tous les plats au prorata de leurs ventes (charbon, huile, sel, emballages, loyer…).'}</div>
+      {multi && (
+        <div className="dest-multi" data-testid="dest-multi">
+          {types.map((t) => { const l = items.filter((i) => i.typeId === t.id); return l.length ? (
+            <div key={t.id} className="dest-type"><div className="small muted">{t.name}</div>
+              <div className="dest-items">{l.map((i) => (
+                <label key={i.id} className={`chip-check ${picked.includes(i.id) ? 'on' : ''}`}><input type="checkbox" data-testid="dest-item" data-name={i.name} checked={picked.includes(i.id)} onChange={(e) => onPick(e.target.checked ? [...picked, i.id] : picked.filter((p) => p !== i.id))} /> {i.name}</label>
+              ))}</div></div>) : null; })}
+          <div className="small" data-testid="dest-picked">{picked.length} plat{picked.length > 1 ? 's' : ''} choisi{picked.length > 1 ? 's' : ''}</div>
+          <div className="row-wrap dest-group-save">
+            <input className="input" aria-label="Nom du groupe" data-testid="dest-group-name" placeholder="Nom du groupe, ex. : Plats au porc" value={groupName} onChange={(e) => onGroupName(e.target.value)} />
+            <button type="button" className="btn btn-ghost btn-sm" data-testid="dest-group-save" disabled={picked.length < 2 || !groupName.trim() || (!!g && !changed && g.name === groupName.trim())} onClick={onSaveGroup}>{g ? 'Mettre à jour le groupe' : 'Enregistrer ce groupe'}</button>
+          </div>
+          <div className="small muted">Un groupe enregistré se choisit ensuite dans la liste, sans recocher les plats.</div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function ExpenseSheet({ e, cancel, onClose }: { e: Expense; cancel?: Expense; onClose: () => void }) {
   const c = useCompany();
   const can = useCan();
@@ -186,7 +246,7 @@ function ExpenseSheet({ e, cancel, onClose }: { e: Expense; cancel?: Expense; on
   const [asking, setAsking] = useState(false);
   const a = useAction();
   const rows: [string, string][] = [
-    ['Date', `${frDate(e.date + 'T12:00:00')} à ${e.time}`], ['Catégorie', e.categoryName], ['Destination', e.destinationName || 'Général'], ['Description', e.description || '—'],
+    ['Date', `${frDate(e.date + 'T12:00:00')} à ${e.time}`], ['Catégorie', e.categoryName], ['Destination', destLabel(e)], ['Description', e.description || '—'],
     ['Quantité', `${String(e.qty).replace('.', ',')} ${e.unit}`], ['Prix unitaire', money(e.unitPrice, c.currency)], ['Montant', money(e.total, c.currency)],
     ['Concerne', e.flow === 'expense' ? IMPUTATIONS.find((i) => i.value === e.imputation)!.label.toLowerCase() : '—'], [e.flow === 'expense' ? 'Payé par' : 'Argent', e.paidBy === 'cash' ? 'la caisse' : 'le propriétaire'], ['Saisi par', e.byName ?? '—'],
   ];

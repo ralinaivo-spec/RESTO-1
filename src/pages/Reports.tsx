@@ -19,6 +19,7 @@ import { Card, download } from '../ui/kit';
 import { PeriodPicker, usePeriod } from '../ui/period';
 import { PrintDialog } from '../ui/print';
 import { a4Table, arA4, h, printA4 } from '../lib/a4';
+import { MenuMarginCard } from './MenuMargin';
 
 export function useReportData() {
   const sales = useTable<Sale>('sales');
@@ -43,7 +44,7 @@ export function ReportsPage() {
     <div className="page report">
       <header className="page-head"><h1>Rapports</h1><p className="muted">Ventes, charges, bénéfice et trésorerie pour la période choisie.</p></header>
       <div className="row-between">
-        <PeriodPicker p={p} />
+        <PeriodPicker p={p} kinds={['day', 'week', 'month', 'year', 'free']} />
         <div className="row-wrap no-print">
           {can(perm('reports', 'print')) && <button className="btn btn-ghost" onClick={() => printReportA4(c, rep, p.label)}><Icon name="printer" /> Imprimer A4 / PDF</button>}
           {can(perm('reports', 'print')) && <button className="btn btn-ghost" onClick={() => setTicket(true)}><Icon name="receipt" /> Ticket résumé</button>}
@@ -52,6 +53,7 @@ export function ReportsPage() {
       </div>
       <h2 className="print-only">{c.name} · {title}</h2>
       <ReportBody rep={rep} cur={cur} />
+      <MenuMarginCard data={d} range={p.range} label={p.label} />
       {ticket && <PrintDialog title="Imprimer le résumé" docs={[{ key: 'r', label: 'Résumé', build: () => reportDoc(c, rep, p.label) }]} onClose={() => setTicket(false)} />}
     </div>
   );
@@ -95,6 +97,10 @@ export function ReportBody({ rep, cur, compact }: { rep: Report; cur: string; co
               <div className="ct-row"><span>{REVENUE_LABEL}</span><strong className="num">{money(rep.revenue, cur)}</strong></div>
               <div className="ct-row"><span>Recettes diverses</span><strong className="num">{signed(rep.expenses.income, cur)}</strong></div>
               {rep.chargesByCategory.map((x) => <div key={x.name} className="ct-row"><span>{x.name}</span><strong className="num neg">{signed(-x.total, cur)}</strong></div>)}
+              {rep.periodShares.length > 0 && <div className="period-shares" data-testid="r-period-shares">
+                <div className="small muted">Dont charges de la semaine ou du mois : part de la période, au prorata des ventes encaissées de chaque jour (semaine = lundi → dimanche de la semaine de l’achat) :</div>
+                {rep.periodShares.map((x) => <div key={x.id} className="ct-row small" data-testid="r-period-share"><span>{x.label} : {x.text}</span><span className="num">{money(x.total, cur)} au total</span></div>)}
+              </div>}
               <div className={`ct-row ct-total ${rep.result >= 0 ? 'ct-ok' : 'ct-bad'}`}><span>{rep.result >= 0 ? 'Bénéfice' : 'Perte'}</span><strong className="num">{money(rep.result, cur)}</strong></div>
             </div>
           </Card>
@@ -139,6 +145,7 @@ export function printReportA4(c: Company, rep: Report, label: string) {
     + a4Table({ title: 'Ventes de la période', head: ['', 'Valeur'], num: [1], rows: [['Ventes commandées', A(rep.ordered)], ['Encaissé', A(rep.cashed)], ['Reste à encaisser', A(rep.toCollect)], ['Nombre de ventes', String(rep.recap.count)], ['Montant moyen par vente', A(rep.recap.average)]] })
     + a4Table({ title: 'Compte de résultat', head: ['', 'Montant'], num: [1], rows: [[REVENUE_LABEL, A(rep.revenue)], ['Recettes diverses', A(rep.expenses.income)], ['Charges imputées', A(-rep.expenses.imputed)]], foot: [rep.result >= 0 ? 'Bénéfice' : 'Perte', A(rep.result)] })
     + a4Table({ title: 'Caisse', head: ['', 'Montant'], num: [1], rows: [['Dépenses payées par la caisse', A(rep.expenses.byCash)], ['Versements', A(rep.payouts)], ['Apports du propriétaire', A(rep.contributions)], ['Net reçu par le propriétaire', A(rep.netToOwner)], ['Écarts de caisse', A(rep.gaps)], ['Journées clôturées', `${rep.closedDays} / ${rep.days}`]] })
+    + (rep.periodShares.length ? a4Table({ title: 'Charges de la semaine ou du mois : part de la période', head: ['Achat', 'Total', 'Part de la période'], num: [1, 2], rows: rep.periodShares.map((x) => [h(x.label), A(x.total), h(x.text)]) }) : '')
     + (rep.chargesByCategory.length ? a4Table({ title: 'Charges par catégorie', head: ['Catégorie', 'Montant'], num: [1], rows: rep.chargesByCategory.map((x) => [h(x.name), A(x.total)]), foot: ['Total', A(rep.chargesByCategory.reduce((s, x) => s + x.total, 0))] }) : '')
     + (rep.recap.byItem.length ? a4Table({ title: 'Menus vendus', head: ['Menu', 'Quantité', 'Montant'], num: [1, 2], rows: rep.recap.byItem.map((i) => [h(i.name), i.qty, A(i.total)]) }) : '')
     + a4Table({ title: rep.series[0]?.key.length === 7 ? 'Par mois' : 'Par jour', head: ['Période', REVENUE_BASIS === 'cashed' ? 'Encaissé' : 'Ventes', 'Charges imputées'], num: [1, 2], rows: rep.series.map((b) => [h(b.label), A(b.sales), A(b.charges)]) });

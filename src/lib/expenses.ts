@@ -6,16 +6,17 @@ import { all, get, getMeta, newId, nowIso, save, setMeta, type BaseRecord } from
 import { audit, can, currentUser } from './auth';
 import { perm } from './permissions';
 import { groupDigits, lineTotal } from './format';
-import { daysInMonth, mondayOf, overlap, rangeOf, type Range } from './period';
-import { isDayClosed } from './sales';
+import { addDays, mondayOf, overlap, rangeOf, type Range } from './period';
+import { cashDateOf, isDayClosed, isPaid, validSales, type Sale } from './sales';
+import { ymd } from './format';
 
 export type Flow = 'expense' | 'income';
 export type Imputation = 'day' | 'week' | 'month';
 export type PaidBy = 'cash' | 'owner';
 export const IMPUTATIONS: { value: Imputation; label: string; hint: string }[] = [
   { value: 'day', label: 'Du jour', hint: 'Achat consommé le jour même (viande, légumes, charbon…).' },
-  { value: 'week', label: 'De la semaine', hint: 'Achat pour toute la semaine : réparti sur les 7 jours, du lundi au dimanche.' },
-  { value: 'month', label: 'Du mois', hint: 'Charge mensuelle (loyer, électricité, salaires…) : répartie selon le nombre de jours du mois.' },
+  { value: 'week', label: 'De la semaine', hint: 'Achat pour toute la semaine (du lundi au dimanche de la semaine de l’achat) : réparti entre les jours selon leurs ventes encaissées.' },
+  { value: 'month', label: 'Du mois', hint: 'Charge mensuelle (loyer, électricité, salaires…) : répartie entre les jours du mois selon leurs ventes encaissées.' },
 ];
 export const PAID_BY: { value: PaidBy; label: string }[] = [{ value: 'cash', label: 'Payé avec l’argent de la caisse' }, { value: 'owner', label: 'Payé par le propriétaire' }];
 export const RECEIVED_BY: { value: PaidBy; label: string }[] = [{ value: 'cash', label: 'Mis dans la caisse' }, { value: 'owner', label: 'Remis au propriétaire' }];
@@ -23,7 +24,11 @@ export const RECEIVED_BY: { value: PaidBy; label: string }[] = [{ value: 'cash',
 export interface Category extends BaseRecord { name: string; flow: Flow; imputation: Imputation; active: boolean; order: number }
 export interface Expense extends BaseRecord {
   flow: Flow; date: string; time: string; at: string;
-  categoryId: string; categoryName: string; destination?: string; destinationName?: string;
+  categoryId: string; categoryName: string;
+  /** Destination (facultative) : un type de menu (destination) ou un plat précis (destItem, depuis 1.7.0). Aucune = Général. */
+  destination?: string; destinationName?: string; destItem?: string; destItemName?: string;
+  /** Plusieurs plats (1.7.0) : la charge est répartie entre ces plats seulement ; destGroup = nom du groupe utilisé. */
+  destItems?: string[]; destItemNames?: string[]; destGroup?: string;
   description: string; qty: number; unit: string; unitPrice: number; total: number;
   imputation: Imputation; paidBy: PaidBy; byId?: string; byName?: string;
   cancelOf?: string; reason?: string;
@@ -45,12 +50,105 @@ export async function seedCategories() {
 }
 
 // ---------- Calculs (purs) ----------
-/** Part d'une opération qui revient à une période (prorata des jours pour la semaine et le mois). */
-export function imputedAmount(e: Pick<Expense, 'date' | 'total' | 'imputation'>, r: Range): number {
-  if (e.imputation === 'day') return e.date >= r.from && e.date <= r.to ? e.total : 0;
-  if (e.imputation === 'week') { const w = rangeOf('week', mondayOf(e.date)); return Math.round((e.total * overlap(w, r)) / 7); }
-  const m = rangeOf('month', e.date);
-  return Math.round((e.total * overlap(m, r)) / daysInMonth(e.date));
+/** Période couverte par une charge : son jour, sa semaine (lundi → dimanche) ou son mois. */
+export const imputationPeriod = (e: Pick<Expense, 'date' | 'imputation'>): Range =>
+  e.imputation === 'day' ? { from: e.date, to: e.date } : e.imputation === 'week' ? rangeOf('week', mondayOf(e.date)) : rangeOf('month', e.date);
+
+/** Partage d'un montant au prorata (plus forts restes : la somme des parts est exacte, au franc près). */
+export function prorata(amount: number, weights: [string, number][]): Map<string, number> {
+  const out = new Map<string, number>();
+  const tot = weights.reduce((s, [, w]) => s + w, 0);
+  if (!tot) return out;
+  const abs = Math.abs(amount), sign = amount < 0 ? -1 : 1;
+  const raw = weights.map(([k, w]) => ({ k, exact: (abs * w) / tot }));
+  let given = 0;
+  for (const x of raw) { const f = Math.floor(x.exact); out.set(x.k, f); given += f; }
+  raw.sort((a, b) => (b.exact - Math.floor(b.exact)) - (a.exact - Math.floor(a.exact)) || a.k.localeCompare(b.k));
+  for (let i = 0; given < abs; i++, given++) out.set(raw[i % raw.length].k, out.get(raw[i % raw.length].k)! + 1);
+  if (sign < 0) for (const [k, v] of out) out.set(k, -v);
+  return out;
+}
+
+/** Plats visés par un achat (pour peser les jours) : null = tous les plats (Général). */
+type Target = { key: string; match: (itemKey: string, typeId: string) => boolean } | null;
+const targetOf = (e: Pick<Expense, 'destItem' | 'destItems' | 'destination'>): Target => {
+  if (e.destItems && e.destItems.length > 1) { const set = new Set(e.destItems); return { key: 'g:' + [...set].sort().join(','), match: (k) => set.has(k) }; }
+  if (e.destItem) return { key: 'i:' + e.destItem, match: (k) => k === e.destItem };
+  if (e.destination) return { key: 't:' + e.destination, match: (_k, t) => t === e.destination };
+  return null;
+};
+
+export interface ImputedDetail {
+  amount: number; period: Range; kind: Imputation;
+  /** Ventes (des plats visés) sur la partie de la période affichée / sur toute la semaine ou le mois. */
+  salesIn: number; salesPeriod: number;
+  /** Aucune vente sur toute la semaine (ou le mois) : la charge n'est pas répartie entre les jours. */
+  noSales: boolean;
+  /** La semaine (ou le mois) n'est pas terminée : la part change encore avec les ventes et achats suivants. */
+  provisional: boolean;
+}
+/**
+ * Répartition des charges dans le temps (1.7.0) :
+ *  - charge « du jour » : comptée entière le jour de sa date ;
+ *  - charge « de la semaine » (lundi → dimanche de la semaine de sa date) ou « du mois » : répartie entre les jours de
+ *    cette période AU PRORATA DES VENTES ENCAISSÉES de chaque jour (des plats visés si l'achat a une destination).
+ *    La somme des parts journalières est exactement le total ; le résultat de la semaine ne dépend pas du jour d'achat.
+ *  - sans aucune vente sur la période : rien n'est réparti entre les jours, mais la période entière compte la charge.
+ */
+export function makeImputer(sales: Sale[], today = ymd()) {
+  // Ventes encaissées par jour et par plat (jour de caisse = jour de la commande).
+  const byDay = new Map<string, Map<string, { v: number; t: string }>>();
+  const dayTotal = new Map<string, number>();
+  for (const s of validSales(sales)) {
+    if (!isPaid(s)) continue;
+    const d = cashDateOf(s);
+    dayTotal.set(d, (dayTotal.get(d) ?? 0) + s.total);
+    const m = byDay.get(d) ?? new Map(); byDay.set(d, m);
+    for (const l of s.lines) { const k = l.itemId || 'nom:' + l.name; const x = m.get(k) ?? { v: 0, t: l.typeId }; x.v += l.total; m.set(k, x); }
+  }
+  const daySales = (day: string, tg: Target) => { if (!tg) return dayTotal.get(day) ?? 0; const m = byDay.get(day); if (!m) return 0; let v = 0; for (const [k, x] of m) if (!tg || tg.match(k, x.t)) v += x.v; return v; };
+  const cache = new Map<string, Map<string, number>>();
+  /** Part de chaque jour de la période (clé : date). Vide s'il n'y a aucune vente. */
+  const perDay = (e: Pick<Expense, 'date' | 'total' | 'imputation' | 'destItem' | 'destItems' | 'destination'>) => {
+    const p = imputationPeriod(e), tg = targetOf(e);
+    const ck = `${p.from}|${tg?.key ?? '*'}|${e.total}`;
+    let shares = cache.get(ck);
+    if (!shares) {
+      const w: [string, number][] = [];
+      for (let d = p.from; d <= p.to; d = addDays(d, 1)) { const v = daySales(d, tg); if (v > 0) w.push([d, v]); }
+      shares = prorata(e.total, w); cache.set(ck, shares);
+    }
+    return shares;
+  };
+  const detail = (e: Pick<Expense, 'date' | 'total' | 'imputation' | 'destItem' | 'destItems' | 'destination'>, r: Range): ImputedDetail => {
+    const p = imputationPeriod(e);
+    if (e.imputation === 'day') { const inR = e.date >= r.from && e.date <= r.to; return { amount: inR ? e.total : 0, period: p, kind: 'day', salesIn: 0, salesPeriod: 0, noSales: false, provisional: false }; }
+    const tg = targetOf(e);
+    const whole = r.from <= p.from && r.to >= p.to;
+    let salesIn = 0, salesPeriod = 0;
+    for (let d = p.from; d <= p.to; d = addDays(d, 1)) { const v = daySales(d, tg); salesPeriod += v; if (d >= r.from && d <= r.to) salesIn += v; }
+    const noSales = salesPeriod <= 0;
+    let amount = 0;
+    if (whole) amount = e.total;
+    else if (!noSales && overlap(p, r) > 0) for (const [d, v] of perDay(e)) if (d >= r.from && d <= r.to) amount += v;
+    return { amount, period: p, kind: e.imputation, salesIn, salesPeriod, noSales, provisional: today <= p.to && !whole };
+  };
+  return { amount: (e: Parameters<typeof detail>[0], r: Range) => detail(e, r).amount, detail, perDay };
+}
+export type Imputer = ReturnType<typeof makeImputer>;
+
+/** Part d'une opération qui revient à une période (voir makeImputer). Sans ventes fournies : aucune vente connue. */
+export function imputedAmount(e: Parameters<Imputer['amount']>[0], r: Range, imp: Imputer = makeImputer([])): number { return imp.amount(e, r); }
+
+/** « 12,5 % des ventes de la semaine = 112 500 Ar (provisoire) » : part d'une charge de la semaine ou du mois. */
+export function imputedShareText(e: Parameters<Imputer['amount']>[0], r: Range, imp: Imputer): string | null {
+  if (e.imputation === 'day') return null;
+  const x = imp.detail(e, r);
+  if (overlap(x.period, r) <= 0 || (r.from <= x.period.from && r.to >= x.period.to)) return null;
+  const per = e.imputation === 'week' ? 'de la semaine' : 'du mois';
+  if (x.noSales) return `aucune vente ${per} : pas encore répartie (reste dans « Charges non réparties » ${per})${x.provisional ? ' · provisoire' : ''}`;
+  const pct = Math.round((x.salesIn / x.salesPeriod) * 1000) / 10;
+  return `${String(pct).replace('.', ',')} % des ventes ${per} (${groupDigits(x.salesIn)} sur ${groupDigits(x.salesPeriod)} Ar) = ${groupDigits(x.amount)} Ar${x.provisional ? ' (provisoire)' : ''}`;
 }
 
 export const cancelledIds = (list: Expense[]) => new Set(list.filter((e) => e.cancelOf).map((e) => e.cancelOf!));
@@ -61,7 +159,7 @@ export interface ExpenseTotals { expenses: number; byCash: number; byOwner: numb
  * `imputed` : charges qui reviennent à la période (une charge du mois compte pour sa part de jours).
  * `everything` sert au calcul imputé : il doit contenir les opérations des semaines et mois voisins.
  */
-export function totals(everything: Expense[], r: Range): ExpenseTotals {
+export function totals(everything: Expense[], r: Range, imp: Imputer = makeImputer([])): ExpenseTotals {
   const inP = everything.filter((e) => e.date >= r.from && e.date <= r.to);
   const sum = (l: Expense[]) => l.reduce((s, e) => s + e.total, 0);
   const out = inP.filter((e) => e.flow === 'expense');
@@ -74,13 +172,13 @@ export function totals(everything: Expense[], r: Range): ExpenseTotals {
   return {
     expenses: sum(out), byCash: sum(out.filter((e) => e.paidBy === 'cash')), byOwner: sum(out.filter((e) => e.paidBy === 'owner')),
     income: sum(inc), incomeCash: sum(inc.filter((e) => e.paidBy === 'cash')),
-    imputed: everything.filter((e) => e.flow === 'expense').reduce((s, e) => s + imputedAmount(e, r), 0),
+    imputed: everything.filter((e) => e.flow === 'expense').reduce((s, e) => s + imp.amount(e, r), 0),
     byCategory: [...cats.values()].filter((c) => c.count > 0 || c.total !== 0).sort((a, b) => b.total - a.total),
   };
 }
 
 export interface ExpenseInput {
-  flow: Flow; date: string; time: string; categoryId: string; destination?: string; description: string;
+  flow: Flow; date: string; time: string; categoryId: string; destination?: string; destItem?: string; destItems?: string[]; destGroup?: string; description: string;
   qty: number | null; unit: string; unitPrice: number | null; imputation: Imputation; paidBy: PaidBy;
 }
 export function checkExpense(x: ExpenseInput, cat?: Pick<Category, 'flow' | 'active'>): string | null {
@@ -105,14 +203,23 @@ export async function addExpense(x: ExpenseInput): Promise<Expense> {
   const err = checkExpense(x, cat); if (err) throw new Error(err);
   if (x.paidBy === 'cash' && isDayClosed(x.date)) throw new Error(closedMsg(x.date));
   const u = currentUser()!;
-  const dest = x.destination ? get<{ id: string; name: string } & BaseRecord>('menuTypes', x.destination) : undefined;
+  if (x.flow === 'expense' && x.destItems && x.destItems.length === 0) throw new Error('Cochez les plats concernés par cet achat.');
+  // Plusieurs plats > un plat précis > un type ; sans destination, l'achat est « Général ».
+  const multi = x.flow === 'expense' ? [...new Set(x.destItems ?? [])].map((id) => get<{ id: string; name: string } & BaseRecord>('menuItems', id)) : [];
+  if (multi.some((i) => !i)) throw new Error('Un des plats choisis n’existe plus : vérifiez la liste.');
+  const many = multi.length >= 2 ? multi as ({ id: string; name: string } & BaseRecord)[] : null;
+  const oneId = many ? undefined : multi.length === 1 ? multi[0]!.id : x.destItem;
+  const item = x.flow === 'expense' && oneId ? get<{ id: string; name: string } & BaseRecord>('menuItems', oneId) : undefined;
+  if (x.flow === 'expense' && oneId && !item) throw new Error('Ce plat n’existe plus : choisissez une autre destination.');
+  const dest = !many && !item && x.flow === 'expense' && x.destination ? get<{ id: string; name: string } & BaseRecord>('menuTypes', x.destination) : undefined;
   const total = lineTotal(x.qty!, x.unitPrice!);
   const [e] = await save('expenses', {
     id: newId(), flow: x.flow, date: x.date, time: x.time, at: nowIso(), categoryId: cat!.id, categoryName: cat!.name,
-    destination: dest?.id, destinationName: dest?.name, description: x.description.replace(/\s+/g, ' ').trim(),
+    destination: dest?.id, destinationName: dest?.name, destItem: item?.id, destItemName: item?.name,
+    ...(many ? { destItems: many.map((i) => i.id), destItemNames: many.map((i) => i.name), destGroup: x.destGroup?.trim() || undefined } : {}), description: x.description.replace(/\s+/g, ' ').trim(),
     qty: x.qty!, unit: x.unit.trim(), unitPrice: x.unitPrice!, total, imputation: x.imputation, paidBy: x.paidBy, byId: u.id, byName: u.fullName,
   });
-  await audit(x.flow === 'expense' ? 'expense.add' : 'income.add', `${x.flow === 'expense' ? 'Dépense' : 'Recette'} : ${cat!.name}${x.description ? ' · ' + x.description : ''} · ${groupDigits(total)} Ar (${x.paidBy === 'cash' ? 'caisse' : 'propriétaire'})`, 'low');
+  await audit(x.flow === 'expense' ? 'expense.add' : 'income.add', `${x.flow === 'expense' ? 'Dépense' : 'Recette'} : ${cat!.name}${x.description ? ' · ' + x.description : ''}${x.flow === 'expense' ? ` · pour : ${many ? (x.destGroup?.trim() ? x.destGroup.trim() + ' (' : '') + many.map((i) => i.name).join(', ') + (x.destGroup?.trim() ? ')' : '') : item ? item.name : dest ? dest.name : 'Général'}` : ''} · ${groupDigits(total)} Ar (${x.paidBy === 'cash' ? 'caisse' : 'propriétaire'})`, 'low');
   return e as Expense;
 }
 
@@ -139,4 +246,22 @@ export async function saveCategory(c: { id?: string; name: string; flow: Flow; i
   const before = c.id ? get<Category>('expenseCategories', c.id) : undefined;
   await save('expenseCategories', { id: c.id ?? newId(), name, flow: c.flow, imputation: c.imputation, active: c.active ?? true, order: before?.order ?? list.length + 1 });
   await audit('expense.category', before ? `Catégorie modifiée : ${before.name}${before.name !== name ? ' → ' + name : ''}` : `Catégorie ajoutée : ${name}`, 'low');
+}
+
+// ---------- Groupes de plats réutilisables (ex. « Plats au porc ») ----------
+export interface DishGroup extends BaseRecord { name: string; itemIds: string[]; active: boolean }
+export async function saveDishGroup(g: { id?: string; name: string; itemIds: string[] }): Promise<DishGroup> {
+  need(perm('expenses', 'add'), 'enregistrer un groupe de plats');
+  const name = g.name.replace(/\s+/g, ' ').trim();
+  if (!name) throw new Error('Donnez un nom au groupe (ex. « Plats au porc »).');
+  const ids = [...new Set(g.itemIds)];
+  if (ids.length < 2) throw new Error('Choisissez au moins deux plats.');
+  const list = all<DishGroup>('dishGroups').filter((x) => x.active);
+  const same = list.find((x) => x.id !== g.id && x.name.toLowerCase() === name.toLowerCase());
+  const id = g.id ?? same?.id ?? newId();
+  const before = get<DishGroup>('dishGroups', id);
+  const [r] = await save('dishGroups', { id, name, itemIds: ids, active: true });
+  const names = ids.map((i) => get<{ name: string } & BaseRecord>('menuItems', i)?.name ?? '?').join(', ');
+  await audit('expense.group', `${before ? 'Groupe de plats modifié' : 'Groupe de plats enregistré'} : ${name} (${names})`, 'low');
+  return r as DishGroup;
 }

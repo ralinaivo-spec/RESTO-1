@@ -4,6 +4,16 @@ export interface Release { version: string; date: string; items: string[] }
 
 export const CHANGELOG: Release[] = [
   {
+    version: '1.7.0', date: '2026-12-13', items: [
+      'Résultat par menu : marge de chaque plat (ventes − achats directs − part des achats répartis), avec sous-totaux par type et contrôle automatique : le total est égal au bénéfice des Rapports.',
+      'Achats et dépenses : destination facultative à trois niveaux (un plat précis, un type de menu ou Général) et rappel pour choisir l’imputation (jour, semaine, mois).',
+      'Tableau dans Rapports (jour, semaine, mois, année, période libre) et dans Ventes › Récapitulatif : tri par marge, détail de chaque montant, « Charges non réparties » visibles, impression A4/PDF, Excel et CSV.',
+      'Destination multiple : un même achat pour plusieurs plats (ex. 40 kg de henakisoa pour les plats au porc), réparti entre ces plats seulement ; groupe réutilisable (« Plats au porc »).',
+      'Charges « De la semaine » (lundi → dimanche de la semaine de l’achat) et « Du mois » : réparties entre les jours au prorata des ventes encaissées de chaque jour (et entre les plats visés selon leurs ventes). Vue d’un jour : part affichée et marquée « provisoire » tant que la semaine ou le mois n’est pas fini. Le résultat de la semaine ne dépend pas du jour de l’achat. Dans la Caisse du jour, l’argent sorti reste sorti en entier, avec la mention « charge répartie sur la semaine ».',
+      'Les achats déjà saisis gardent leur destination (type) ou comptent en Général. Les versements et apports du propriétaire ne sont jamais des charges.',
+    ],
+  },
+  {
     version: '1.6.5', date: '2026-12-13', items: [
       'Apports du propriétaire : argent mis dans la caisse pour aider au fonctionnement, saisi depuis la Caisse du jour ou Versements (droit dédié, donné à l’Administrateur).',
       'Caisse du jour : ligne « Apports du propriétaire » comprise dans le solde théorique, avec son détail. Ni recette ni charge : le bénéfice ne change pas.',

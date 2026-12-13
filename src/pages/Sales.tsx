@@ -9,6 +9,9 @@ import { addDays } from '../lib/period';
 import { toCsv } from '../lib/csv';
 import { perm } from '../lib/permissions';
 import { dtFr, saleTicketDoc, summaryDoc } from '../lib/print';
+import { MenuMarginCard } from './MenuMargin';
+import { useReportData } from './Reports';
+import { PeriodPicker, usePeriod } from '../ui/period';
 import { canAuthorizeCancel, cancelMap, cancelSale, cashDateOf, findByNumber, isDayClosed, isPaid, markPaid, prefixOf, recap, visibleSales, type PayFilter, type Sale } from '../lib/sales';
 import { MoneyField } from './Menus';
 import { ReopenSheet } from './Cash';
@@ -143,6 +146,7 @@ export function SalesPage() {
             {seeAll && <RecapTable title="Par vendeur" head={['Vendeur', 'Ventes', 'Montant']} rows={r.bySeller.map((s) => [s.name, s.count, money(s.total, c.currency)])} />}
             <RecapTable title="Par heure" head={['Heure', 'Ventes', 'Montant']} rows={r.byHour.map((h) => [`${String(h.hour).padStart(2, '0')} h`, h.count, money(h.total, c.currency)])} />
           </div>
+          {can(perm('reports', 'view')) && <SalesMargin date={date} />}
         </div>
       )}
       {open && <SaleSheet sale={all.find((x) => x.id === open.id) ?? open} cancel={cancels.get(open.id)} onPay={(x) => { setOpen(null); setPaying(x); }} onClose={() => setOpen(null)} />}
@@ -150,6 +154,14 @@ export function SalesPage() {
       {print && <PrintDialog title="Imprimer le récapitulatif" docs={[{ key: 'r', label: 'Récapitulatif', build: recapDoc }]} onClose={() => setPrint(false)} />}
     </div>
   );
+}
+
+/** Résultat par menu, consultable depuis le récapitulatif des ventes (jour choisi par défaut, autre période possible). */
+function SalesMargin({ date }: { date: string }) {
+  const d = useReportData();
+  const p = usePeriod('day', date);
+  useEffect(() => { p.setDate(date); }, [date]);
+  return <div className="stack" data-testid="sales-margin"><PeriodPicker p={p} kinds={['day', 'week', 'month', 'year', 'free']} /><MenuMarginCard data={d} range={p.range} label={p.label} /></div>;
 }
 
 function RecapTable({ title, head, rows, testid }: { title: string; head: string[]; rows: (string | number)[][]; testid?: string }) {
