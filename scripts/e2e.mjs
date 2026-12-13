@@ -1139,7 +1139,7 @@ try {
     await ip.goto(URL_);
     await ip.getByTestId('install-banner').waitFor();
     await ip.getByRole('button', { name: 'Comment installer' }).click();
-    ok(await ip.getByTestId('install-help').getAttribute('data-kind') === 'ios' && await ip.getByTestId('install-help').locator('li').count() === 3 && N(await ip.getByTestId('install-help').innerText()).includes('Sur l’écran d’accueil'), 'installation (iPhone/iPad) : fenêtre illustrée Partager → Sur l’écran d’accueil');
+    ok(await ip.getByTestId('install-help').getAttribute('data-kind') === 'ios' && await ip.getByTestId('install-help').locator('ol.ios-steps > li').count() === 3 && await ip.getByTestId('ios-after').count() === 1 && N(await ip.getByTestId('install-help').innerText()).includes('Sur l’écran d’accueil'), 'installation (iPhone/iPad) : fenêtre illustrée Partager → Sur l’écran d’accueil');
     await shot(ip, '40-installation-iphone');
     await ip.getByRole('button', { name: 'J’ai compris' }).click();
     await ip.getByRole('button', { name: 'Plus tard' }).click();
@@ -1249,7 +1249,7 @@ try {
     const ip = await ic.newPage();
     await ip.goto(URL_ + '?install');
     await ip.getByTestId('install-screen').waitFor();
-    ok(await ip.getByTestId('install-screen').getAttribute('data-kind') === 'ios' && await ip.getByTestId('install-steps').locator('li').count() === 3, 'page d’installation (iPhone) : 3 étapes Partager → Sur l’écran d’accueil → Ajouter');
+    ok(await ip.getByTestId('install-screen').getAttribute('data-kind') === 'ios' && await ip.getByTestId('install-steps').locator('ol.ios-steps > li').count() === 3, 'page d’installation (iPhone) : 3 étapes Partager → Sur l’écran d’accueil → Ajouter');
     await shot(ip, '55-page-installation-iphone');
     await b.close();
   }

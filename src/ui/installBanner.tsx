@@ -62,18 +62,70 @@ const Step = ({ n, shot, children }: { n: number; shot: ReactNode; children: Rea
   <li>{shot}<div><b>{n}.</b> {children}</div></li>
 );
 
-function HelpSteps({ kind }: { kind: InstallHelpKind }) {
-  if (kind === 'ios') return (
-    <ol className="ios-steps">
-      <Step n={1} shot={<div className="ios-shot ios-bar"><Url /><span className="ios-btn on"><Icon name="share" size={22} /></span></div>}>
-        Dans <b>Safari</b>, touchez le bouton <b>Partager</b> <Icon name="share" size={16} /> (en bas de l’écran sur iPhone, en haut à droite sur iPad).</Step>
-      <Step n={2} shot={<div className="ios-shot ios-menu"><span>Copier</span><span className="on"><Icon name="addbox" size={20} /> Sur l’écran d’accueil</span><span>Ajouter aux favoris</span></div>}>
-        Faites défiler et touchez <b>Sur l’écran d’accueil</b> <Icon name="addbox" size={16} />.</Step>
-      <Step n={3} shot={<div className="ios-shot ios-add"><img src="./icons/icon-192.png" alt="" /><span>RESTO-1</span><span className="ios-ok">Ajouter</span></div>}>
-        Touchez <b>Ajouter</b> en haut à droite. L’icône RESTO-1 apparaît sur l’écran d’accueil : ouvrez toujours l’application depuis cette icône.</Step>
-    </ol>
+/** Barre d'adresse de Safari : en haut sur iPad (bouton Partager à droite), en bas sur iPhone. */
+const IPadBar = () => (
+  <div className="ios-shot ios-bar ipad-bar"><span className="ios-btn small">‹</span><span className="ios-btn small">›</span><Url /><span className="ios-btn on" title="Partager"><Icon name="share" size={22} /></span><span className="ios-btn small">+</span></div>
+);
+/** Conseils communs iPhone / iPad : ce qui empêche l'ajout à l'écran d'accueil. */
+const AppleTips = () => (
+  <ul className="small ios-tips" data-testid="ios-tips">
+    <li>La <b>navigation privée</b> empêche l’ajout : ouvrez un onglet normal.</li>
+    <li>Un <b>Temps d’écran</b> avec des restrictions (Réglages › Temps d’écran › Restrictions de contenu) peut bloquer l’ajout : vérifiez-le ou demandez à la personne qui gère l’iPad.</li>
+    <li>Lien ouvert depuis <b>WhatsApp</b>, Messenger ou un e-mail ? Touchez d’abord <b>Ouvrir dans Safari</b> (icône boussole, ou menu ⋯) : la petite fenêtre de ces applications ne propose pas « Sur l’écran d’accueil ».</li>
+    <li>Depuis <b>iPadOS / iOS 16.4</b>, <b>Chrome</b> et <b>Edge</b> le permettent aussi, avec leur propre bouton <b>Partager</b> <Icon name="share" size={14} /> (dans la barre d’adresse).</li>
+  </ul>
+);
+/** Après l'ajout sur iPhone / iPad : plein écran, connexion, hors ligne, données séparées de Safari. */
+export const AppleAfter = () => (
+  <div className="where-icon ios-after" data-testid="ios-after">
+    <b>Après l’ajout</b>
+    <ul className="small">
+      <li>Ouvrez toujours RESTO-1 depuis son <b>icône</b> : il s’affiche en plein écran, sans la barre de Safari.</li>
+      <li>L’application ajoutée a <b>ses propres données</b>, séparées de celles de Safari. La première fois, touchez <b>Relier cet appareil au cloud</b> pour retrouver les comptes et les données du restaurant, puis connectez-vous. Ensuite, la connexion reste sur l’iPad.</li>
+      <li>Elle <b>fonctionne hors connexion</b> (après une première ouverture avec Internet) ; les ventes partent au cloud au retour du réseau.</li>
+      <li>RESTO-1 demande à l’appareil de <b>garder ses données</b> (stockage persistant). Safari peut effacer les données d’un site non ouvert depuis 7 jours, pas celles d’une application de l’écran d’accueil.</li>
+    </ul>
+  </div>
+);
+
+export function HelpSteps({ kind }: { kind: InstallHelpKind }) {
+  if (kind === 'ipad') return (
+    <>
+      <ol className="ios-steps" data-device="ipad">
+        <Step n={1} shot={<IPadBar />}>
+          Dans <b>Safari</b>, touchez le bouton <b>Partager</b> <Icon name="share" size={16} /> (carré avec une flèche vers le haut), <b>en haut à droite</b>, à côté de la barre d’adresse. Pas de bouton visible ? Touchez <b>⋯</b> près de l’adresse, puis <b>Partager</b>.</Step>
+        <Step n={2} shot={<div className="ios-shot ios-menu"><span>Copier</span><span>Ajouter aux favoris</span><span className="on"><Icon name="addbox" size={20} /> Sur l’écran d’accueil</span></div>}>
+          Dans la liste qui s’ouvre, faites défiler et touchez <b>Sur l’écran d’accueil</b> <Icon name="addbox" size={16} />.</Step>
+        <Step n={3} shot={<div className="ios-shot ios-add"><img src="./icons/apple-touch-icon-180.png" alt="" /><span>RESTO-1</span><span className="ios-ok">Ajouter</span></div>}>
+          Laissez le nom <b>RESTO-1</b>. Sur iPadOS 17 et plus, laissez <b>activée</b> l’option <b>« Ouvrir en tant qu’app web »</b>. Touchez <b>Ajouter</b> en haut à droite.</Step>
+        <Step n={4} shot={<div className="ios-shot ios-home"><span className="ios-dots">● ● <b>●</b></span><img src="./icons/apple-touch-icon-180.png" alt="" /><span>RESTO-1</span></div>}>
+          Safari ne montre rien de spécial : l’icône est placée sur la <b>dernière page</b> de l’écran d’accueil. Balayez vers la gauche <b>jusqu’au bout</b> ; sinon, balayez vers le bas au milieu de l’écran et tapez <b>« RESTO »</b>.</Step>
+      </ol>
+      <AppleTips />
+      <AppleAfter />
+    </>
   );
-  if (kind === 'ios-other') return <p>Sur iPhone et iPad, l’installation se fait depuis <b>Safari</b> : ouvrez ce lien dans Safari, puis touchez <b>Partager</b> <Icon name="share" size={16} /> → <b>Sur l’écran d’accueil</b> → <b>Ajouter</b>.</p>;
+  if (kind === 'ios') return (
+    <>
+      <ol className="ios-steps" data-device="iphone">
+        <Step n={1} shot={<div className="ios-shot ios-bar"><Url /><span className="ios-btn on"><Icon name="share" size={22} /></span></div>}>
+          Dans <b>Safari</b>, touchez le bouton <b>Partager</b> <Icon name="share" size={16} /> (en bas de l’écran sur iPhone ; sinon touchez <b>⋯</b> puis <b>Partager</b>).</Step>
+        <Step n={2} shot={<div className="ios-shot ios-menu"><span>Copier</span><span className="on"><Icon name="addbox" size={20} /> Sur l’écran d’accueil</span><span>Ajouter aux favoris</span></div>}>
+          Faites défiler et touchez <b>Sur l’écran d’accueil</b> <Icon name="addbox" size={16} />.</Step>
+        <Step n={3} shot={<div className="ios-shot ios-add"><img src="./icons/apple-touch-icon-180.png" alt="" /><span>RESTO-1</span><span className="ios-ok">Ajouter</span></div>}>
+          Touchez <b>Ajouter</b> en haut à droite. L’icône RESTO-1 apparaît sur l’écran d’accueil : ouvrez toujours l’application depuis cette icône.</Step>
+      </ol>
+      <AppleTips />
+      <AppleAfter />
+    </>
+  );
+  if (kind === 'ios-other') return (
+    <>
+      <p data-testid="ios-other">Dans <b>Chrome</b> ou <b>Edge</b> (iPadOS / iOS 16.4 ou plus récent) : touchez le bouton <b>Partager</b> <Icon name="share" size={16} /> dans la barre d’adresse → <b>Sur l’écran d’accueil</b> → <b>Ajouter</b>. Avec un autre navigateur, ou si l’option n’apparaît pas, ouvrez ce lien dans <b>Safari</b> et faites pareil.</p>
+      <AppleTips />
+      <AppleAfter />
+    </>
+  );
   if (kind === 'android') return (
     <ol className="ios-steps">
       <Step n={1} shot={<div className="ios-shot ios-bar"><Url /><span className="ios-btn on"><Icon name="more" size={22} /></span></div>}>
@@ -108,11 +160,11 @@ function HelpSteps({ kind }: { kind: InstallHelpKind }) {
 /** Où se trouve l'icône une fois RESTO-1 installé. */
 function WhereIcon({ kind }: { kind: InstallHelpKind }) {
   const ua = navigator.userAgent;
-  const win = /Windows/.test(ua), mac = /Macintosh/.test(ua) && kind !== 'ios';
+  const win = /Windows/.test(ua), mac = /Macintosh/.test(ua) && kind !== 'ios' && kind !== 'ipad' && kind !== 'ios-other';
   return (
     <div className="where-icon" data-testid="install-where">
       <b>Après l’installation, où est l’icône ?</b>
-      {kind === 'ios' || kind === 'ios-other' ? <p>Sur l’<b>écran d’accueil</b>, à la dernière page (faites glisser vers la gauche). Sinon : glissez vers le bas au milieu de l’écran et tapez « RESTO ».</p>
+      {kind === 'ios' || kind === 'ipad' || kind === 'ios-other' ? <p>Sur la <b>dernière page</b> de l’<b>écran d’accueil</b> : balayez vers la gauche jusqu’au bout. Sinon : balayez vers le bas au milieu de l’écran et tapez « RESTO ».</p>
         : kind === 'android' ? <p>Sur l’<b>écran d’accueil</b> ; sinon dans la <b>liste des applications</b> (glissez vers le haut depuis le bas de l’écran) : touchez longuement l’icône RESTO-1 puis faites-la glisser sur l’écran d’accueil. Un message « Application installée » s’affiche en bas de l’écran quand c’est fini (parfois après 1 minute).</p>
         : mac ? <p>Dans le <b>Launchpad</b> et dans le Finder → <b>Applications</b> → <b>Applications Chrome</b>. Pour l’avoir sous la main : ouvrez RESTO-1, puis clic droit sur son icône dans le <b>Dock</b> → Options → <b>Garder dans le Dock</b>. Sur Mac, Chrome ne met pas d’icône sur le bureau.</p>
         : win ? <p>Sur le <b>bureau</b> et dans le menu <b>Démarrer</b> (tapez « RESTO-1 »). Si l’icône n’est pas sur le bureau : menu Démarrer → clic droit sur RESTO-1 → <b>Épingler à la barre des tâches</b>, ou ouvrez <b>chrome://apps</b>, clic droit sur RESTO-1 → <b>Créer des raccourcis…</b> → cochez <b>Bureau</b>.</p>
@@ -122,7 +174,7 @@ function WhereIcon({ kind }: { kind: InstallHelpKind }) {
 }
 
 export function InstallHelp({ onClose, where = false, kind = installHelpKind() }: { onClose: () => void; where?: boolean; kind?: InstallHelpKind }) {
-  const title = where ? 'RESTO-1 est installé' : kind === 'ios' || kind === 'ios-other' ? 'Installer sur iPhone ou iPad' : kind === 'android' ? 'Installer sur Android' : 'Installer sur cet ordinateur';
+  const title = where ? 'RESTO-1 est installé' : kind === 'ipad' ? 'Installer sur iPad' : kind === 'ios' ? 'Installer sur iPhone' : kind === 'ios-other' ? 'Installer sur iPhone ou iPad' : kind === 'android' ? 'Installer sur Android' : 'Installer sur cet ordinateur';
   return (
     <Sheet title={title} onClose={onClose}>
       <div data-testid="install-help" data-kind={kind}>{!where && <HelpSteps kind={kind} />}<WhereIcon kind={kind} /></div>

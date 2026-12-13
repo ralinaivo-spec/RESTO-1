@@ -4,6 +4,12 @@ export interface Release { version: string; date: string; items: string[] }
 
 export const CHANGELOG: Release[] = [
   {
+    version: '1.7.3', date: '2026-12-13', items: [
+      'iPad : l’aide d’installation reconnaît l’iPad (qui se présente comme un Mac) et montre les étapes Safari : bouton Partager en haut à droite → Sur l’écran d’accueil → Ajouter. Chrome et Edge aussi depuis iPadOS 16.4.',
+      'Icônes de l’écran d’accueil pour iPhone et iPad (180, 167 et 152 pixels, sans transparence). Après l’ajout : plein écran, hors connexion, données gardées ; rappel de relier l’appareil au cloud (données séparées de Safari).',
+    ],
+  },
+  {
     version: '1.7.2', date: '2026-12-13', items: [
       'Droits par rôle : Versements, Apports du propriétaire, Rapports, Résultat par menu, Paramètres, Utilisateurs et Rôles et l’export Excel complet sont réservés à l’Administrateur et au Super Administrateur (menu masqué et page « Accès réservé » si on tape l’adresse).',
       'Gérante et Vendeurs : achats et dépenses du jour et de la semaine seulement ; les charges du mois sont invisibles. Dans la Caisse du jour, elles apparaissent en une ligne « Sorties administration » : la caisse tombe toujours juste.',

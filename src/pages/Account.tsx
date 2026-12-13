@@ -4,7 +4,8 @@ import { hasPin, logout, regenerateRecoveryCode, roleOf, setPin, useCan, useCurr
 import { deviceCode } from '../lib/sales';
 import { setMeta, useMeta } from '../lib/db';
 import { SUPERADMIN_ROLE, perm } from '../lib/permissions';
-import { isStandalone, platform, promptInstall, useInstallState } from '../lib/install';
+import { installHelpKind, isStandalone, platform, promptInstall, useInstallState } from '../lib/install';
+import { HelpSteps } from '../ui/installBanner';
 import { Icon } from '../ui/icons';
 import { Card, Notice, PasswordInput, TextInput, toast, useAction } from '../ui/kit';
 import { ChangePasswordForm } from './Auth';
@@ -70,7 +71,7 @@ export function InstallCard() {
       {st.canPrompt ? (
         <button className="btn btn-primary" onClick={() => promptInstall()}><Icon name="download" /> Installer maintenant</button>
       ) : p === 'ios' ? (
-        <ol className="bullets"><li>Ouvrez cette page dans <b>Safari</b>.</li><li>Touchez le bouton <b>Partager</b> (carré avec une flèche vers le haut).</li><li>Choisissez <b>Sur l'écran d'accueil</b>, puis <b>Ajouter</b>.</li></ol>
+        <HelpSteps kind={installHelpKind()} />
       ) : p === 'android' ? (
         <ol className="bullets"><li>Ouvrez cette page dans <b>Chrome</b>.</li><li>Touchez le menu <b>⋮</b> en haut à droite.</li><li>Choisissez <b>Installer l'application</b> (ou <b>Ajouter à l'écran d'accueil</b>).</li></ol>
       ) : (

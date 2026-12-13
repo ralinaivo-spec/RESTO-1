@@ -1,5 +1,6 @@
 // Écrans hors session : premier lancement, connexion, mot de passe oublié, code de récupération,
 // verrouillage après inactivité, changement de mot de passe imposé.
+import { isStandalone, platform } from '../lib/install';
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { RESET_GRANT_MIN, checkPasswordStrength, checkUsername, changeOwnPassword, firstLaunchSetup, hasPin, login, logout, recoverWithCode, recoverWithEmailGrant, resetGrant, unlock, unlockWithPin, type User } from '../lib/auth';
 import { maskEmail, sendResetLink } from '../lib/emailReset';
@@ -74,6 +75,7 @@ export function SetupWizard({ onCreated }: { onCreated: (code: string) => void }
             <button className="btn btn-primary btn-lg" onClick={() => setStep(1)}>Commencer</button>
             <button className="btn btn-outline-brand" onClick={() => setStep(-1)}><Icon name="cloud" /> Relier cet appareil au cloud</button>
             <p className="small muted center">Pour un restaurant qui utilise déjà RESTO-1 sur un autre appareil.</p>
+            {platform() === 'ios' && isStandalone() && <Notice kind="info"><span data-testid="ios-separate-data">Sur iPad et iPhone, l’application ajoutée à l’écran d’accueil a ses propres données, séparées de celles de Safari. Si RESTO-1 est déjà utilisé dans Safari ou sur un autre appareil, touchez <b>Relier cet appareil au cloud</b> pour retrouver les comptes et les données, au lieu de « Commencer ».</span></Notice>}
             <button className="link" onClick={() => setStep(-2)}>Installer depuis un fichier de sauvegarde</button>
           </div>
         )}

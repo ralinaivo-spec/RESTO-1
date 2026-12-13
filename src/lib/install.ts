@@ -19,10 +19,10 @@ export function useInstallState() {
 export const isStandalone = () => window.matchMedia?.('(display-mode: standalone)').matches || (navigator as any).standalone === true;
 
 /** Aide à afficher selon l'appareil quand le navigateur n'ouvre pas lui-même sa fenêtre d'installation. */
-export type InstallHelpKind = 'ios' | 'ios-other' | 'android' | 'desktop' | 'mac-safari' | 'firefox';
+export type InstallHelpKind = 'ios' | 'ipad' | 'ios-other' | 'android' | 'desktop' | 'mac-safari' | 'firefox';
 export function installHelpKind(): InstallHelpKind {
   const ua = navigator.userAgent;
-  if (platform() === 'ios') return isIosSafari() ? 'ios' : 'ios-other';
+  if (platform() === 'ios') return !isIosSafari() ? 'ios-other' : isIPad() ? 'ipad' : 'ios';
   if (/Firefox\//.test(ua) && !/Android/.test(ua)) return 'firefox';
   if (platform() === 'android') return 'android';
   if (/Macintosh/.test(ua) && /Safari\//.test(ua) && !/Chrome\/|Chromium\/|Edg\//.test(ua)) return 'mac-safari';
@@ -32,9 +32,21 @@ export function installHelpKind(): InstallHelpKind {
 /** Safari sur iPhone/iPad (seul navigateur iOS qui sait ajouter une application à l'écran d'accueil de façon sûre). */
 export const isIosSafari = () => platform() === 'ios' && !/CriOS|FxiOS|EdgiOS|OPiOS/.test(navigator.userAgent);
 
+/**
+ * iPad. Depuis iPadOS 13, Safari se présente comme un Mac (« Macintosh », navigator.platform « MacIntel ») :
+ * on le reconnaît à son écran tactile (maxTouchPoints > 1), qu'aucun Mac n'a.
+ */
+export function isIPad(): boolean {
+  const ua = navigator.userAgent;
+  if (/iPhone|iPod/.test(ua)) return false;
+  if (/iPad/.test(ua)) return true;
+  const mac = /Macintosh/.test(ua) || navigator.platform === 'MacIntel';
+  return mac && (navigator.maxTouchPoints ?? 0) > 1;
+}
+
 export function platform(): 'ios' | 'android' | 'desktop' {
   const ua = navigator.userAgent;
-  if (/iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1)) return 'ios';
+  if (/iPhone|iPod/.test(ua) || isIPad()) return 'ios';
   if (/Android/.test(ua)) return 'android';
   return 'desktop';
 }

@@ -755,3 +755,11 @@ button.mm-cell.strong { font-weight: 800; }
 .cash-table .ct-static { padding-left: 6px; padding-right: 6px; min-height: 44px; align-items: center; }
 .cash-table .ct-static .ct-lock { color: var(--muted, #8a7f7a); font-size: .85em; margin-left: 6px; }
 .cash-table .ct-profit { padding-left: 6px; padding-right: 6px; border-top: 1px dashed var(--line); }
+/* 1.7.3 : aide iPad / iPhone */
+.ipad-bar .ios-btn.small { width: 28px; color: #8E8E93; font-size: 1.2rem; }
+.ios-tips { margin: 0 0 6px; padding-left: 18px; display: grid; gap: 6px; color: var(--muted, #6b625d); }
+.ios-after ul { margin: 6px 0 0; padding-left: 18px; display: grid; gap: 6px; }
+.ios-home { justify-content: flex-start; }
+.ios-home img { width: 44px; height: 44px; border-radius: 11px; }
+.ios-home .ios-dots { color: #b9b9c0; font-size: .7rem; letter-spacing: 2px; }
+.ios-home .ios-dots b { color: #111; }
