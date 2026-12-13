@@ -1,4 +1,5 @@
 // Paramètres : Société, Apparence, Imprimantes, Cloud et synchronisation, Sauvegardes, Outils, Système (comme TSENA-1).
+import { fmtWa, waNumber } from '../lib/dayReport';
 import { useEffect, useState } from 'react';
 import { audit, useCan } from '../lib/auth';
 import { setMeta, useMeta } from '../lib/db';
@@ -144,6 +145,8 @@ function CompanyTab({ d }: { d: D }) {
         <div className="stack">
           <TextInput label="Adresse" value={c.address ?? ''} onChange={(e) => d.set({ address: e.target.value })} placeholder="Ex. : Lot II A 12, Analakely, Antananarivo" />
           <TextInput label="Téléphone" value={c.phone ?? ''} onChange={(e) => d.set({ phone: e.target.value })} inputMode="tel" placeholder="034 00 000 00" />
+          <TextInput label="WhatsApp du patron (rapport du soir)" data-testid="boss-whatsapp" value={c.bossWhatsapp ?? ''} onChange={(e) => d.set({ bossWhatsapp: e.target.value })} inputMode="tel" placeholder="034 12 345 67"
+            hint={c.bossWhatsapp ? (waNumber(c.bossWhatsapp) ? `Le rapport du jour sera proposé vers ${fmtWa(waNumber(c.bossWhatsapp)!)} après chaque clôture de caisse.` : 'Numéro incomplet : ex. 034 12 345 67, ou +33 6 12 34 56 78 à l’étranger.') : 'Après chaque clôture de caisse, le rapport du jour est proposé à ce numéro WhatsApp.'} />
           <TextInput label="E-mail (facultatif)" value={c.email ?? ''} onChange={(e) => d.set({ email: e.target.value })} type="email" />
           <div className="grid2 tight">
             <TextInput label="NIF (facultatif)" value={c.nif ?? ''} onChange={(e) => d.set({ nif: e.target.value })} />

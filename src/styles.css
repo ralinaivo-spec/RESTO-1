@@ -743,3 +743,11 @@ button.mm-cell.strong { font-weight: 800; }
 .chip-check { display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); cursor: pointer; min-height: 36px; }
 .chip-check.on { border-color: var(--brand); background: var(--brand-soft, rgba(142,27,43,.08)); font-weight: 700; }
 .dest-group-save .input { flex: 1; min-width: 180px; }
+/* 1.7.1 : rapport du jour au patron par WhatsApp */
+.btn-wa { background: #1f8f4e; border-color: #1f8f4e; color: #fff; }
+.btn-wa:hover { background: #18773f; }
+.send-report .btn-wa { justify-content: center; min-height: 52px; font-size: 1.02rem; }
+.wa-bubble { background: #e7f8dc; color: #111b21; border-radius: 10px 10px 10px 2px; padding: 10px 12px; font-size: .92rem; line-height: 1.42; max-height: 46vh; overflow: auto; box-shadow: 0 1px 1px rgba(0,0,0,.08); font-family: "Segoe UI", Helvetica, Arial, sans-serif; }
+[data-theme="dark"] .wa-bubble { background: #005c4b; color: #e9edef; }
+.wa-bubble em { color: #54656f; font-size: .85em; }
+.wa-alt { text-align: center; }

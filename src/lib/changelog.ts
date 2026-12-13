@@ -4,6 +4,12 @@ export interface Release { version: string; date: string; items: string[] }
 
 export const CHANGELOG: Release[] = [
   {
+    version: '1.7.1', date: '2026-12-13', items: [
+      'Rapport du jour au patron par WhatsApp : juste après « Clôturer la caisse », un bouton ouvre WhatsApp avec le message déjà rédigé (ventes, encaissé, reste à encaisser, plats les plus vendus, mouvements de la caisse, solde, écart, bénéfice provisoire, qui a clôturé). Il suffit d’appuyer sur Envoyer.',
+      'Numéro WhatsApp du patron dans Paramètres › Société. « Renvoyer sur WhatsApp » sur une caisse déjà clôturée, « Copier le texte », « Partager » et PDF A4. Envoi noté au journal ; fonctionne hors connexion.',
+    ],
+  },
+  {
     version: '1.7.0', date: '2026-12-13', items: [
       'Résultat par menu : marge de chaque plat (ventes − achats directs − part des achats répartis), avec sous-totaux par type et contrôle automatique : le total est égal au bénéfice des Rapports.',
       'Achats et dépenses : destination facultative à trois niveaux (un plat précis, un type de menu ou Général) et rappel pour choisir l’imputation (jour, semaine, mois).',

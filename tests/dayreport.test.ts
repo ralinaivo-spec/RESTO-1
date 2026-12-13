@@ -1,0 +1,41 @@
+// Rapport du jour au patron (1.7.1) : numéro WhatsApp, texte du message, PDF A4.
+declare const process: { exit(code?: number): never };
+import { buildDayReport, dayReportPdf, dayReportText, waLink, waNumber } from '../src/lib/dayReport';
+import { daySummary } from '../src/lib/cash';
+import { buildReport } from '../src/lib/reports';
+let fail = 0;
+const ok = (c: boolean, m: string) => { console.log((c ? 'OK   ' : 'FAIL ') + m); if (!c) fail++; };
+const b = { createdAt: '', updatedAt: '' };
+const D = '2026-12-11';
+const L = (name: string, qty: number, p: number) => ({ itemId: name, typeId: 't', name, typeName: 'Vary sy laoka', qty, unitPrice: p, total: qty * p });
+const S = (id: string, lines: any[], x: any = {}) => ({ ...b, id, kind: 'sale', number: 'T-' + id, date: D, at: D + 'T09:00:00Z', lines, total: lines.reduce((s: number, l: any) => s + l.total, 0), payState: 'paid', ...x });
+const sales = [S('1', [L('Henakisoa', 3, 8000), L('Jus', 2, 2000)]), S('2', [L('Tilapia', 2, 10000)]), S('3', [L('Henakisoa', 1, 8000)], { payState: 'unpaid' }), S('4', [L('Ravitoto', 1, 6000)])];
+const E = (id: string, total: number, x: any = {}) => ({ ...b, id, flow: 'expense', date: D, time: '07:00', at: '', categoryId: 'c', categoryName: 'Viande', description: '', qty: 1, unit: '', unitPrice: total, total, imputation: 'day', paidBy: 'cash', ...x });
+const data: any = {
+  sales, expenses: [E('e1', 15000), E('e2', 3000, { flow: 'income', categoryName: 'Autres recettes' }), E('e3', 5000, { paidBy: 'owner' })],
+  payouts: [{ ...b, id: 'p', date: D, time: '18:00', at: '', amount: 10000, receivedBy: 'P', note: '' }],
+  contributions: [{ ...b, id: 'c', date: D, time: '08:00', at: '', amount: 20000, givenBy: 'M. Rakoto', note: '' }],
+  closings: [{ ...b, id: 'cl-' + D, date: D, status: 'closed', opening: 10000, counted: 60500, theoretical: 0, gap: 0, note: 'billet abîmé', closedAt: '2026-12-11T17:45:00.000Z', closedByName: 'Gérante Soa' }],
+};
+ok(waNumber('034 12 345 67') === '261341234567' && waNumber('+261 34 12 345 67') === '261341234567' && waNumber('341234567') === '261341234567' && waNumber('0033 6 12 34 56 78') === '33612345678' && waNumber('') === null && waNumber('034 12') === null, 'numéro WhatsApp : 034…, +261…, 9 chiffres, étranger ; numéro incomplet refusé');
+ok(waLink('261341234567', 'a b', false) === 'https://wa.me/261341234567?text=a%20b' && waLink('261341234567', 'a b', true) === 'whatsapp://send?phone=261341234567&text=a%20b', 'liens WhatsApp : application (téléphone, hors connexion) et wa.me (ordinateur)');
+const r = buildDayReport(D, data, 'Chez Fara');
+const t = dayReportText(r);
+const s = daySummary(D, data), rep = buildReport({ from: D, to: D }, data);
+const has = (x: string) => t.includes(x);
+ok(has('*Chez Fara · Rapport du vendredi 11/12/2026*'), 'titre : restaurant et date');
+ok(has('Ventes commandées : 62 000 Ar') && has('Encaissé : 54 000 Ar') && has('Reste à encaisser (1 ticket non payé) : 8 000 Ar') && has('Nombre de ventes : 4') && has('Montant moyen par vente : 15 500 Ar'), 'ventes : commandé, encaissé, reste à encaisser et tickets non payés, nombre et moyenne');
+ok(rep.cashed === 54000 && s.sales === 54000, 'encaissé : même montant que la Caisse du jour et les Rapports');
+ok(has('1. 4 × Henakisoa : 32 000 Ar') && has('2. 2 × Tilapia : 20 000 Ar') && has('3. 1 × Ravitoto : 6 000 Ar') && !has('Jus :'), '3 plats les plus vendus (quantité, montant)');
+ok(has('Achats et dépenses payés par la caisse : −15 000 Ar') && has('Recettes diverses : +3 000 Ar') && has('Apports du propriétaire : +20 000 Ar') && has('Versements au propriétaire : −10 000 Ar'), 'mouvements : dépenses caisse, recettes, apports, versements');
+ok(has(`Solde théorique : ${s.theoretical.toLocaleString('fr-FR').replace(/[\u202f\u00a0]/g, ' ')} Ar`) && s.theoretical === 10000 + 54000 + 3000 + 20000 - 15000 - 10000 && has('Argent compté : 60 500 Ar') && has('Écart : −1 500 Ar (manque)') && has('Remarque : billet abîmé'), 'caisse : solde théorique 62 000, compté, écart et remarque');
+ok(has(`*Bénéfice du jour (provisoire) : ${rep.result.toLocaleString('fr-FR').replace(/[\u202f\u00a0]/g, ' ')} Ar*`) && rep.result === 54000 + 3000 - 15000 - 5000, 'bénéfice du jour marqué provisoire (= Rapports : 37 000, dépense payée par le propriétaire comprise)');
+ok(/Caisse clôturée par Gérante Soa à \d\d:\d\d\./.test(t), 'qui a clôturé et à quelle heure');
+ok(!/[\u202f\u00a0]/.test(t), 'espaces normales (lisible dans WhatsApp)');
+const pdf = dayReportPdf(r);
+const str = String.fromCharCode(...pdf);
+const xref = Number(str.match(/startxref\n(\d+)/)![1]);
+ok(str.startsWith('%PDF-1.4') && str.endsWith('%%EOF') && str.slice(xref, xref + 4) === 'xref' && str.includes('(Ventes command\\351es)') && str.includes('/MediaBox [0 0 595 842]'), 'PDF A4 valide (accents, table des objets)');
+const offs = [...str.matchAll(/(\d{10}) 00000 n/g)].map((m) => Number(m[1]));
+ok(offs.length === 6 && offs.every((o, i) => str.slice(o).startsWith(`${i + 1} 0 obj`)), 'PDF : positions des objets exactes');
+process.exit(fail ? 1 : 0);

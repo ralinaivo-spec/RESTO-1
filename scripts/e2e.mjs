@@ -28,8 +28,8 @@ const ok = (c, m) => { console.log((c ? 'OK   ' : 'FAIL ') + m); if (!c) fail++;
 const N = (t) => t.replace(/[  ]/g, ' ');
 const shot = async (p, name) => { if (SHOTS) await p.screenshot({ path: join(SHOTS, name + '.png'), timeout: 15000, style: '.toast, .toasts { display: none !important; }' }).catch((e) => console.log('(capture ' + name + ' impossible : ' + e.message.split('\n')[0] + ')')); };
 const profile = mkdtempSync(join(tmpdir(), 'resto1-e2e-'));
-const open = async (viewport = { width: 1280, height: 860 }, dir = profile) => {
-  const ctx = await chromium.launchPersistentContext(dir, { executablePath: CHROME, viewport, timezoneId: 'Indian/Antananarivo', locale: 'fr-FR' });
+const open = async (viewport = { width: 1280, height: 860 }, dir = profile, extra = {}) => {
+  const ctx = await chromium.launchPersistentContext(dir, { executablePath: CHROME, viewport, timezoneId: 'Indian/Antananarivo', locale: 'fr-FR', ...extra });
   const p = ctx.pages()[0] ?? (await ctx.newPage());
   p.on('pageerror', (e) => { console.log('ERREUR PAGE', e.message); fail++; });
   if (process.env.DEBUG) p.on('console', (m) => console.log('console', m.type(), m.text().slice(0, 300)));
@@ -648,7 +648,7 @@ try {
   await p.getByLabel(/^Remarque/).fill('Erreur de monnaie');
   await p.getByRole('button', { name: /^Clôturer la caisse/ }).click();
   await p.getByRole('button', { name: 'Confirmer la clôture' }).click();
-  await p.getByText('Caisse clôturée').first().waitFor();
+  await p.getByText('Caisse clôturée').first().waitFor(); await p.getByTestId('send-report').waitFor({ timeout: 8000 }).then(() => p.keyboard.press('Escape')).catch(() => {}); await p.getByTestId('send-report').waitFor({ state: 'detached', timeout: 5000 }).catch(() => {});
   ok(N(await p.getByTestId('gap').innerText()) === '−1 000 Ar', 'caisse clôturée : écart de −1 000 Ar enregistré');
   await shot(p, '28-caisse-cloturee');
   // Caisse clôturée : plus de vente ni de versement ce jour
@@ -1996,7 +1996,7 @@ try {
     await shot(p, '80-cloture-alerte-non-payees');
     await p.getByTestId('close-unpaid').getByRole('checkbox').check();
     await confirmBtn.click();
-    await p.getByText('Caisse clôturée').first().waitFor();
+    await p.getByText('Caisse clôturée').first().waitFor(); await p.getByTestId('send-report').waitFor({ timeout: 8000 }).then(() => p.keyboard.press('Escape')).catch(() => {}); await p.getByTestId('send-report').waitFor({ state: 'detached', timeout: 5000 }).catch(() => {});
     const cl = await p.evaluate((t) => window.__resto1.get('closings', 'cl-' + t), today);
     ok(cl.status === 'closed' && cl.unpaidAtClose?.length === 1 && cl.unpaidAtClose[0].number === order2.number, 'clôture enregistrée avec la liste des ventes non payées');
     const au = await p.evaluate(() => window.__resto1.all('audit').filter((a) => a.action === 'cash.close').sort((a, b) => b.at.localeCompare(a.at))[0]);
@@ -2296,7 +2296,7 @@ try {
     await shot(p, '99-cloture-de-la-veille');
     if (await p.getByTestId('close-unpaid').isVisible().catch(() => false)) await p.getByTestId('close-unpaid').getByRole('checkbox').check();
     await p.getByRole('button', { name: 'Confirmer la clôture' }).click();
-    await p.getByText('Caisse clôturée').first().waitFor();
+    await p.getByText('Caisse clôturée').first().waitFor(); await p.getByTestId('send-report').waitFor({ timeout: 8000 }).then(() => p.keyboard.press('Escape')).catch(() => {}); await p.getByTestId('send-report').waitFor({ state: 'detached', timeout: 5000 }).catch(() => {});
     const clJ = await p.evaluate((j) => window.__resto1.get('closings', 'cl-' + j), J);
     ok(clJ.status === 'closed' && clJ.date === J && clJ.closedAt.slice(0, 10) >= T.slice(0, 8), `clôture enregistrée dans le compte du ${fr(J)}`);
     await p.waitForFunction(() => !document.querySelector('.toast'), null, { timeout: 10000 }).catch(() => {}); await p.evaluate(() => window.scrollTo(0, 0)); 
@@ -2806,6 +2806,108 @@ try {
     await p.evaluate(async () => { const R = window.__resto1; for (const e of R.all('expenses').filter((x) => (x.date === '2030-03-04' || x.date === '2030-03-11' || x.date === '2030-03-15') && !x.cancelOf)) await R.save('expenses', { ...e, id: 'annul-' + e.id, at: new Date().toISOString(), qty: -e.qty, total: -e.total, cancelOf: e.id, reason: 'test' }); for (const s of R.all('sales').filter((x) => x.id.startsWith('mm-s'))) await R.save('sales', { id: 'annul-' + s.id, kind: 'cancel', number: s.number, date: s.date, at: new Date().toISOString(), lines: s.lines.map((l) => ({ ...l, qty: -l.qty, total: -l.total })), total: -s.total, cancelOf: s.id, reason: 'test' }); });
     await A.ctx.close();
     await B.ctx.close();
+  }
+  // ---------- 40. Rapport du jour au patron par WhatsApp après la clôture ----------
+  {
+    const R0 = '2030-04-01';
+    let A = await open();
+    await A.ctx.grantPermissions(['clipboard-read', 'clipboard-write']);
+    await A.ctx.route(/https:\/\/(wa\.me|api\.whatsapp\.com)\/.*/, (r) => r.fulfill({ status: 200, contentType: 'text/html', body: '<title>WhatsApp</title>WhatsApp' }));
+    p = A.p;
+    await p.goto(URL_);
+    await loginAs('patron', 'Nouveau2026');
+    await p.getByRole('heading', { name: 'Bonjour Rado' }).waitFor();
+    await p.evaluate(async (D) => {
+      const R = window.__resto1;
+      const L = (id, name, typeId, typeName, qty, pr) => ({ itemId: id, typeId, name, typeName, qty, unitPrice: pr, total: qty * pr });
+      const H = (q) => L('mm-henak', 'Vorona sy henakisoa', 'mm-vl', 'VARY SY LAOKA', q, 8000), T = (q) => L('mm-tilap', 'Tilapia sauce', 'mm-vl', 'VARY SY LAOKA', q, 10000), J = (q) => L('mm-jus', 'Jus (exemple)', 'mm-bo', 'BOISSONS (exemple)', q, 2000);
+      const mk = (id, lines, x = {}) => ({ id, kind: 'sale', number: 'T-' + id, date: D, at: D + 'T09:00:00.000Z', lines, total: lines.reduce((s, l) => s + l.total, 0), sellerName: 'Soa', payState: 'paid', paidDate: D, paidAt: D + 'T09:05:00.000Z', ...x });
+      await R.save('sales', [mk('dr-1', [H(3), J(2)]), mk('dr-2', [T(2)]), mk('dr-3', [H(1)], { payState: 'unpaid', paidDate: undefined, paidAt: undefined })]);
+      await R.save('expenses', { id: 'dr-e1', flow: 'expense', date: D, time: '07:00', at: D + 'T04:00:00.000Z', categoryId: 'cat-viande', categoryName: 'Viande et volaille', description: 'viande', qty: 1, unit: 'kg', unitPrice: 15000, total: 15000, imputation: 'day', paidBy: 'cash' });
+      await R.save('contributions', { id: 'dr-c1', date: D, time: '08:00', at: D + 'T05:00:00.000Z', amount: 20000, givenBy: 'M. Rakoto (propriétaire)', note: '' });
+      await R.save('payouts', { id: 'dr-p1', date: D, time: '18:00', at: D + 'T15:00:00.000Z', amount: 10000, receivedBy: 'M. Rakoto', note: '' });
+      const c = R.get('settings', 'company'); if (c?.bossWhatsapp) await R.save('settings', { id: 'company', bossWhatsapp: '' });
+    }, R0);
+    await p.goto(URL_ + '#/caisse-du-jour?jour=' + R0);
+    await p.getByTestId('cash-table').waitFor();
+    const theo = N(await p.getByTestId('theoretical').innerText());
+    await p.getByLabel('Argent compté dans la caisse (Ar)').fill('58 000');
+    await p.getByLabel(/Remarque/).fill('pièces manquantes');
+    await p.getByRole('button', { name: 'Clôturer la caisse du 01/04/2030' }).click();
+    await p.locator('label.check input').check().catch(() => {});
+    await p.getByRole('button', { name: 'Confirmer la clôture' }).click();
+    await p.getByTestId('send-report').waitFor();
+    ok(N(await p.getByTestId('send-report').innerText()).includes('Clôture enregistrée') && await p.getByTestId('wa-no-number').isVisible() && await p.getByTestId('wa-help').innerText().then((t) => t.includes('ne permet pas l’envoi automatique')), 'après la clôture : l’écran d’envoi s’ouvre ; numéro du patron absent → message clair avec lien vers Paramètres ; aide « pas d’envoi automatique »');
+    await p.waitForFunction(() => !document.querySelector('.toast'), null, { timeout: 10000 }).catch(() => {});
+    await shot(p, '140-rapport-sans-numero');
+    await p.getByTestId('wa-no-number').getByRole('link').click();
+    await p.getByTestId('boss-whatsapp').fill('034 12 345 67');
+    ok(N(await p.locator('.field', { has: p.getByTestId('boss-whatsapp') }).innerText()).includes('+261 34 12 345 67'), 'Paramètres › Société : numéro WhatsApp du patron reconnu (+261 34 12 345 67)');
+    await p.getByRole('button', { name: 'Enregistrer', exact: true }).click();
+    await p.getByText('Paramètres enregistrés').first().waitFor();
+    await p.goto(URL_ + '#/caisse-du-jour?jour=' + R0);
+    await p.getByTestId('wa-resend').click();
+    await p.getByTestId('wa-send').waitFor();
+    const href = await p.getByTestId('wa-send').getAttribute('href');
+    const msg = decodeURIComponent(href.split('text=')[1]);
+    console.log(msg.split('\n').map((l) => '      | ' + l).join('\n'));
+    ok(href.startsWith('https://wa.me/261341234567?text='), 'ordinateur : lien WhatsApp (Web / Desktop) vers le patron, message déjà rédigé');
+    ok(msg.includes('*Chez Fara · Rapport du lundi 01/04/2030*') && msg.includes('Ventes commandées : 56 000 Ar') && msg.includes('Encaissé : 48 000 Ar') && msg.includes('Reste à encaisser (1 ticket non payé) : 8 000 Ar') && msg.includes('Nombre de ventes : 3') && msg.includes('Montant moyen par vente : 18 667 Ar'), 'message : restaurant, date, ventes commandées, encaissé, reste à encaisser, nombre et moyenne');
+    ok(msg.includes('1. 4 × Vorona sy henakisoa : 32 000 Ar') && msg.includes('2. 2 × Tilapia sauce : 20 000 Ar') && msg.includes('3. 2 × Jus (exemple) : 4 000 Ar'), 'message : 3 plats les plus vendus');
+    ok(msg.includes('Achats et dépenses payés par la caisse : −15 000 Ar') && msg.includes('Apports du propriétaire : +20 000 Ar') && msg.includes('Versements au propriétaire : −10 000 Ar') && msg.includes('Recettes diverses : 0 Ar'), 'message : dépenses, recettes, apports, versements');
+    ok(msg.includes(`Solde théorique : ${theo}`) && theo === '43 000 Ar' && msg.includes('Argent compté : 58 000 Ar') && msg.includes('Écart : +15 000 Ar (excédent)') && msg.includes('Remarque : pièces manquantes'), `message : solde théorique identique à la Caisse du jour (${theo}), compté, écart, remarque`);
+    ok(/Caisse clôturée par Rado Rakoto à \d\d:\d\d/.test(msg) && msg.includes('Bénéfice du jour (provisoire) : '), 'message : bénéfice provisoire, qui a clôturé et à quelle heure');
+    await shot(p, '141-rapport-whatsapp-ordinateur');
+    const [pop] = await Promise.all([p.waitForEvent('popup'), p.getByTestId('wa-send').click()]);
+    ok(pop.url().startsWith('https://wa.me/261341234567?text='), 'clic : WhatsApp s’ouvre avec le message');
+    await pop.close();
+    await p.getByTestId('wa-copy').click();
+    ok(await p.evaluate(() => navigator.clipboard.readText()) === msg, '« Copier le texte » : le message entier');
+    const [pdfDl] = await Promise.all([p.waitForEvent('download'), p.getByTestId('wa-pdf').click()]);
+    const pdfBytes = readFileSync(await pdfDl.path());
+    ok(pdfDl.suggestedFilename() === 'rapport-du-jour-2030-04-01.pdf' && pdfBytes.slice(0, 8).toString() === '%PDF-1.4' && pdfBytes.toString('latin1').includes('Vorona sy henakisoa'), 'PDF A4 du rapport du jour');
+    await p.keyboard.press('Escape');
+    await p.waitForFunction(() => window.__resto1.all('audit').filter((a) => a.action === 'report.whatsapp').length >= 3, null, { timeout: 8000 }).catch(() => {});
+    const au = await p.evaluate(() => window.__resto1.all('audit').filter((a) => a.action === 'report.whatsapp').map((a) => a.details).join('\n'));
+    console.log('      journal :', N(au).replace(/\n/g, ' | '));
+    ok(N(au).includes('Rapport du jour du 01/04/2030 envoyé sur WhatsApp au patron (+261 34 12 345 67)') && au.includes('copié') && au.includes('PDF A4 téléchargé'), 'journal : envoi WhatsApp, copie et PDF notés');
+    ok(await p.getByTestId('wa-resend-history').isVisible(), 'historique de la caisse : « Renvoyer sur WhatsApp »');
+    await p.goto(URL_ + '#/rapports');
+    await p.getByRole('radio', { name: 'Jour' }).click();
+    await p.getByLabel('Date', { exact: true }).fill(R0);
+    await p.getByTestId('r-result').waitFor();
+    const benef = N(await p.getByTestId('r-result').innerText());
+    ok(msg.includes(`Bénéfice du jour (provisoire) : ${benef}`), `bénéfice du message = Rapports du jour (${benef})`);
+    await A.ctx.close();
+    // Téléphone et tablette (même appareil, données locales) : l'application WhatsApp s'ouvre directement, même hors connexion
+    for (const [name, vp, ua, shotName] of [
+      ['téléphone', { width: 390, height: 844 }, 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Mobile Safari/537.36', '142-rapport-whatsapp-telephone'],
+      ['tablette', { width: 820, height: 1180 }, 'Mozilla/5.0 (iPad; CPU OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1', '143-rapport-whatsapp-tablette'],
+    ]) {
+      A = await open(vp, profile, { userAgent: ua, isMobile: true, hasTouch: true });
+      p = A.p;
+      await p.goto(URL_ + '#/caisse-du-jour?jour=' + R0);
+      if (await p.getByRole('button', { name: 'Se connecter' }).isVisible({ timeout: 4000 }).catch(() => false)) await loginAs('patron', 'Nouveau2026');
+      await p.goto(URL_ + '#/caisse-du-jour?jour=' + R0);
+      await p.getByTestId('cash-table').waitFor();
+      await A.ctx.setOffline(true);
+      await p.getByTestId('wa-resend').click();
+      const h2 = await p.getByTestId('wa-send').getAttribute('href');
+      ok(h2.startsWith('whatsapp://send?phone=261341234567&text=') && decodeURIComponent(h2.split('text=')[1]) === msg && await p.getByTestId('wa-web').isVisible(), `${name} hors connexion : l’application WhatsApp s’ouvre avec le même message (WhatsApp l’enverra au retour du réseau) ; WhatsApp Web en secours`);
+      await shot(p, shotName);
+      await p.getByTestId('wa-text').scrollIntoViewIfNeeded();
+      await shot(p, shotName + '-message');
+      await A.ctx.setOffline(false);
+      await A.ctx.close();
+    }
+    // Remise en état (rien n'est effacé : annulations)
+    A = await open(); p = A.p; await p.goto(URL_); await p.waitForFunction(() => !!window.__resto1, null, { timeout: 15000 });
+    await p.evaluate(async () => { const R = window.__resto1; const now = new Date().toISOString();
+      for (const s of R.all('sales').filter((x) => x.id.startsWith('dr-'))) await R.save('sales', { id: 'annul-' + s.id, kind: 'cancel', number: s.number, date: s.date, at: now, lines: s.lines.map((l) => ({ ...l, qty: -l.qty, total: -l.total })), total: -s.total, cancelOf: s.id, reason: 'test' });
+      const e = R.get('expenses', 'dr-e1'); await R.save('expenses', { ...e, id: 'annul-dr-e1', at: now, qty: -e.qty, total: -e.total, cancelOf: e.id, reason: 'test' });
+      await R.save('contributions', { id: 'annul-dr-c1', date: '2030-04-01', time: '08:00', at: now, amount: -20000, givenBy: 'M. Rakoto (propriétaire)', note: '', cancelOf: 'dr-c1', reason: 'test' });
+      await R.save('payouts', { id: 'annul-dr-p1', date: '2030-04-01', time: '18:00', at: now, amount: -10000, receivedBy: 'M. Rakoto', note: '', cancelOf: 'dr-p1', reason: 'test' }); });
+    await A.ctx.close();
   }
 } catch (e) {
   console.log('FAIL ' + (e?.message ?? e)); fail++;

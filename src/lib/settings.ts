@@ -26,6 +26,8 @@ export interface Company extends BaseRecord {
   autoLockMinutes: number; // 0 = jamais
   ticket: TicketSettings;
   reportFooter?: string;
+  /** WhatsApp du patron : reçoit le rapport du jour après la clôture de caisse (1.7.1). */
+  bossWhatsapp?: string;
 }
 
 const SEED_TIME = '2000-01-01T00:00:00.000Z';

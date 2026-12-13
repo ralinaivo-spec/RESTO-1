@@ -16,6 +16,7 @@ import { Badge, Card, Notice, Sheet, TextInput, download, toast, useAction } fro
 import { PeriodPicker, usePeriod } from '../ui/period';
 import { PrintDialog } from '../ui/print';
 import { MoneyField } from './Menus';
+import { SendReportSheet } from './DayReport';
 import { CashDetailSheet } from './CashDetail';
 
 function useData() {
@@ -52,6 +53,7 @@ export function DayCashPage() {
   const [detail, setDetail] = useState<CashDetailKind | null>(null);
   const kinds: CashDetailKind[] = ['opening', 'sales', 'income', 'contributions', 'purchases', 'charges', 'payouts'];
   const [contributing, setContributing] = useState(false);
+  const [sendFor, setSendFor] = useState<{ date: string; just: boolean } | null>(null);
   // Charges de la semaine / du mois payées ce jour : l'argent sort en entier aujourd'hui, la charge est répartie dans les résultats.
   const spreadKinds = new Set(d.expenses.filter((e) => e.flow === 'expense' && e.paidBy === 'cash' && e.date === date && e.imputation !== 'day').map((e) => e.imputation));
   const spread = spreadKinds.size ? `Sorti en entier aujourd’hui · charge répartie sur ${[spreadKinds.has('week') ? 'la semaine' : '', spreadKinds.has('month') ? 'le mois' : ''].filter(Boolean).join(' et ')} dans les résultats` : '';
@@ -107,6 +109,7 @@ export function DayCashPage() {
           <div className="row-end">
             {open && can('cash.contribution') && <button className="btn btn-ghost" data-testid="add-contribution" onClick={() => setContributing(true)}><Icon name="wallet" /> Apport du propriétaire</button>}
             {can(perm('cash', 'print')) && <button className="btn btn-ghost" onClick={() => setPrint(true)}><Icon name="printer" /> Imprimer</button>}
+            {!open && <button className="btn btn-ghost btn-wa-ghost" data-testid="wa-resend" onClick={() => setSendFor({ date, just: false })}><Icon name="send" /> Renvoyer sur WhatsApp</button>}
             {!open && can('cash.reopen') && <button className="btn btn-ghost" onClick={() => setReopen(true)}>Rouvrir la caisse</button>}
           </div>
         </Card>
@@ -122,12 +125,13 @@ export function DayCashPage() {
       </div>
       {cl?.history?.length ? (
         <Card title="Historique de cette caisse">
-          <div className="list">{cl.history.slice().reverse().map((h, i) => <div key={i} className="list-item static"><div className="li-main"><div className="li-title">{{ close: 'Clôture', reopen: 'Réouverture', opening: 'Fonds de caisse' }[h.action]}</div><div className="li-sub">{frDateTime(h.at)} · {h.byName} · {h.detail}</div></div></div>)}</div>
+          <div className="list">{cl.history.slice().reverse().map((h, i) => <div key={i} className="list-item static"><div className="li-main"><div className="li-title">{{ close: 'Clôture', reopen: 'Réouverture', opening: 'Fonds de caisse' }[h.action]}</div><div className="li-sub">{frDateTime(h.at)} · {h.byName} · {h.detail}</div></div>{h.action === 'close' && !open && i === cl.history!.length - 1 - cl.history!.map((x) => x.action).lastIndexOf('close') && <button type="button" className="btn btn-ghost btn-sm" data-testid="wa-resend-history" onClick={() => setSendFor({ date, just: false })}><Icon name="send" /> Renvoyer sur WhatsApp</button>}</div>)}</div>
         </Card>
       ) : null}
       {contributing && <ContributionForm date={date} names={[...new Set((d.contributions ?? []).map((x) => x.givenBy))]} onClose={() => setContributing(false)} />}
       {detail && <CashDetailSheet detail={cashDetail(detail, date, d, s)} date={date} sales={d.sales} onClose={() => setDetail(null)} />}
-      {confirm && <CloseSheet date={date} counted={counted!} note={note} s={s} onClose={() => setConfirm(false)} onDone={() => { setConfirm(false); setCounted(null); setNote(''); }} />}
+      {confirm && <CloseSheet date={date} counted={counted!} note={note} s={s} onClose={() => setConfirm(false)} onDone={() => { setConfirm(false); setCounted(null); setNote(''); setSendFor({ date, just: true }); }} />}
+      {sendFor && <SendReportSheet date={sendFor.date} data={d} justClosed={sendFor.just} onClose={() => setSendFor(null)} />}
       {reopen && <ReopenSheet date={date} onClose={() => setReopen(false)} />}
       {editOpening && <OpeningSheet date={date} current={s.opening} onClose={() => setEditOpening(false)} />}
       {print && <PrintDialog title="Imprimer la caisse du jour" docs={[{ key: 'z', label: 'Caisse du jour', build: doc }]} onClose={() => setPrint(false)} />}

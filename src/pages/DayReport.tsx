@@ -1,0 +1,80 @@
+// Envoi du rapport du jour au patron par WhatsApp, juste après la clôture de caisse (ou plus tard : « Renvoyer »).
+// WhatsApp n'autorise pas l'envoi automatique : le message s'ouvre déjà rédigé, il reste à appuyer sur Envoyer.
+import { Fragment, useMemo } from 'react';
+import { audit } from '../lib/auth';
+import type { CashData } from '../lib/cash';
+import { buildDayReport, dayReportPdf, dayReportText, fmtWa, waLink, waNumber } from '../lib/dayReport';
+import type { ReportData } from '../lib/reports';
+import { useCompany } from '../lib/settings';
+import { Icon } from '../ui/icons';
+import { Notice, Sheet, toast } from '../ui/kit';
+
+const fr = (d: string) => d.split('-').reverse().join('/');
+/** Téléphone ou tablette : on ouvre directement l'application WhatsApp (fonctionne aussi sans réseau). */
+export const isMobileDevice = () => /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent));
+
+/** Aperçu du message comme dans WhatsApp (*gras*, _italique_). */
+function WaText({ text }: { text: string }) {
+  return (
+    <div className="wa-bubble" data-testid="wa-text">
+      {text.split('\n').map((l, i) => (
+        <Fragment key={i}>{l === '' ? <br /> : <div>{l.split(/(\*[^*]+\*|_[^_]+_)/).map((p, k) => p.startsWith('*') && p.endsWith('*') && p.length > 2 ? <strong key={k}>{p.slice(1, -1)}</strong> : p.startsWith('_') && p.endsWith('_') && p.length > 2 ? <em key={k}>{p.slice(1, -1)}</em> : p)}</div>}</Fragment>
+      ))}
+    </div>
+  );
+}
+
+export function SendReportSheet({ date, data, justClosed, onClose }: { date: string; data: ReportData & CashData; justClosed?: boolean; onClose: () => void }) {
+  const c = useCompany();
+  const num = waNumber(c.bossWhatsapp);
+  const r = useMemo(() => buildDayReport(date, data, c.name, c.currency), [date, data, c.name, c.currency]);
+  const text = dayReportText(r, c.currency);
+  const mobile = isMobileDevice();
+  const file = `rapport-du-jour-${date}.pdf`;
+  const pdf = () => new File([dayReportPdf(r, c.currency) as BlobPart], file, { type: 'application/pdf' });
+  const canShare = typeof navigator.share === 'function';
+  const canShareFile = canShare && (() => { try { return !!navigator.canShare?.({ files: [pdf()] }); } catch { return false; } })();
+  const note = (how: string) => audit('report.whatsapp', `Rapport du jour du ${fr(date)} ${how}`, 'low').catch(() => {});
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(text); }
+    catch { const t = document.createElement('textarea'); t.value = text; document.body.appendChild(t); t.select(); document.execCommand('copy'); t.remove(); }
+    toast('Texte copié : collez-le dans WhatsApp');
+    note('copié (à coller dans WhatsApp)');
+  };
+  const share = async (withPdf: boolean) => {
+    try {
+      await navigator.share(withPdf ? { title: r.title, text, files: [pdf()] } : { title: r.title, text });
+      note(withPdf ? 'partagé avec le PDF A4' : 'partagé');
+    } catch (e: any) { if (e?.name !== 'AbortError') toast('Partage impossible sur cet appareil : utilisez « Copier le texte ».', 'error'); }
+  };
+  const download = () => {
+    const a = document.createElement('a'); a.href = URL.createObjectURL(pdf()); a.download = file; document.body.appendChild(a); a.click(); a.remove();
+    note('PDF A4 téléchargé');
+  };
+  return (
+    <Sheet title={justClosed ? `Caisse du ${fr(date)} clôturée` : `Rapport du ${fr(date)} pour le patron`} onClose={onClose}>
+      <div className="stack send-report" data-testid="send-report">
+        {justClosed && <Notice kind="ok"><span>Clôture enregistrée. Envoyez maintenant le rapport du jour au patron.</span></Notice>}
+        {!num && <Notice kind="error"><span data-testid="wa-no-number">Le numéro WhatsApp du patron n’est pas renseigné.{' '}<a className="link inline" href="#/parametres/societe" onClick={onClose}>Le saisir dans Paramètres › Société</a>. En attendant, vous pouvez copier le texte ou le partager.</span></Notice>}
+        {num ? (
+          <a className="btn btn-primary btn-wa btn-lg" data-testid="wa-send" href={waLink(num, text, mobile)} target={mobile ? undefined : '_blank'} rel="noreferrer" onClick={() => note(`envoyé sur WhatsApp au patron (${fmtWa(num)})`)}>
+            <Icon name="send" /> Envoyer le rapport au patron sur WhatsApp
+          </a>
+        ) : null}
+        {num && <div className="small muted wa-alt">Au patron : <strong data-testid="wa-number">{fmtWa(num)}</strong> ·{' '}
+          {mobile ? <a className="link inline" data-testid="wa-web" href={waLink(num, text, false)} target="_blank" rel="noreferrer" onClick={() => note(`envoyé sur WhatsApp Web au patron (${fmtWa(num)})`)}>ouvrir avec WhatsApp Web</a>
+            : <a className="link inline" data-testid="wa-desktop" href={waLink(num, text, true)} onClick={() => note(`envoyé sur WhatsApp Desktop au patron (${fmtWa(num)})`)}>ouvrir avec l’application WhatsApp de l’ordinateur</a>}</div>}
+        <p className="small muted" data-testid="wa-help">WhatsApp ne permet pas l’envoi automatique : le message s’ouvre <strong>déjà rédigé</strong>, il suffit d’appuyer sur <strong>Envoyer</strong>. Sans réseau, WhatsApp garde le message et l’envoie au retour de la connexion.</p>
+        <WaText text={text} />
+        <div className="row-wrap">
+          <button type="button" className="btn btn-ghost" data-testid="wa-copy" onClick={copy}><Icon name="list" /> Copier le texte</button>
+          {canShare && <button type="button" className="btn btn-ghost" data-testid="wa-share" onClick={() => share(false)}><Icon name="share" /> Partager</button>}
+          {canShareFile && <button type="button" className="btn btn-ghost" data-testid="wa-share-pdf" onClick={() => share(true)}><Icon name="share" /> Partager avec le PDF A4</button>}
+          <button type="button" className="btn btn-ghost" data-testid="wa-pdf" onClick={download}><Icon name="download" /> PDF A4</button>
+        </div>
+        {!canShare && <p className="small muted">« Partager » (feuille de partage du téléphone) n’est pas disponible sur cet appareil : utilisez « Copier le texte » ou le PDF.</p>}
+        <div className="row-end"><button type="button" className="btn btn-ghost" onClick={onClose}>Fermer</button></div>
+      </div>
+    </Sheet>
+  );
+}
