@@ -4,6 +4,13 @@ export interface Release { version: string; date: string; items: string[] }
 
 export const CHANGELOG: Release[] = [
   {
+    version: '1.6.4', date: '2026-12-13', items: [
+      'Caisse du jour : chaque ligne s’ouvre sur son détail dans une petite fenêtre (fonds de caisse, ventes encaissées, recettes, achats, charges, versements, solde théorique).',
+      'Ventes encaissées : tickets avec heure de commande, heure et auteur de l’encaissement, serveur et plats ; total par plat ; un ticket s’ouvre et se réimprime.',
+      'Même détail pour les ventes encaissées plus tard et les ventes non payées du jour. Total en bas, bouton Imprimer, « Aucun mouvement » si la ligne est à 0. Lecture seule.',
+    ],
+  },
+  {
     version: '1.6.3', date: '2026-12-12', items: [
       'Une vente et son encaissement appartiennent toujours au jour de la commande : une commande du 11 réglée le 12 compte dans la caisse, le chiffre d’affaires, la clôture et les rapports du 11. L’heure réelle du paiement et la personne qui a encaissé restent notées.',
       'Caisse du jour : date de la caisse affichée en grand ; la clôture porte sur le jour choisi, même si elle est faite le lendemain.',

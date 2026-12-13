@@ -2337,6 +2337,112 @@ try {
     await A.ctx.close();
     await B.ctx.close();
   }
+  // ---------- 37. Caisse du jour : chaque ligne s'ouvre sur son détail (lecture seule) ----------
+  {
+    const A = await open();
+    p = A.p;
+    await p.goto(URL_);
+    await loginAs('patron', 'Nouveau2026');
+    await p.getByRole('heading', { name: 'Bonjour Rado' }).waitFor();
+    const D = await p.evaluate(() => { const d = new Date(); d.setDate(d.getDate() - 20); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; });
+    const frD = D.split('-').reverse().join('/');
+    const ids = await p.evaluate(async (D) => {
+      const R = window.__resto1; const k = 'det-' + Date.now();
+      const L = (name, qty, price) => ({ itemId: 'x-' + name, typeId: 'x', name, typeName: 'Plat', qty, unitPrice: price, total: qty * price });
+      const at = (h) => new Date(`${D}T${h}:00+03:00`).toISOString();
+      await R.save('closings', { id: 'cl-' + D, date: D, status: 'open', opening: 20000, history: [{ at: at('07:30'), byName: 'Rado Rakoto', action: 'opening', detail: 'Fonds de caisse : 20 000 Ar' }] });
+      await R.save('sales', [
+        { id: k + '-1', kind: 'sale', number: 'T-000101', date: D, at: at('11:05'), payState: 'paid', paidAt: at('11:40'), paidDate: D, paidByName: 'Soa Caissière', sellerName: 'Tiana Serveur', lines: [L('Henakisoa', 2, 4000), L('Nem', 2, 500)], total: 9000 },
+        { id: k + '-2', kind: 'sale', number: 'P-000102', date: D, at: at('12:10'), payState: 'paid', paidAt: at('12:10'), paidDate: D, paidByName: 'Rado Rakoto', sellerName: 'Rado Rakoto', lines: [L('Henakisoa', 1, 4000)], total: 4000 },
+        { id: k + '-3', kind: 'sale', number: 'P-000103', date: D, at: at('19:00'), payState: 'unpaid', sellerName: 'Tiana Serveur', lines: [L('Nem', 4, 500)], total: 2000 },
+      ]);
+      await R.save('expenses', [
+        { id: k + '-e1', flow: 'expense', date: D, time: '08:15', at: at('08:15'), categoryId: 'cat-viande', categoryName: 'Viande et volaille', description: 'Poulet du marché', qty: 2, unit: 'kg', unitPrice: 12500, total: 25000, imputation: 'day', paidBy: 'cash', byName: 'Soa Caissière' },
+        { id: k + '-e2', flow: 'income', date: D, time: '15:00', at: at('15:00'), categoryId: 'cat-recette-divers', categoryName: 'Autres recettes', description: 'Vente de bouteilles vides', qty: 1, unit: '', unitPrice: 3000, total: 3000, imputation: 'day', paidBy: 'cash', byName: 'Rado Rakoto' },
+      ]);
+      await R.save('payouts', { id: k + '-v1', date: D, time: '18:00', at: at('18:00'), amount: 5000, receivedBy: 'Propriétaire', note: 'Versement du soir', byName: 'Rado Rakoto' });
+      return k;
+    }, D);
+    const snap = () => p.evaluate(() => JSON.stringify(['sales', 'expenses', 'payouts', 'closings'].map((t) => window.__resto1.all(t).map((r) => [r.id, r.updatedAt]).sort())));
+    const before = await snap();
+    await p.goto(URL_ + `#/caisse-du-jour?jour=${D}`);
+    await p.getByTestId('cash-table').waitFor();
+    const th = N(await p.getByTestId('theoretical').innerText());
+    ok(th === '6 000 Ar', `caisse du ${frD} : solde théorique 20 000 + 13 000 + 3 000 − 25 000 − 5 000 = ${th}`);
+    const openDet = async (k) => { await p.getByTestId('ct-' + k).click(); await p.getByTestId('cash-detail').waitFor(); return N(await p.getByTestId('cash-detail').innerText()); };
+    const close = async (how) => {
+      if (how === 'esc') await p.keyboard.press('Escape');
+      else if (how === 'x') await p.getByRole('dialog').getByRole('button', { name: 'Fermer' }).first().click();
+      else await p.mouse.click(5, 5);
+      await p.getByTestId('cash-detail').waitFor({ state: 'detached' });
+    };
+    // Ventes encaissées
+    const ds = await openDet('sales');
+    ok(ds.includes('T-000101 · commande 11:05') && ds.includes('encaissé à 11:40 par Soa Caissière') && ds.includes('serveur : Tiana Serveur') && ds.includes('2 × Henakisoa, 2 × Nem') && ds.includes('P-000102') && !ds.includes('P-000103'),
+      'Ventes encaissées : tickets avec lettre, heure de commande, encaissement (heure, auteur), serveur, ce qui a été vendu ; pas la commande non payée');
+    const bi = N(await p.getByTestId('cash-detail-byitem').innerText());
+    ok(bi.includes('3 × Henakisoa') && bi.includes('12 000 Ar') && bi.includes('2 × Nem') && N(await p.getByTestId('cash-detail-total').innerText()).includes('13 000 Ar'), 'total par plat (3 × Henakisoa 12 000 Ar, 2 × Nem) et total en bas 13 000 Ar');
+    await shot(p, '110-detail-ventes-ordinateur');
+    await p.getByTestId('cash-detail-item').filter({ hasText: 'T-000101' }).click();
+    await p.getByTestId('cash-ticket').waitFor();
+    ok(N(await p.locator('.ticket .tk-row.huge').first().innerText()).trim() === 'N° T-101', 'un ticket s’ouvre (N° T-101)');
+    await p.getByTestId('cash-ticket-reprint').click();
+    ok(await p.getByRole('dialog', { name: 'Réimprimer (duplicata)' }).isVisible(), 'bouton Réimprimer : fenêtre d’impression du duplicata');
+    await shot(p, '111-detail-ticket-reimprimer');
+    await p.getByRole('dialog', { name: 'Réimprimer (duplicata)' }).getByRole('button', { name: 'Fermer' }).first().click();
+    await p.getByRole('button', { name: 'Retour au détail' }).click();
+    await p.getByTestId('cash-detail').waitFor();
+    await close('esc');
+    ok(true, 'fermeture par Échap');
+    // Fonds de caisse
+    const dop = await openDet('opening');
+    ok(dop.includes('Fonds de caisse saisi') && dop.includes('par Rado Rakoto le ' + frD + ' à 07:30') && dop.includes('20 000 Ar'), 'Fonds de caisse : qui l’a saisi et quand');
+    await close('x');
+    ok(true, 'fermeture par la croix');
+    // Achats du jour
+    const dpu = await openDet('purchases');
+    ok(dpu.includes('Poulet du marché') && dpu.includes('Viande et volaille') && dpu.includes('08:15') && dpu.includes('saisi par Soa Caissière') && dpu.includes('−25 000 Ar') && dpu.includes('justificatif : aucun'), 'Achats du jour : libellé, catégorie, heure, auteur, montant, justificatif');
+    await close('outside');
+    ok(true, 'fermeture en touchant à côté');
+    const din = await openDet('income');
+    ok(din.includes('Vente de bouteilles vides') && din.includes('Autres recettes') && din.includes('+3 000 Ar'), 'Recettes diverses : liste');
+    await close('esc');
+    const dch = await openDet('charges');
+    ok(await p.getByTestId('cash-detail-empty').isVisible() && dch.includes('Aucun mouvement'), 'ligne à 0 Ar : « Aucun mouvement »');
+    await close('esc');
+    const dpa = await openDet('payouts');
+    ok(dpa.includes('Versement à Propriétaire') && dpa.includes(frD + ' 18:00') && dpa.includes('saisi par Rado Rakoto') && dpa.includes('−5 000 Ar'), 'Versements : date, montant, qui');
+    await close('esc');
+    const dth = await openDet('theoretical');
+    ok(dth.includes('Fonds de caisse (début de journée)') && dth.includes('+ Ventes encaissées') && dth.includes('− Achats du jour payés par la caisse') && N(await p.getByTestId('cash-detail-total').innerText()).includes('6 000 Ar'), 'Solde théorique : calcul ligne par ligne');
+    await shot(p, '112-detail-solde-theorique');
+    await p.getByTestId('cash-detail-print').click();
+    ok(await p.getByRole('dialog', { name: /^Imprimer : Solde théorique/ }).isVisible(), 'bouton Imprimer dans la fenêtre de détail');
+    await p.keyboard.press('Escape'); await p.waitForTimeout(200);
+    if (await p.getByTestId('cash-detail').isVisible().catch(() => false)) await close('esc');
+    // Ventes non payées du jour
+    await p.getByTestId('ct-unpaid').click();
+    await p.getByTestId('cash-detail').waitFor();
+    const du = N(await p.getByTestId('cash-detail').innerText());
+    ok(du.includes('P-000103') && du.includes('non payée') && du.includes('4 × Nem') && N(await p.getByTestId('cash-detail-total').innerText()).includes('2 000 Ar'), 'Ventes non payées du jour : liste et reste à encaisser');
+    await close('esc');
+    // Tablette et téléphone
+    for (const [vp, tag] of [[{ width: 820, height: 1180 }, '113-detail-ventes-tablette'], [{ width: 390, height: 844 }, '114-detail-ventes-telephone']]) {
+      await p.setViewportSize(vp);
+      await p.getByTestId('ct-sales').scrollIntoViewIfNeeded();
+      await p.getByTestId('ct-sales').click();
+      await p.getByTestId('cash-detail').waitFor();
+      const box = await p.getByRole('dialog').boundingBox();
+      ok(box.width <= vp.width + 1 && await p.getByTestId('cash-detail-total').isVisible() && await p.getByTestId('cash-detail-print').isVisible(), `${vp.width < 500 ? 'téléphone' : 'tablette'} : fenêtre lisible, total et Imprimer visibles`);
+      await shot(p, tag);
+      await close('esc');
+    }
+    await p.setViewportSize({ width: 1280, height: 860 });
+    ok(await snap() === before, 'lecture seule : aucune donnée modifiée par les fenêtres de détail');
+    // Remise en état (rien n'est effacé : annulations)
+    await p.evaluate(async ([D, k]) => { const R = window.__resto1; for (const n of ['1', '2', '3']) { const s = R.get('sales', k + '-' + n); await R.save('sales', { id: 'annul-' + s.id, kind: 'cancel', number: s.number, date: s.date, at: new Date().toISOString(), lines: s.lines.map((l) => ({ ...l, qty: -l.qty, total: -l.total })), total: -s.total, cancelOf: s.id, reason: 'test', authorizedByName: 'Rado Rakoto' }); } }, [D, ids]);
+    await A.ctx.close();
+  }
 } catch (e) {
   console.log('FAIL ' + (e?.message ?? e)); fail++;
 } finally {

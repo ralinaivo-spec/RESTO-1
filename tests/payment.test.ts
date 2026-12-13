@@ -1,7 +1,7 @@
 // Suivi du paiement (1.6.0) : commande non payée, encaissement, caisse du jour, rapports, recherche de ticket, fusion.
 declare const process: { exit(code?: number): never };
 import { cashDateOf, cashedIn, findByNumber, isPaid, recap, unpaidSales, type Sale } from '../src/lib/sales';
-import { daySummary, pendingDays, weekSummary } from '../src/lib/cash';
+import { cashDetail, daySummary, pendingDays, weekSummary } from '../src/lib/cash';
 import { buildReport } from '../src/lib/reports';
 import { computeNotifications } from '../src/lib/notify';
 import { mergeRecords, stampWrite } from '../src/lib/merge';
@@ -38,6 +38,10 @@ ok(ds2.sales === 0 && ds2.paidForOtherDays.length === 1, 'caisse du 12 : 0 ; arg
 const pd = pendingDays(D2, sales, []);
 ok(pd.unpaid.length === 1 && pd.unpaid[0].date === D && pd.unpaid[0].total === 8000 && pd.unclosed.join() === D, 'ouverture le 12 : 1 vente non payée du 11 et caisse du 11 non clôturée signalées');
 ok(pendingDays(D2, sales, [{ id: 'cl-' + D, date: D, status: 'closed' } as any]).unclosed.length === 0 && pendingDays(D, sales, []).unpaid.length === 0, 'caisse du 11 clôturée : plus signalée ; le jour même : rien des jours précédents');
+const det = cashDetail('sales', D, data);
+ok(det.items.length === 3 && det.total === 12000 && det.byItem!.reduce((a, b) => a + b.total, 0) === 12000 && det.items.every((x) => x.saleId), 'détail « Ventes encaissées » : 3 tickets, total 12 000 = somme par plat');
+ok(cashDetail('charges', D, data).empty && cashDetail('theoretical', D, data).items.length === 6 && cashDetail('theoretical', D, data).total === ds.theoretical, 'détail : ligne vide « Aucun mouvement », solde théorique en 6 lignes');
+ok(cashDetail('unpaid', D, data).total === 8000 && cashDetail('paidLater', D, data).items[0].sub.includes('encaissé le 12/12/2026'), 'détail : non payées (8 000), encaissée plus tard (le 12/12)');
 ok(weekSummary(D, data).sales === 12000, 'semaine : 12 000 encaissés (non payées exclues)');
 const rep = buildReport({ from: D, to: D2 } as any, data);
 ok(rep.ordered === 20000 && rep.cashed === 12000 && rep.toCollect === 8000, 'rapport : commandé 20 000, encaissé 12 000, reste à encaisser 8 000');

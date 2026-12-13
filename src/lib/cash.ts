@@ -211,3 +211,74 @@ export function pendingDays(today: string, sales: Sale[], closings: Closing[], d
   return { unpaid: [...unpaid.values()].sort((a, b) => a.date.localeCompare(b.date)), unclosed };
 }
 const addDaysIso = (d: string, n: number) => { const x = new Date(d + 'T12:00:00'); x.setDate(x.getDate() + n); return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`; };
+
+// ---------- Détail d'une ligne de la Caisse du jour (lecture seule) ----------
+export type CashDetailKind = 'opening' | 'sales' | 'income' | 'purchases' | 'charges' | 'payouts' | 'theoretical' | 'paidLater' | 'unpaid' | 'otherDays';
+export interface CashDetailItem { key: string; title: string; sub: string; amount: number; saleId?: string; lines?: string }
+export interface CashDetail {
+  kind: CashDetailKind; title: string; intro?: string;
+  items: CashDetailItem[];
+  /** Total par plat (ventes). */
+  byItem?: { name: string; qty: number; total: number }[];
+  total: number; totalLabel: string; empty: boolean;
+}
+const hhmmOf = (iso?: string) => (iso ? new Date(iso).toTimeString().slice(0, 5) : '');
+const dmy = (iso: string) => { const d = new Date(iso); return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`; };
+const linesOf = (s: Sale) => s.lines.map((l) => `${l.qty} × ${l.name}`).join(', ');
+const saleItem = (s: Sale, mode: 'paid' | 'unpaid' | 'other'): CashDetailItem => ({
+  key: s.id, saleId: s.id, amount: s.total, lines: linesOf(s),
+  title: `${s.number} · commande ${hhmmOf(s.at)}`,
+  sub: [
+    mode === 'unpaid' ? 'non payée' : s.paidAt ? `encaissé ${s.paidDate && s.paidDate !== s.date ? 'le ' + fr(s.paidDate) + ' ' : ''}à ${hhmmOf(s.paidAt)}${s.paidByName ? ' par ' + s.paidByName : ''}` : `payé à la commande${s.sellerName ? ' par ' + s.sellerName : ''}`,
+    mode === 'other' ? `commande du ${fr(s.date)} (comptée ce jour-là)` : '',
+    s.sellerName ? `serveur : ${s.sellerName}` : '',
+  ].filter(Boolean).join(' · '),
+});
+const opItem = (e: Expense): CashDetailItem => ({
+  key: e.id, amount: e.flow === 'expense' ? -e.total : e.total,
+  title: `${e.cancelOf ? 'Annulation : ' : ''}${e.description || e.categoryName}`,
+  sub: [e.categoryName, `${e.time || hhmmOf(e.at)}`, e.byName ? `saisi par ${e.byName}` : '', e.qty > 1 ? `${e.qty} ${e.unit || ''} × ${groupDigits(e.unitPrice)} Ar`.replace(/\s+/g, ' ') : '', e.reason ? `motif : ${e.reason}` : '', 'justificatif : aucun'].filter(Boolean).join(' · '),
+});
+
+/** Ce qui compose une ligne de la Caisse du jour : liste, total par plat, calcul du solde. Rien n'est modifié. */
+export function cashDetail(kind: CashDetailKind, date: string, d: { sales: Sale[]; expenses: Expense[]; payouts: Payout[]; closings: Closing[] }, s = daySummary(date, d)): CashDetail {
+  const cashOps = d.expenses.filter((e) => e.date === date && e.paidBy === 'cash').sort((a, b) => (a.at ?? '').localeCompare(b.at ?? ''));
+  const mk = (title: string, items: CashDetailItem[], total: number, totalLabel = 'Total', extra: Partial<CashDetail> = {}): CashDetail =>
+    ({ kind, title, items, total, totalLabel, empty: items.length === 0 && total === 0, ...extra });
+  switch (kind) {
+    case 'opening': {
+      const op = openingOf(date, d.closings);
+      const c = d.closings.find((x) => x.date === date);
+      const h = [...(c?.history ?? [])].reverse().find((x) => x.action === 'opening');
+      const prev = d.closings.find((x) => x.date === op.prevDate);
+      const items: CashDetailItem[] = op.from === 'set'
+        ? [{ key: 'op', title: 'Fonds de caisse saisi', sub: h ? `par ${h.byName ?? '—'} le ${dmy(h.at)} à ${hhmmOf(h.at)}` : 'saisie sans historique', amount: op.amount }]
+        : op.from === 'previous'
+          ? [{ key: 'op', title: `Repris de la clôture du ${fr(op.prevDate!)}`, sub: `argent compté par ${prev?.closedByName ?? '—'}${prev?.closedAt ? ` le ${dmy(prev.closedAt)} à ${hhmmOf(prev.closedAt)}` : ''}`, amount: op.amount }]
+          : [];
+      return mk('Fonds de caisse (début de journée)', items, op.amount, 'Fonds de caisse');
+    }
+    case 'sales': {
+      const list = cashedIn(d.sales, date, date).list.sort((a, b) => a.at.localeCompare(b.at));
+      const by = new Map<string, { name: string; qty: number; total: number }>();
+      for (const x of list) for (const l of x.lines) { const k = by.get(l.name) ?? { name: l.name, qty: 0, total: 0 }; k.qty += l.qty; k.total += l.total; by.set(l.name, k); }
+      return mk(`Ventes encaissées (${list.length} ticket${list.length > 1 ? 's' : ''})`, list.map((x) => saleItem(x, 'paid')), s.sales, 'Total encaissé',
+        { byItem: [...by.values()].sort((a, b) => b.total - a.total), intro: s.cancelled ? `${s.cancelled} vente(s) annulée(s) non comptée(s).` : undefined });
+    }
+    case 'income': return mk('Recettes diverses mises dans la caisse', cashOps.filter((e) => e.flow === 'income').map(opItem), s.incomeCash);
+    case 'purchases': return mk('Achats du jour payés par la caisse', cashOps.filter((e) => e.flow === 'expense' && e.imputation === 'day').map(opItem), -s.dailyPurchases);
+    case 'charges': return mk('Autres charges payées par la caisse', cashOps.filter((e) => e.flow === 'expense' && e.imputation !== 'day').map(opItem), -s.otherCharges, 'Total', { intro: 'Charges de la semaine ou du mois payées ce jour avec l’argent de la caisse.' });
+    case 'payouts': {
+      const list = payoutsIn(d.payouts, { from: date, to: date }).sort((a, b) => (a.at ?? '').localeCompare(b.at ?? ''));
+      return mk('Versements au propriétaire', list.map((p) => ({ key: p.id, amount: -p.amount, title: `${p.cancelOf ? 'Annulation du versement' : 'Versement'} à ${p.receivedBy}`, sub: [`${fr(p.date)} ${p.time}`, p.byName ? `saisi par ${p.byName}` : '', p.note, p.reason ? `motif : ${p.reason}` : ''].filter(Boolean).join(' · ') })), -s.payouts);
+    }
+    case 'theoretical': {
+      const rows: [string, number][] = [['Fonds de caisse (début de journée)', s.opening], ['+ Ventes encaissées', s.sales], ['+ Recettes diverses', s.incomeCash], ['− Achats du jour payés par la caisse', -s.dailyPurchases], ['− Autres charges payées par la caisse', -s.otherCharges], ['− Versements au propriétaire', -s.payouts]];
+      return { ...mk('Solde théorique : le calcul', rows.map(([t, v], i) => ({ key: 'r' + i, title: t, sub: '', amount: v })), s.theoretical, 'Solde théorique'), empty: false,
+        intro: 'Argent qui doit se trouver dans la caisse : fonds de départ, plus ce qui est entré, moins ce qui est sorti.' };
+    }
+    case 'paidLater': return mk('Commandées ce jour, encaissées plus tard', s.paidLater.map((x) => saleItem(x, 'paid')), s.paidLater.reduce((a, x) => a + x.total, 0), 'Total', { intro: 'Comptées dans la caisse de ce jour (jour de la commande).' });
+    case 'unpaid': return mk('Ventes non payées du jour', s.unpaid.map((x) => saleItem(x, 'unpaid')), s.unpaidTotal, 'Reste à encaisser', { intro: 'Pas comptées dans la caisse tant qu’elles ne sont pas encaissées.' });
+    case 'otherDays': return mk('Reçu ce jour pour des commandes d’autres jours', s.paidForOtherDays.map((x) => saleItem(x, 'other')), s.paidForOtherDays.reduce((a, x) => a + x.total, 0), 'Total', { intro: 'Compté dans la caisse du jour de chaque commande, pas ici.' });
+  }
+}

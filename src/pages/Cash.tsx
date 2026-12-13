@@ -7,7 +7,7 @@ import { toCsv } from '../lib/csv';
 import { addDays } from '../lib/period';
 import { perm } from '../lib/permissions';
 import { payoutReceiptDoc, summaryDoc } from '../lib/print';
-import { addPayout, cancelPayout, closeDay, daySummary, openingOf, reopenDay, setOpening, weekSummary, type Closing, type Payout, type PayoutInput } from '../lib/cash';
+import { addPayout, cancelPayout, cashDetail, closeDay, type CashDetailKind, daySummary, openingOf, reopenDay, setOpening, weekSummary, type Closing, type Payout, type PayoutInput } from '../lib/cash';
 import type { Expense } from '../lib/expenses';
 import { noteLatePayments, type Sale } from '../lib/sales';
 import { useCompany } from '../lib/settings';
@@ -16,6 +16,7 @@ import { Badge, Card, Notice, Sheet, TextInput, download, toast, useAction } fro
 import { PeriodPicker, usePeriod } from '../ui/period';
 import { PrintDialog } from '../ui/print';
 import { MoneyField } from './Menus';
+import { CashDetailSheet } from './CashDetail';
 
 function useData() {
   const sales = useTable<Sale>('sales');
@@ -47,6 +48,8 @@ export function DayCashPage() {
   const open = s.status === 'open';
   const gap = counted != null ? counted - s.theoretical : null;
   const cur = c.currency;
+  const [detail, setDetail] = useState<CashDetailKind | null>(null);
+  const kinds: CashDetailKind[] = ['opening', 'sales', 'income', 'purchases', 'charges', 'payouts'];
   const rows: [string, number, string?][] = [
     ['Fonds de caisse (début de journée)', s.opening],
     [`Ventes encaissées (${s.salesCount} ticket${s.salesCount > 1 ? 's' : ''}${s.cancelled ? `, ${s.cancelled} annulé${s.cancelled > 1 ? 's' : ''}` : ''})`, s.sales],
@@ -71,21 +74,23 @@ export function DayCashPage() {
       </div>
       <h2 className="cash-day" data-testid="cash-date">Caisse du {frDate(date + 'T12:00:00')}{date === today ? ' (aujourd’hui)' : ''}</h2>
       {date !== today && <Notice kind="info"><span data-testid="cash-other-day">Vous êtes sur la caisse du <strong>{frDate(date + 'T12:00:00')}</strong> : les ventes, encaissements et la clôture faits ici comptent pour le {frDate(date + 'T12:00:00')}, pas pour aujourd’hui.</span></Notice>}
-      {s.paidLater.length > 0 && <Notice kind="info"><span data-testid="cash-paid-later">Dont {s.paidLater.length} vente{s.paidLater.length > 1 ? 's' : ''} commandée{s.paidLater.length > 1 ? 's' : ''} ce jour et encaissée{s.paidLater.length > 1 ? 's' : ''} plus tard ({money(s.paidLater.reduce((a, x) => a + x.total, 0), cur)}) : {s.paidLater.map((x) => `${x.number} payé le ${frDate(x.paidDate + 'T12:00:00')} à ${hm(x.paidAt!)}${x.paidByName ? ' par ' + x.paidByName : ''}`).join(' ; ')}. Comptée{s.paidLater.length > 1 ? 's' : ''} ici, au jour de la commande.</span></Notice>}
-      {s.paidForOtherDays.length > 0 && <Notice kind="warn"><span data-testid="cash-other-days">Reçu ce jour pour des commandes d’autres jours : {money(s.paidForOtherDays.reduce((a, x) => a + x.total, 0), cur)} ({s.paidForOtherDays.map((x) => `${x.number} du ${frDate(x.date + 'T12:00:00')}`).join(', ')}). Cet argent est compté dans la caisse du jour de la commande, pas ici : mettez-le de côté pour cette caisse-là.</span></Notice>}
+      {s.paidLater.length > 0 && <Notice kind="info"><span data-testid="cash-paid-later">Dont {s.paidLater.length} vente{s.paidLater.length > 1 ? 's' : ''} commandée{s.paidLater.length > 1 ? 's' : ''} ce jour et encaissée{s.paidLater.length > 1 ? 's' : ''} plus tard ({money(s.paidLater.reduce((a, x) => a + x.total, 0), cur)}) : {s.paidLater.map((x) => `${x.number} payé le ${frDate(x.paidDate + 'T12:00:00')} à ${hm(x.paidAt!)}${x.paidByName ? ' par ' + x.paidByName : ''}`).join(' ; ')}. Comptée{s.paidLater.length > 1 ? 's' : ''} ici, au jour de la commande.</span>{' '}<button type="button" className="link inline" data-testid="ct-paidLater" onClick={() => setDetail('paidLater')}>Voir le détail</button></Notice>}
+      {s.paidForOtherDays.length > 0 && <Notice kind="warn"><span data-testid="cash-other-days">Reçu ce jour pour des commandes d’autres jours : {money(s.paidForOtherDays.reduce((a, x) => a + x.total, 0), cur)} ({s.paidForOtherDays.map((x) => `${x.number} du ${frDate(x.date + 'T12:00:00')}`).join(', ')}). Cet argent est compté dans la caisse du jour de la commande, pas ici : mettez-le de côté pour cette caisse-là.</span>{' '}<button type="button" className="link inline" data-testid="ct-otherDays" onClick={() => setDetail('otherDays')}>Voir le détail</button></Notice>}
       {open && op.from === 'none' && !op.prevClosed && <Notice kind="warn">La caisse de la veille ({frDate(op.prevDate + 'T12:00:00')}) n’a pas été clôturée : vérifiez le fonds de caisse de début de journée.</Notice>}
-      {s.unpaid.length > 0 && <UnpaidNotice date={date} s={s} />}
+      {s.unpaid.length > 0 && <UnpaidNotice date={date} s={s} onDetail={() => setDetail('unpaid')} />}
       <div className="grid2">
         <Card title="Mouvements de la journée" icon="cash">
           <div className="cash-table" data-testid="cash-table">
             {rows.map(([l, v], i) => (
-              <div key={l} className="ct-row">
-                <span>{l}{i === 0 && open && can(perm('cash', 'add')) && <button type="button" className="link inline small" onClick={() => setEditOpening(true)}> Modifier</button>}
-                  {i === 0 && op.from === 'previous' && <span className="small muted"> (compté à la clôture du {frDate(op.prevDate + 'T12:00:00')})</span>}</span>
-                <strong className={`num ${v < 0 ? 'neg' : ''}`}>{i === 0 ? money(v, cur) : signed(v, cur)}</strong>
+              <div key={l} className="ct-line">
+                <button type="button" className="ct-row ct-click" data-testid={`ct-${kinds[i]}`} onClick={() => setDetail(kinds[i])} aria-label={`${l} : voir le détail`}>
+                  <span>{l}{i === 0 && op.from === 'previous' && <span className="small muted"> (compté à la clôture du {frDate(op.prevDate + 'T12:00:00')})</span>}</span>
+                  <strong className={`num ${v < 0 ? 'neg' : ''}`}>{i === 0 ? money(v, cur) : signed(v, cur)}<span className="ct-go" aria-hidden="true">›</span></strong>
+                </button>
+                {i === 0 && open && can(perm('cash', 'add')) && <button type="button" className="link inline small ct-edit" onClick={() => setEditOpening(true)}>Modifier le fonds de caisse</button>}
               </div>
             ))}
-            <div className="ct-row ct-total"><span>Solde théorique</span><strong className="num" data-testid="theoretical">{money(s.theoretical, cur)}</strong></div>
+            <button type="button" className="ct-row ct-total ct-click" data-testid="ct-theoretical" onClick={() => setDetail('theoretical')} aria-label="Solde théorique : voir le calcul"><span>Solde théorique</span><strong className="num"><span data-testid="theoretical">{money(s.theoretical, cur)}</span><span className="ct-go" aria-hidden="true">›</span></strong></button>
             {s.counted != null && <>
               <div className="ct-row"><span>Argent compté</span><strong className="num">{money(s.counted, cur)}</strong></div>
               <div className={`ct-row ${s.gap ? 'ct-bad' : 'ct-ok'}`}><span>Écart</span><strong className="num" data-testid="gap">{signed(s.gap ?? 0, cur)}</strong></div>
@@ -112,6 +117,7 @@ export function DayCashPage() {
           <div className="list">{cl.history.slice().reverse().map((h, i) => <div key={i} className="list-item static"><div className="li-main"><div className="li-title">{{ close: 'Clôture', reopen: 'Réouverture', opening: 'Fonds de caisse' }[h.action]}</div><div className="li-sub">{frDateTime(h.at)} · {h.byName} · {h.detail}</div></div></div>)}</div>
         </Card>
       ) : null}
+      {detail && <CashDetailSheet detail={cashDetail(detail, date, d, s)} date={date} sales={d.sales} onClose={() => setDetail(null)} />}
       {confirm && <CloseSheet date={date} counted={counted!} note={note} s={s} onClose={() => setConfirm(false)} onDone={() => { setConfirm(false); setCounted(null); setNote(''); }} />}
       {reopen && <ReopenSheet date={date} onClose={() => setReopen(false)} />}
       {editOpening && <OpeningSheet date={date} current={s.opening} onClose={() => setEditOpening(false)} />}
@@ -167,13 +173,14 @@ function UnpaidList({ list }: { list: Sale[] }) {
     </div>
   );
 }
-function UnpaidNotice({ date, s }: { date: string; s: ReturnType<typeof daySummary> }) {
+function UnpaidNotice({ date, s, onDetail }: { date: string; s: ReturnType<typeof daySummary>; onDetail: () => void }) {
   const c = useCompany();
   const [show, setShow] = useState(false);
   const n = s.unpaid.length;
   return (
     <div className="stack-s" data-testid="cash-unpaid">
       <Notice kind="warn"><strong>{n} vente{n > 1 ? 's' : ''} non payée{n > 1 ? 's' : ''}</strong> : {money(s.unpaidTotal, c.currency)} reste{n > 1 ? 'nt' : ''} à encaisser. Elle{n > 1 ? 's ne sont' : ' n’est'} pas comptée{n > 1 ? 's' : ''} dans la caisse.{' '}
+        <button type="button" className="link inline" data-testid="ct-unpaid" onClick={onDetail}>Voir le détail</button>{' · '}
         <button type="button" className="link inline" onClick={() => setShow(!show)}>{show ? 'Masquer la liste' : 'Voir la liste'}</button>{' · '}
         <a className="link inline" href={`#/ventes?statut=non-payees&jour=${date}`}>Encaisser</a></Notice>
       {show && <UnpaidList list={s.unpaid} />}

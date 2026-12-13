@@ -705,3 +705,20 @@ a.list-item { text-decoration: none; color: inherit; }
 .close-day strong { font-size: 1.6rem; color: var(--brand); }
 .pos-pending { margin-bottom: 12px; }
 .pos-pending .pp-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; }
+/* 1.6.4 : lignes de la Caisse du jour cliquables, fenêtre de détail */
+.cash-table .ct-line { border-bottom: 1px solid var(--line); }
+.cash-table .ct-line .ct-row { border-bottom: 0; }
+button.ct-click { width: 100%; background: none; border: 0; font: inherit; color: inherit; text-align: left; cursor: pointer; border-radius: 8px; padding-left: 6px; padding-right: 6px; min-height: 44px; }
+button.ct-click:hover, button.ct-click:focus-visible { background: var(--brand-soft, rgba(142,27,43,.06)); }
+.ct-go { color: var(--brand); margin-left: 8px; font-weight: 800; }
+.ct-edit { display: inline-block; margin: 0 0 8px 6px; }
+.cash-detail { display: flex; flex-direction: column; gap: 10px; }
+.cd-empty { text-align: center; padding: 24px 8px; font-weight: 700; color: var(--muted); border: 1px dashed var(--line); border-radius: 12px; }
+.cd-list { max-height: 52vh; overflow: auto; }
+.cd-item .li-main { min-width: 0; }
+.cd-lines { color: var(--text); }
+.cd-go { color: var(--brand); font-size: 1.4rem; font-weight: 800; margin-left: 6px; }
+.cd-byitem h3 { font-size: 1rem; margin: 6px 0 2px; }
+.cd-total { position: sticky; bottom: 0; background: var(--surface); }
+.cd-calc .li-title { font-weight: 600; }
+.cd-item .li-title, .cd-item .li-sub { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; }
