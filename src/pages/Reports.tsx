@@ -53,7 +53,7 @@ export function ReportsPage() {
       </div>
       <h2 className="print-only">{c.name} · {title}</h2>
       <ReportBody rep={rep} cur={cur} />
-      <MenuMarginCard data={d} range={p.range} label={p.label} />
+      {can('finance.margin') && <MenuMarginCard data={d} range={p.range} label={p.label} />}
       {ticket && <PrintDialog title="Imprimer le résumé" docs={[{ key: 'r', label: 'Résumé', build: () => reportDoc(c, rep, p.label) }]} onClose={() => setTicket(false)} />}
     </div>
   );

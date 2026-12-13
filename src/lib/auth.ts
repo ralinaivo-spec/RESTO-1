@@ -2,7 +2,7 @@
 // Aucun mot de passe universel : le Super Administrateur est créé au premier lancement avec SON mot de passe.
 import { all, get, getMeta, newId, nowIso, save, setMeta, setWriter, useMeta, useTable, type BaseRecord } from './db';
 import { hashSecret, verifySecret } from './crypto';
-import { ADMIN_ROLE, ADMIN_SEEDS, DEFAULT_ROLES, PERM_SEEDS, SUPERADMIN_ROLE, effectivePermissions } from './permissions';
+import { ADMIN_ROLE, ADMIN_SEEDS, DEFAULT_ROLES, GERANTE_DROP, MANAGER_ROLE, PERM_SEEDS, RIGHTS_172, SELLER_ROLE, SUPERADMIN_ROLE, WAITER_ROLE, effectivePermissions, rights172Extra } from './permissions';
 import { DEFAULT_COMPANY, saveCompany } from './settings';
 
 export interface User extends BaseRecord {
@@ -50,12 +50,42 @@ export async function seedRoles() {
     const add = r.permissions.includes('sales.add') ? todo.filter((p) => !r.permissions.includes(p)) : [];
     await save('roles', { id: r.id, permSeeds: [...(r.permSeeds ?? []), ...todo], ...(add.length ? { permissions: [...r.permissions, ...add].sort() } : {}) });
   }
+  await migrateRights172();
   const adm = get<Role>('roles', ADMIN_ROLE);
   const admTodo = adm ? ADMIN_SEEDS.filter((p) => !adm.permSeeds?.includes(p)) : [];
   if (adm && admTodo.length) {
     const add = admTodo.filter((p) => !adm.permissions.includes(p));
     await save('roles', { id: adm.id, permSeeds: [...(adm.permSeeds ?? []), ...admTodo], ...(add.length ? { permissions: [...adm.permissions, ...add].sort() } : {}) });
   }
+}
+/**
+ * Droits par rôle (1.7.2), une seule fois par rôle :
+ *  - Gérante de départ : plus de versements, apports, rapports, paramètres ; journal de la caisse et des ventes du jour ; bénéfice du jour.
+ *  - Vendeur de départ : achats et dépenses du jour et de la semaine.
+ *  - Rôles personnalisés : reçoivent les nouveaux droits qui correspondent à ce qu'ils voyaient déjà (rien n'est retiré).
+ */
+async function migrateRights172() {
+  const done: string[] = [];
+  for (const r of all<Role>('roles')) {
+    if (r.id === SUPERADMIN_ROLE || r.id === ADMIN_ROLE || r.permSeeds?.includes(RIGHTS_172)) continue;
+    let perms = [...r.permissions];
+    if (r.id === MANAGER_ROLE) perms = [...perms.filter((p) => !GERANTE_DROP(p)), 'audit.view', 'finance.dayProfit'];
+    else if (r.id === SELLER_ROLE) perms = [...perms, 'expenses.view', 'expenses.add'];
+    else if (r.id !== WAITER_ROLE) perms = [...perms, ...rights172Extra(perms)];
+    perms = [...new Set(perms)].sort();
+    const changed = perms.join() !== [...r.permissions].sort().join();
+    await save('roles', { id: r.id, permSeeds: [...(r.permSeeds ?? []), RIGHTS_172], ...(changed ? { permissions: perms } : {}) });
+    if (changed) done.push(r.name);
+  }
+  // Ajouts personnels déjà donnés à une personne (ex. « Rapports ») : on garde ce qu'elle voyait.
+  if (!getMeta<boolean>('rights172Users', false)) {
+    for (const u of all<User>('users')) {
+      const add = rights172Extra(u.extraPermissions ?? []).filter((p) => !u.extraPermissions!.includes(p));
+      if (add.length) await save('users', { id: u.id, extraPermissions: [...u.extraPermissions!, ...add].sort() });
+    }
+    await setMeta('rights172Users', true);
+  }
+  if (done.length) await audit('role.rights', `Droits par rôle (1.7.2) appliqués : ${done.join(', ')}`, 'medium');
 }
 export const roleOf = (u?: User) => (u ? get<Role>('roles', u.roleId) : undefined);
 
@@ -291,7 +321,7 @@ export const AUDIT_LABELS: Record<string, string> = {
   'backup.file': 'Fichier de sauvegarde', 'backup.cloud': 'Copie dans le cloud', 'backup.restore': 'Restauration', 'backup.transfer': 'Installation depuis une sauvegarde',
   'system.reset.operations': 'Remise à zéro des opérations', 'system.reset.all': 'Remise à zéro complète',
   'pin.set': 'Code PIN choisi', 'pin.remove': 'Code PIN retiré', 'pin.blocked': 'Code PIN désactivé', 'password.recover.email': 'Mot de passe oublié (e-mail)', 'password.reset.request': 'Demande de lien par e-mail',
-  'role.create': 'Création de rôle', 'role.edit': 'Modification de rôle', 'role.delete': 'Suppression de rôle',
+  'role.rights': 'Droits par rôle mis à jour', 'role.create': 'Création de rôle', 'role.edit': 'Modification de rôle', 'role.delete': 'Suppression de rôle',
 };
 
 // ---------- Code PIN de déverrouillage (repris de TSENA-1) ----------

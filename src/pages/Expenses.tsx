@@ -7,7 +7,7 @@ import { toCsv } from '../lib/csv';
 import { perm } from '../lib/permissions';
 import { summaryDoc } from '../lib/print';
 import {
-  addExpense, cancelExpense, cancelledIds, IMPUTATIONS, PAID_BY, RECEIVED_BY, saveCategory, saveDishGroup, totals, makeImputer,
+  addExpense, cancelExpense, visibleExpenses, cancelledIds, IMPUTATIONS, PAID_BY, RECEIVED_BY, saveCategory, saveDishGroup, totals, makeImputer,
   type Category, type DishGroup, type Expense, type ExpenseInput, type Flow, type Imputation, type PaidBy,
 } from '../lib/expenses';
 import type { MenuItem, MenuType } from '../lib/menus';
@@ -43,8 +43,10 @@ function Operations() {
   const c = useCompany();
   const can = useCan();
   const p = usePeriod('day');
-  const all = useTable<Expense>('expenses');
-  const cats = useTable<Category>('expenseCategories');
+  // Sans le droit « charges du mois » (Gérante, Vendeurs) : les opérations imputées au mois sont invisibles.
+  const monthly = can('expenses.monthly');
+  const all = visibleExpenses(useTable<Expense>('expenses'), { monthly });
+  const cats = useTable<Category>('expenseCategories').filter((x) => monthly || x.imputation !== 'month');
   const [flow, setFlow] = useState<'' | Flow>('');
   const [cat, setCat] = useState('');
   const [paid, setPaid] = useState<'' | PaidBy>('');
@@ -84,11 +86,12 @@ function Operations() {
           </div>
         )}
       </div>
+      {!monthly && <Notice kind="info"><span data-testid="expenses-restricted">Vous voyez les achats et dépenses du jour et de la semaine. Les charges du mois (salaires, loyer, JIRAMA, téléphone…) sont gérées par l’administration.</span></Notice>}
       <div className="kpis">
         <div className="kpi"><span>Dépenses payées</span><strong data-testid="kpi-expenses">{money(t.expenses, c.currency)}</strong></div>
         <div className="kpi"><span>dont par la caisse</span><strong data-testid="kpi-cash">{money(t.byCash, c.currency)}</strong></div>
         <div className="kpi"><span>dont par le propriétaire</span><strong>{money(t.byOwner, c.currency)}</strong></div>
-        <div className="kpi"><span>Charges imputées à la période</span><strong data-testid="kpi-imputed">{money(t.imputed, c.currency)}</strong><small className="muted">avec la part des achats de la semaine et des charges du mois</small></div>
+        <div className="kpi"><span>Charges imputées à la période</span><strong data-testid="kpi-imputed">{money(t.imputed, c.currency)}</strong><small className="muted">{monthly ? 'avec la part des achats de la semaine et des charges du mois' : 'avec la part des achats de la semaine'}</small></div>
         <div className="kpi"><span>Recettes diverses</span><strong>{money(t.income, c.currency)}</strong></div>
       </div>
       <div className="filters">
@@ -128,7 +131,10 @@ function Operations() {
 
 function ExpenseForm({ flow: initialFlow, defaultDate, onClose }: { flow: Flow; defaultDate: string; onClose: () => void }) {
   const c = useCompany();
-  const cats = useTable<Category>('expenseCategories').filter((x) => x.active).sort((a, b) => a.order - b.order);
+  const can = useCan();
+  const monthly = can('expenses.monthly');
+  const imps = IMPUTATIONS.filter((i) => monthly || i.value !== 'month');
+  const cats = useTable<Category>('expenseCategories').filter((x) => x.active && (monthly || x.imputation !== 'month')).sort((a, b) => a.order - b.order);
   const menuTypes = useTable<MenuType>('menuTypes').filter((t) => t.active).sort((a, b) => a.order - b.order);
   const menuItems = useTable<MenuItem>('menuItems').filter((i) => i.active).sort((a, b) => a.order - b.order || a.name.localeCompare(b.name, 'fr'));
   const groups = useTable<DishGroup>('dishGroups').filter((g) => g.active).sort((a, b) => a.name.localeCompare(b.name, 'fr'));
@@ -180,9 +186,9 @@ function ExpenseForm({ flow: initialFlow, defaultDate, onClose }: { flow: Flow; 
         {x.flow === 'expense' && (
           <div className="stack-s">
             <strong>Cette dépense concerne</strong>
-            <Segmented label="Imputation" value={x.imputation} onChange={(v) => set({ imputation: v })} options={IMPUTATIONS.map((i) => ({ value: i.value, label: i.label }))} />
+            <Segmented label="Imputation" value={x.imputation} onChange={(v) => set({ imputation: v })} options={imps.map((i) => ({ value: i.value, label: i.label }))} />
             <span className="field-hint">{IMPUTATIONS.find((i) => i.value === x.imputation)?.hint}</span>
-            <p className="small imputation-reminder" data-testid="imputation-reminder"><strong>Rappel :</strong> choisissez la période que l’achat sert à couvrir. Par exemple, du charbon acheté pour toute la semaine → <strong>De la semaine</strong> : sa charge est répartie entre les jours de la semaine (du lundi au dimanche) selon les ventes de chaque jour. Le loyer → <strong>Du mois</strong>. La viande du jour → <strong>Du jour</strong>.</p>
+            <p className="small imputation-reminder" data-testid="imputation-reminder"><strong>Rappel :</strong> choisissez la période que l’achat sert à couvrir. Par exemple, du charbon acheté pour toute la semaine → <strong>De la semaine</strong> : sa charge est répartie entre les jours de la semaine (du lundi au dimanche) selon les ventes de chaque jour.{monthly && <> Le loyer → <strong>Du mois</strong>.</>} La viande du jour → <strong>Du jour</strong>.</p>
             <p className="small muted" data-testid="imputation-example"><strong>Exemple :</strong> lundi, 40 kg de henakisoa × 18 000 Ar = 720 000 Ar, et vendredi 10 kg de plus (180 000 Ar), tous deux « De la semaine », destination « Plats au porc ». Les 900 000 Ar sont répartis entre les 7 jours (lundi → dimanche) selon les ventes encaissées de chaque jour, et entre les plats au porc selon leurs ventes. La caisse sort l’argent en entier le jour de l’achat. Tant que la semaine n’est pas finie, la part d’un jour est « provisoire ». Un achat compte toujours dans la semaine de sa date : <strong>faites les achats de la semaine à partir du lundi</strong>.</p>
           </div>
         )}
@@ -268,7 +274,8 @@ function ExpenseSheet({ e, cancel, onClose }: { e: Expense; cancel?: Expense; on
 
 function Categories() {
   const can = useCan();
-  const cats = useTable<Category>('expenseCategories').slice().sort((a, b) => a.order - b.order);
+  const monthly = can('expenses.monthly');
+  const cats = useTable<Category>('expenseCategories').filter((x) => monthly || x.imputation !== 'month').sort((a, b) => a.order - b.order);
   const [edit, setEdit] = useState<Category | 'new' | null>(null);
   const editable = can(perm('expenses', 'edit'));
   const group = (flow: Flow, imp?: Imputation) => cats.filter((x) => x.flow === flow && (!imp || x.imputation === imp));
@@ -292,15 +299,15 @@ function Categories() {
       <div className="grid2">
         {section('Achats du jour', group('expense', 'day'))}
         {section('Achats de la semaine', group('expense', 'week'))}
-        {section('Charges du mois', group('expense', 'month'))}
+        {monthly && section('Charges du mois', group('expense', 'month'))}
         {section('Recettes diverses', group('income'))}
       </div>
-      {edit && <CategoryForm cat={edit === 'new' ? undefined : edit} onClose={() => setEdit(null)} />}
+      {edit && <CategoryForm cat={edit === 'new' ? undefined : edit} monthly={monthly} onClose={() => setEdit(null)} />}
     </div>
   );
 }
 
-function CategoryForm({ cat, onClose }: { cat?: Category; onClose: () => void }) {
+function CategoryForm({ cat, monthly, onClose }: { cat?: Category; monthly: boolean; onClose: () => void }) {
   const [name, setName] = useState(cat?.name ?? '');
   const [flow, setFlow] = useState<Flow>(cat?.flow ?? 'expense');
   const [imp, setImp] = useState<Imputation>(cat?.imputation ?? 'day');
@@ -311,7 +318,7 @@ function CategoryForm({ cat, onClose }: { cat?: Category; onClose: () => void })
       <form className="stack" onSubmit={(e) => { e.preventDefault(); a.run(async () => { await saveCategory({ id: cat?.id, name, flow, imputation: imp, active }); toast('Catégorie enregistrée'); onClose(); }); }}>
         <TextInput label="Nom de la catégorie" value={name} onChange={(e) => setName(e.target.value)} required autoFocus placeholder="Ex. : Fruits pour les jus" />
         <Segmented label="Type" value={flow} onChange={setFlow} options={[{ value: 'expense', label: 'Dépense' }, { value: 'income', label: 'Recette diverse' }]} />
-        {flow === 'expense' && <><strong>Imputation proposée</strong><Segmented label="Imputation proposée" value={imp} onChange={setImp} options={IMPUTATIONS.map((i) => ({ value: i.value, label: i.label }))} /></>}
+        {flow === 'expense' && <><strong>Imputation proposée</strong><Segmented label="Imputation proposée" value={imp} onChange={setImp} options={IMPUTATIONS.filter((i) => monthly || i.value !== 'month').map((i) => ({ value: i.value, label: i.label }))} /></>}
         {cat && <Toggle label="Catégorie active" checked={active} onChange={setActive} hint="Une catégorie désactivée n’est plus proposée, mais l’historique est conservé." />}
         {a.error && <div className="field-error" role="alert">{a.error}</div>}
         <div className="row-end"><button type="button" className="btn btn-ghost" onClick={onClose}>Annuler</button><button className="btn btn-primary" disabled={a.busy}>Enregistrer</button></div>

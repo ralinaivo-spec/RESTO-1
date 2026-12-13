@@ -7,7 +7,7 @@ import { toCsv } from '../lib/csv';
 import { addDays } from '../lib/period';
 import { perm } from '../lib/permissions';
 import { payoutReceiptDoc, summaryDoc } from '../lib/print';
-import { addContribution, addPayout, cancelContribution, cancelPayout, cashDetail, type Contribution, type ContributionInput, closeDay, type CashDetailKind, daySummary, openingOf, reopenDay, setOpening, weekSummary, type Closing, type Payout, type PayoutInput } from '../lib/cash';
+import { addContribution, addPayout, cancelContribution, cancelPayout, cashDetail, cashLines, cashViewOf, type Contribution, type ContributionInput, closeDay, type CashDetailKind, daySummary, openingOf, reopenDay, setOpening, weekSummary, type Closing, type Payout, type PayoutInput } from '../lib/cash';
 import type { Expense } from '../lib/expenses';
 import { noteLatePayments, type Sale } from '../lib/sales';
 import { useCompany } from '../lib/settings';
@@ -17,6 +17,7 @@ import { PeriodPicker, usePeriod } from '../ui/period';
 import { PrintDialog } from '../ui/print';
 import { MoneyField } from './Menus';
 import { SendReportSheet } from './DayReport';
+import { buildReport } from '../lib/reports';
 import { CashDetailSheet } from './CashDetail';
 
 function useData() {
@@ -51,21 +52,16 @@ export function DayCashPage() {
   const gap = counted != null ? counted - s.theoretical : null;
   const cur = c.currency;
   const [detail, setDetail] = useState<CashDetailKind | null>(null);
-  const kinds: CashDetailKind[] = ['opening', 'sales', 'income', 'contributions', 'purchases', 'charges', 'payouts'];
+  const view = cashViewOf(can);
   const [contributing, setContributing] = useState(false);
   const [sendFor, setSendFor] = useState<{ date: string; just: boolean } | null>(null);
   // Charges de la semaine / du mois payées ce jour : l'argent sort en entier aujourd'hui, la charge est répartie dans les résultats.
-  const spreadKinds = new Set(d.expenses.filter((e) => e.flow === 'expense' && e.paidBy === 'cash' && e.date === date && e.imputation !== 'day').map((e) => e.imputation));
+  const spreadKinds = new Set(d.expenses.filter((e) => e.flow === 'expense' && e.paidBy === 'cash' && e.date === date && e.imputation !== 'day' && (view.monthly || e.imputation !== 'month')).map((e) => e.imputation));
   const spread = spreadKinds.size ? `Sorti en entier aujourd’hui · charge répartie sur ${[spreadKinds.has('week') ? 'la semaine' : '', spreadKinds.has('month') ? 'le mois' : ''].filter(Boolean).join(' et ')} dans les résultats` : '';
-  const rows: [string, number, string?][] = [
-    ['Fonds de caisse (début de journée)', s.opening],
-    [`Ventes encaissées (${s.salesCount} ticket${s.salesCount > 1 ? 's' : ''}${s.cancelled ? `, ${s.cancelled} annulé${s.cancelled > 1 ? 's' : ''}` : ''})`, s.sales],
-    ['Recettes diverses mises dans la caisse', s.incomeCash],
-    ['Apports du propriétaire', s.contributions],
-    ['Achats du jour payés par la caisse', -s.dailyPurchases],
-    ['Autres charges payées par la caisse', -s.otherCharges],
-    ['Versements au propriétaire', -s.payouts],
-  ];
+  const lines = cashLines(date, d, view, s);
+  const rows: [string, number][] = lines.map((l) => [l.label, l.value]);
+  // Bénéfice du jour (provisoire), pour les rôles qui ont le droit de le voir (Administrateur, Gérante).
+  const profit = useMemo(() => (can('finance.dayProfit') ? buildReport({ from: date, to: date }, d).result : null), [date, d.sales, d.expenses, d.payouts, d.closings, d.contributions, can('finance.dayProfit')]);
   const doc = () => summaryDoc(c, 'CAISSE DU JOUR', frDate(date + 'T12:00:00') + (open ? ' (non clôturée)' : ' - CLÔTURÉE'), [
     { title: 'Mouvements', rows: [...rows.map(([l, v]) => [l, signed(v, cur)] as [string, string]), ['SOLDE THÉORIQUE', money(s.theoretical, cur)]] },
     ...(s.counted != null ? [{ title: 'Clôture', rows: [['Argent compté', money(s.counted, cur)], ['Écart', signed(s.gap ?? 0, cur)], ...(cl?.note ? [['Remarque', cl.note]] : []), ['Clôturée par', cl?.closedByName ?? '']] as [string, string][] }] : []),
@@ -89,17 +85,20 @@ export function DayCashPage() {
       <div className="grid2">
         <Card title="Mouvements de la journée" icon="cash">
           <div className="cash-table" data-testid="cash-table">
-            {rows.map(([l, v], i) => (
-              <div key={l} className="ct-line">
-                <button type="button" className="ct-row ct-click" data-testid={`ct-${kinds[i]}`} onClick={() => setDetail(kinds[i])} aria-label={`${l} : voir le détail`}>
+            {lines.map(({ kind, label: l, value: v }, i) => (
+              <div key={kind} className="ct-line">
+                {kind === 'adminIn' || kind === 'adminOut'
+                  ? <div className="ct-row ct-static" data-testid={`ct-${kind}`} title="Montant total seulement : le détail est réservé à l’administration."><span>{l}<span className="ct-lock">· total seulement</span></span><strong className={`num ${v < 0 ? 'neg' : ''}`}>{signed(v, cur)}</strong></div>
+                  : <button type="button" className="ct-row ct-click" data-testid={`ct-${kind}`} onClick={() => setDetail(kind as CashDetailKind)} aria-label={`${l} : voir le détail`}>
                   <span>{l}{i === 0 && op.from === 'previous' && <span className="small muted"> (compté à la clôture du {frDate(op.prevDate + 'T12:00:00')})</span>}</span>
                   <strong className={`num ${v < 0 ? 'neg' : ''}`}>{i === 0 ? money(v, cur) : signed(v, cur)}<span className="ct-go" aria-hidden="true">›</span></strong>
-                </button>
-                {kinds[i] === 'charges' && spread && <div className="small muted ct-note" data-testid="ct-spread">{spread}</div>}
+                </button>}
+                {kind === 'charges' && spread && <div className="small muted ct-note" data-testid="ct-spread">{spread}</div>}
                 {i === 0 && open && can(perm('cash', 'add')) && <button type="button" className="link inline small ct-edit" onClick={() => setEditOpening(true)}>Modifier le fonds de caisse</button>}
               </div>
             ))}
             <button type="button" className="ct-row ct-total ct-click" data-testid="ct-theoretical" onClick={() => setDetail('theoretical')} aria-label="Solde théorique : voir le calcul"><span>Solde théorique</span><strong className="num"><span data-testid="theoretical">{money(s.theoretical, cur)}</span><span className="ct-go" aria-hidden="true">›</span></strong></button>
+            {profit != null && <div className="ct-row ct-profit" data-testid="ct-day-profit" title="Ventes encaissées et recettes, moins les charges du jour et la part des charges de la semaine et du mois : provisoire jusqu’à la fin de la période."><span>Bénéfice du jour (provisoire)<span className="small muted"> · hors caisse, pour information</span></span><strong className={`num ${profit < 0 ? 'neg' : ''}`}>{money(profit, cur)}</strong></div>}
             {s.counted != null && <>
               <div className="ct-row"><span>Argent compté</span><strong className="num">{money(s.counted, cur)}</strong></div>
               <div className={`ct-row ${s.gap ? 'ct-bad' : 'ct-ok'}`}><span>Écart</span><strong className="num" data-testid="gap">{signed(s.gap ?? 0, cur)}</strong></div>
@@ -129,7 +128,7 @@ export function DayCashPage() {
         </Card>
       ) : null}
       {contributing && <ContributionForm date={date} names={[...new Set((d.contributions ?? []).map((x) => x.givenBy))]} onClose={() => setContributing(false)} />}
-      {detail && <CashDetailSheet detail={cashDetail(detail, date, d, s)} date={date} sales={d.sales} onClose={() => setDetail(null)} />}
+      {detail && <CashDetailSheet detail={cashDetail(detail, date, d, s, view)} date={date} sales={d.sales} onClose={() => setDetail(null)} />}
       {confirm && <CloseSheet date={date} counted={counted!} note={note} s={s} onClose={() => setConfirm(false)} onDone={() => { setConfirm(false); setCounted(null); setNote(''); setSendFor({ date, just: true }); }} />}
       {sendFor && <SendReportSheet date={sendFor.date} data={d} justClosed={sendFor.just} onClose={() => setSendFor(null)} />}
       {reopen && <ReopenSheet date={date} onClose={() => setReopen(false)} />}

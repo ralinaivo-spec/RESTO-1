@@ -8,7 +8,7 @@ import { toCsv } from '../lib/csv';
 import { perm } from '../lib/permissions';
 import { reviewAudit, useCan } from '../lib/auth';
 import { Icon } from '../ui/icons';
-import { Badge, download, Select, TextInput, toast } from '../ui/kit';
+import { Badge, Notice, download, Select, TextInput, toast } from '../ui/kit';
 
 type Tab = 'audit' | 'logins';
 const LEVEL: Record<string, { label: string; kind: 'err' | 'warn' | 'muted' }> = { high: { label: 'Important', kind: 'err' }, medium: { label: 'Moyen', kind: 'warn' }, low: { label: 'Simple', kind: 'muted' } };
@@ -23,6 +23,9 @@ export function openJournal(o: { tab?: Tab; who?: string; review?: string }) { s
 function takeOpen(): { tab?: Tab; who?: string; review?: string } { try { const v = JSON.parse(sessionStorage.getItem('journalOpen') || '{}'); sessionStorage.removeItem('journalOpen'); return v; } catch { return {}; } }
 
 const REVIEW: Record<string, { label: string; kind: 'err' | 'warn' | 'ok' }> = { todo: { label: 'À vérifier', kind: 'warn' }, ok: { label: 'Vérifiée', kind: 'ok' }, suspect: { label: 'Suspecte', kind: 'err' } };
+
+/** Actions de la caisse et des ventes (journal de la Gérante). */
+export const isDayCashAction = (action: string) => /^(sale|cash)\./.test(action) || action === 'report.whatsapp';
 
 export function JournalPage() {
   const [init] = useState(takeOpen);
@@ -39,11 +42,15 @@ export function JournalPage() {
   const [level, setLevel] = useState('');
   const [limit, setLimit] = useState(100);
 
+  // Sans « tout le journal » (Gérante) : seulement la caisse et les ventes du jour, sans les connexions.
+  const full = can('audit.all');
+  const today = ymd();
   const whoIds = useMemo(() => idsOf(users.find((u) => u.id === who)), [users, who]);
   const auditRows = useMemo(() => audit
+    .filter((a) => full || (ymd(new Date(a.at)) === today && isDayCashAction(a.action)))
     .filter((a) => (!who || whoIds.includes(a.userId ?? '')) && inRange(a.at, from, to) && (!level || a.level === level) && (!review || (a as any).review === review))
     .filter((a) => !q || (a.details + ' ' + (AUDIT_LABELS[a.action] ?? a.action)).toLowerCase().includes(q.toLowerCase()))
-    .sort((a, b) => b.at.localeCompare(a.at)), [audit, who, whoIds, from, to, q, level, review]);
+    .sort((a, b) => b.at.localeCompare(a.at)), [audit, who, whoIds, from, to, q, level, review, full, today]);
   const loginRows = useMemo(() => logins
     .filter((l) => (!who || whoIds.includes(l.userId ?? '')) && inRange(l.at, from, to))
     .filter((l) => !q || (l.username + ' ' + (l.reason ?? '') + ' ' + (l.deviceName ?? '')).toLowerCase().includes(q.toLowerCase()))
@@ -57,21 +64,22 @@ export function JournalPage() {
   return (
     <div className="page">
       <header className="page-head"><h1>Journal</h1><p className="muted">Toutes les actions et connexions sont notées automatiquement. Le journal ne peut pas être modifié.</p></header>
-      <nav className="tabs" role="tablist">
+      {!full && <Notice kind="info"><span data-testid="journal-restricted">Vous voyez le journal de la caisse et des ventes d’aujourd’hui. Le journal complet est réservé à l’Administrateur.</span></Notice>}
+      {full && <nav className="tabs" role="tablist">
         <button role="tab" aria-selected={tab === 'audit'} className={tab === 'audit' ? 'on' : ''} onClick={() => setTab('audit')}><Icon name="info" size={18} /> Activité</button>
         <button role="tab" aria-selected={tab === 'logins'} className={tab === 'logins' ? 'on' : ''} onClick={() => setTab('logins')}><Icon name="key" size={18} /> Connexions</button>
-      </nav>
+      </nav>}
       <div className="toolbar">
         <Select label="Utilisateur" value={who} onChange={(e) => setWho(e.target.value)} options={[{ value: '', label: 'Tout le monde' }, ...users.filter((u) => !u.mergedInto).map((u) => ({ value: u.id, label: u.fullName }))]} />
-        <TextInput label="Du" type="date" value={from} onChange={(e) => setFrom(e.target.value)} />
-        <TextInput label="Au" type="date" value={to} onChange={(e) => setTo(e.target.value)} />
+        {full && <TextInput label="Du" type="date" value={from} onChange={(e) => setFrom(e.target.value)} />}
+        {full && <TextInput label="Au" type="date" value={to} onChange={(e) => setTo(e.target.value)} />}
         {tab === 'audit' && <Select label="Niveau" value={level} onChange={(e) => setLevel(e.target.value)} options={[{ value: '', label: 'Tous' }, { value: 'high', label: 'Important' }, { value: 'medium', label: 'Moyen' }, { value: 'low', label: 'Simple' }]} />}
         {tab === 'audit' && <Select label="Vérification" value={review} onChange={(e) => setReview(e.target.value)} options={[{ value: '', label: 'Toutes' }, { value: 'todo', label: 'À vérifier' }, { value: 'suspect', label: 'Suspectes' }, { value: 'ok', label: 'Vérifiées' }]} />}
         <TextInput label="Rechercher" value={q} onChange={(e) => setQ(e.target.value)} />
       </div>
-      {can(perm('audit', 'export')) && <div><button className="btn btn-ghost" onClick={exportCsv}><Icon name="download" /> Exporter (CSV)</button></div>}
+      {can(perm('audit', 'export')) && full && <div><button className="btn btn-ghost" onClick={exportCsv}><Icon name="download" /> Exporter (CSV)</button></div>}
 
-      {tab === 'audit' ? (
+      {tab === 'audit' || !full ? (
         <div className="table-wrap"><table className="t" data-testid="audit-table">
           <thead><tr><th>Date</th><th>Utilisateur</th><th>Action</th><th>Détail</th><th>Niveau</th><th>Vérification</th></tr></thead>
           <tbody>

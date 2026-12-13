@@ -166,6 +166,17 @@ function StationBanner() {
   );
 }
 
+/** Écran réservé (menu masqué) atteint en tapant son adresse : on le dit clairement, sans rien afficher. */
+function AccessDenied({ label }: { label: string }) {
+  return (
+    <div className="page" data-testid="access-denied">
+      <header className="page-head"><h1>Accès réservé</h1></header>
+      <div className="notice notice-warn" role="alert"><Icon name="lock" /><span>L’écran « {label} » n’est pas ouvert à votre rôle (ex. Versements, Rapports et Paramètres sont réservés à l’Administrateur et au Super Administrateur). Si vous en avez besoin, demandez à l’Administrateur de modifier vos droits dans Utilisateurs › Rôles.</span></div>
+      <div><a className="btn btn-primary" href="#/">Retour à l’accueil</a></div>
+    </div>
+  );
+}
+
 function Shell({ user, onRecoveryCode }: { user: User; onRecoveryCode: (code: string) => void }) {
   const route = useRoute();
   const c = useCompany();
@@ -175,7 +186,10 @@ function Shell({ user, onRecoveryCode }: { user: User; onRecoveryCode: (code: st
   usePrintStationWorker();
   useSentJobsWatcher((t, k) => toast(t, k));
   const items = NAV.filter((n) => n.show(user));
-  const current = matchOf(items, route) ?? items[0];
+  // Adresse tapée à la main vers un écran réservé : page « Accès réservé » (pas de retour silencieux à l'accueil).
+  const known = matchOf(NAV, route);
+  const denied = !!known && !known.show(user);
+  const current = (denied ? undefined : matchOf(items, route)) ?? items[0];
   // Ancienne adresse des sauvegardes (avant 1.3.3) : elles sont maintenant dans Paramètres, comme TSENA-1.
   useEffect(() => { if (route === '/sauvegardes' || route.startsWith('/sauvegardes?')) location.replace('#/parametres/sauvegarde'); }, [route]);
   useEffect(() => { setOpen(false); restoreScroll(route); }, [route]);
@@ -184,7 +198,8 @@ function Shell({ user, onRecoveryCode }: { user: User; onRecoveryCode: (code: st
   const groups = [...new Set(items.map((i) => i.group))].filter((g) => g !== 'hidden');
   const mobileItems = items.filter((i) => i.mobile).slice(0, 4);
   let page;
-  switch (current.path) {
+  if (denied) page = <AccessDenied label={known!.label} />;
+  else switch (current.path) {
     case '/credits': page = <CreditsPage />; break;
     case '/notifications': page = <NotificationsPage />; break;
     case '/parametres': page = <SettingsPage />; break;
@@ -210,7 +225,7 @@ function Shell({ user, onRecoveryCode }: { user: User; onRecoveryCode: (code: st
             <div key={g || 'main'} className="nav">
               {g && <div className="nav-group">{g}</div>}
               {items.filter((i) => i.group === g).map((i) => (
-                <a key={i.path} href={'#' + i.path} onClick={markMenuNav} aria-current={current.path === i.path ? 'page' : undefined}>
+                <a key={i.path} href={'#' + i.path} onClick={markMenuNav} aria-current={!denied && current.path === i.path ? 'page' : undefined}>
                   <Icon name={i.icon} />{i.label}{i.path === '/notifications' && <NavCount />}
                 </a>
               ))}

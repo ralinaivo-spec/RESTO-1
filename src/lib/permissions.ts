@@ -39,7 +39,14 @@ export const SPECIAL = [
   { key: 'cash.reopen', label: 'Rouvrir une journée clôturée' },
   { key: 'cash.contribution', label: 'Enregistrer un apport du propriétaire (argent mis dans la caisse)' },
   { key: 'system.reset', label: 'Réinitialiser le logiciel (Super Administrateur)' },
+  { key: 'finance.dayProfit', label: 'Voir le bénéfice du jour (provisoire) sur l’Accueil, la Caisse du jour et le rapport WhatsApp' },
+  { key: 'finance.margin', label: 'Voir le Résultat par menu (marge par plat)' },
+  { key: 'expenses.monthly', label: 'Voir et saisir les charges du mois (salaires, loyer, JIRAMA, téléphone…), les versements et apports en détail dans la caisse' },
+  { key: 'audit.all', label: 'Voir tout le journal d’activité (sinon : seulement la caisse et les ventes du jour)' },
 ] as const;
+
+/** Droits réservés à l'administration (1.7.2) : donnés une seule fois à l'Administrateur. */
+export const FINANCE_PERMS = ['finance.dayProfit', 'finance.margin', 'expenses.monthly', 'audit.all'];
 
 export const ALL_PERMISSIONS: string[] = [
   ...MODULES.flatMap((m) => ACTIONS.map((a) => perm(m.key, a.key))),
@@ -60,7 +67,26 @@ export interface RoleSeed { id: string; name: string; description: string; permi
 /** Droits ajoutés après coup : donnés une seule fois aux rôles existants qui peuvent vendre (l'administrateur peut ensuite les retirer). */
 export const PERM_SEEDS = ['sales.price', 'sales.pay'];
 /** Nouveaux droits donnés une seule fois au rôle Administrateur (il peut ensuite les attribuer à d'autres rôles). */
-export const ADMIN_SEEDS = ['cash.contribution'];
+export const ADMIN_SEEDS = ['cash.contribution', 'finance.dayProfit', 'finance.margin', 'expenses.monthly', 'audit.all'];
+
+/** Droits de départ de la Gérante (1.7.2) : ni versements, ni apports, ni rapports, ni paramètres, ni charges du mois. */
+export const GERANTE_PERMS = [
+  ...some('sales', 'view', 'add', 'validate', 'print'), ...some('dayMenu', 'view', 'add', 'edit'), ...some('menus', 'view'),
+  ...some('expenses', 'view', 'add', 'print'), ...some('cash', 'view', 'add', 'validate', 'print'),
+  ...some('dashboard', 'view'), ...some('audit', 'view'), ...some('sync', 'view'), 'sales.all', 'sales.pay', 'sales.price', 'finance.dayProfit',
+];
+/** Mise à jour 1.7.2 des rôles de départ déjà installés (une seule fois). */
+export const RIGHTS_172 = 'rights-1.7.2';
+export const GERANTE_DROP = (p: string) => /^(payouts|reports|company|backup|users)\./.test(p) || p === 'cash.contribution';
+
+/** Nouveaux droits 1.7.2 qui correspondent à ce qu'un rôle personnalisé voyait déjà (pour ne rien lui retirer). */
+export function rights172Extra(perms: string[]): string[] {
+  const out: string[] = [];
+  if (perms.includes('reports.view')) out.push('finance.dayProfit', 'finance.margin');
+  if (perms.includes('expenses.view')) out.push('expenses.monthly');
+  if (perms.includes('audit.view')) out.push('audit.all');
+  return out;
+}
 
 /** Rôles de départ (identifiants fixes : identiques sur tous les appareils). Modifiables ensuite, sauf le Super Administrateur. */
 export const DEFAULT_ROLES: RoleSeed[] = [
@@ -76,23 +102,18 @@ export const DEFAULT_ROLES: RoleSeed[] = [
       ...every('sales'), ...every('dayMenu'), ...every('menus'), ...every('expenses'), ...every('cash'), ...every('payouts'),
       ...every('reports'), ...every('dashboard'), ...every('users'), ...some('company', 'view', 'edit'),
       ...some('backup', 'view', 'add', 'export'), ...some('audit', 'view', 'print', 'export'), ...some('sync', 'view'),
-      'sales.all', 'sales.pay', 'sales.price', 'cash.reopen', 'cash.contribution',
+      'sales.all', 'sales.pay', 'sales.price', 'cash.reopen', 'cash.contribution', ...FINANCE_PERMS,
     ],
   },
   {
     id: MANAGER_ROLE, name: 'Gérante',
-    description: 'Ventes, menu du jour, achats et dépenses, caisse journalière, versements.',
-    permissions: [
-      ...some('sales', 'view', 'add', 'validate', 'print'), ...some('dayMenu', 'view', 'add', 'edit'), ...some('menus', 'view'),
-      ...some('expenses', 'view', 'add', 'print'), ...some('cash', 'view', 'add', 'validate', 'print'),
-      ...some('payouts', 'view', 'add', 'print'), ...some('reports', 'view', 'print'), ...some('dashboard', 'view'),
-      ...some('company', 'view'), ...some('sync', 'view'), 'sales.all', 'sales.pay', 'sales.price',
-    ],
+    description: 'Ventes, menu du jour, achats et dépenses du jour et de la semaine, caisse journalière, bénéfice du jour.',
+    permissions: GERANTE_PERMS,
   },
   {
     id: SELLER_ROLE, name: 'Vendeur / Vendeuse',
     description: 'Interface de vente, tickets de caisse, ses propres ventes et son récapitulatif.',
-    permissions: [...some('sales', 'view', 'add', 'print'), ...some('dayMenu', 'view'), ...some('dashboard', 'view'), ...some('sync', 'view'), 'sales.pay', 'sales.price'],
+    permissions: [...some('sales', 'view', 'add', 'print'), ...some('dayMenu', 'view'), ...some('expenses', 'view', 'add'), ...some('dashboard', 'view'), ...some('sync', 'view'), 'sales.pay', 'sales.price'],
   },
   {
     id: WAITER_ROLE, name: 'Serveur / Serveuse', permSeeds: PERM_SEEDS,

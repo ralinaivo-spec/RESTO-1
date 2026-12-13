@@ -146,7 +146,7 @@ export function SalesPage() {
             {seeAll && <RecapTable title="Par vendeur" head={['Vendeur', 'Ventes', 'Montant']} rows={r.bySeller.map((s) => [s.name, s.count, money(s.total, c.currency)])} />}
             <RecapTable title="Par heure" head={['Heure', 'Ventes', 'Montant']} rows={r.byHour.map((h) => [`${String(h.hour).padStart(2, '0')} h`, h.count, money(h.total, c.currency)])} />
           </div>
-          {can(perm('reports', 'view')) && <SalesMargin date={date} />}
+          {can('finance.margin') && <SalesMargin date={date} />}
         </div>
       )}
       {open && <SaleSheet sale={all.find((x) => x.id === open.id) ?? open} cancel={cancels.get(open.id)} onPay={(x) => { setOpen(null); setPaying(x); }} onClose={() => setOpen(null)} />}

@@ -4,6 +4,13 @@ export interface Release { version: string; date: string; items: string[] }
 
 export const CHANGELOG: Release[] = [
   {
+    version: '1.7.2', date: '2026-12-13', items: [
+      'Droits par rôle : Versements, Apports du propriétaire, Rapports, Résultat par menu, Paramètres, Utilisateurs et Rôles et l’export Excel complet sont réservés à l’Administrateur et au Super Administrateur (menu masqué et page « Accès réservé » si on tape l’adresse).',
+      'Gérante et Vendeurs : achats et dépenses du jour et de la semaine seulement ; les charges du mois sont invisibles. Dans la Caisse du jour, elles apparaissent en une ligne « Sorties administration » : la caisse tombe toujours juste.',
+      'La Gérante voit le bénéfice du jour (Accueil, Caisse du jour, rapport WhatsApp) et le journal de la caisse et des ventes du jour. Les Vendeurs et Serveurs ne voient pas le bénéfice. Droits modifiables dans Utilisateurs › Rôles.',
+    ],
+  },
+  {
     version: '1.7.1', date: '2026-12-13', items: [
       'Rapport du jour au patron par WhatsApp : juste après « Clôturer la caisse », un bouton ouvre WhatsApp avec le message déjà rédigé (ventes, encaissé, reste à encaisser, plats les plus vendus, mouvements de la caisse, solde, écart, bénéfice provisoire, qui a clôturé). Il suffit d’appuyer sur Envoyer.',
       'Numéro WhatsApp du patron dans Paramètres › Société. « Renvoyer sur WhatsApp » sur une caisse déjà clôturée, « Copier le texte », « Partager » et PDF A4. Envoi noté au journal ; fonctionne hors connexion.',

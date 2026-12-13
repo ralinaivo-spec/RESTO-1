@@ -25,8 +25,12 @@ export function Dashboard() {
   const dayMenus = useTable<DayMenu>('dayMenus');
   const p = usePeriod('day');
   const today = ymd();
-  const full = can(perm('reports', 'view')) && can('sales.all');
-  const rep = useMemo(() => (full ? buildReport(p.range, d) : null), [full, p.range.from, p.range.to, d.sales, d.expenses, d.payouts, d.closings, d.contributions]);
+  // Vue d'ensemble : toutes les ventes ET (rapports ou bénéfice du jour). Gérante : sans rapports ni charges du mois.
+  const reports = can(perm('reports', 'view'));
+  const dayProfit = can('finance.dayProfit');
+  const full = can('sales.all') && (reports || dayProfit);
+  const todayRep = useMemo(() => (full && !reports ? buildReport({ from: ymd(), to: ymd() }, d) : null), [full, reports, d.sales, d.expenses, d.payouts, d.closings, d.contributions]);
+  const rep = useMemo(() => (full && reports ? buildReport(p.range, d) : null), [full, reports, p.range.from, p.range.to, d.sales, d.expenses, d.payouts, d.closings, d.contributions]);
   if (!can(perm('dashboard', 'view'))) return null;
   const cur = c.currency;
 
@@ -70,7 +74,14 @@ export function Dashboard() {
         {ds.unpaid.length > 0 && <a className="kpi kpi-link kpi-bad" href={`#/ventes?statut=non-payees&jour=${today}`} data-testid="d-unpaid"><span>Reste à encaisser aujourd’hui</span><strong>{money(ds.unpaidTotal, cur)}</strong><small className="muted">{ds.unpaid.length} vente{ds.unpaid.length > 1 ? 's' : ''} non payée{ds.unpaid.length > 1 ? 's' : ''}</small></a>}
         {can(perm('payouts', 'view')) && <a className="kpi kpi-link" href="#/versements"><span>{ws.remaining >= 0 ? 'Reste à verser cette semaine' : 'Trop versé cette semaine'}</span><strong data-testid="d-remaining">{money(Math.abs(ws.remaining), cur)}</strong><small className="muted">déjà versé {money(ws.paid, cur)}</small></a>}
       </div>
-      <PeriodPicker p={p} kinds={['day', 'week', 'month', 'year']} />
+      {todayRep && (
+        <div className="kpis" data-testid="d-today">
+          <a className="kpi kpi-link" href={`#/ventes?jour=${today}`}><span>Ventes commandées aujourd’hui</span><strong data-testid="d-ordered">{money(todayRep.ordered, cur)}</strong><small className="muted">{todayRep.recap.count} vente{todayRep.recap.count > 1 ? 's' : ''}</small></a>
+          <div className="kpi"><span>Encaissé aujourd’hui</span><strong data-testid="d-cashed">{money(todayRep.cashed, cur)}</strong></div>
+          {dayProfit && <div className="kpi" title="Ventes encaissées et recettes, moins les charges du jour et la part des charges de la semaine et du mois."><span>Bénéfice du jour (provisoire)</span><strong data-testid="d-day-profit">{money(todayRep.result, cur)}</strong><small className="muted">change jusqu’à la fin de la semaine et du mois</small></div>}
+        </div>
+      )}
+      {rep && <PeriodPicker p={p} kinds={['day', 'week', 'month', 'year']} />}
       {rep && <ReportBody rep={rep} cur={cur} compact />}
       {can(perm('reports', 'view')) && <div><a className="link" href="#/rapports">Voir le rapport détaillé</a></div>}
     </div>

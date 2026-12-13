@@ -286,6 +286,7 @@ function RolesTab({ actor, me }: { actor: Actor; me: User }) {
           ))}
         </div>
         {actor.perms.has(perm('users', 'add')) && <button className="btn btn-ghost" onClick={() => setAdding(true)}>Nouveau rôle</button>}
+        <Notice kind="info"><span className="small" data-testid="roles-help"><strong>Droits de départ :</strong> Versements, Apports du propriétaire, Rapports, Résultat par menu, Paramètres (sauvegardes, restauration, remise à zéro, imprimantes partagées), Utilisateurs et Rôles, export Excel complet et charges du mois sont réservés à l’Administrateur et au Super Administrateur. La Gérante voit le bénéfice du jour ; les Vendeurs et Serveurs ne le voient pas. Vous pouvez modifier ces droits ici.<br /><strong>À savoir :</strong> ces restrictions cachent les écrans et bloquent leur adresse, mais les données restent enregistrées sur chaque appareil synchronisé. Elles ne remplacent pas la confiance dans les personnes qui utilisent l’appareil.</span></Notice>
       </div>
       {role && <RoleEditor key={role.id + (role.updatedAt ?? '')} role={role} actor={actor} me={me} onDeleted={() => setSel(roles[1]?.id)} />}
       {adding && <NewRole actor={actor} onClose={() => setAdding(false)} onCreated={(id) => { setAdding(false); setSel(id); }} />}

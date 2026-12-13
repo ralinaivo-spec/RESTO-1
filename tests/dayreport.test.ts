@@ -1,7 +1,7 @@
 // Rapport du jour au patron (1.7.1) : numéro WhatsApp, texte du message, PDF A4.
 declare const process: { exit(code?: number): never };
 import { buildDayReport, dayReportPdf, dayReportText, waLink, waNumber } from '../src/lib/dayReport';
-import { daySummary } from '../src/lib/cash';
+import { cashLines, daySummary } from '../src/lib/cash';
 import { buildReport } from '../src/lib/reports';
 let fail = 0;
 const ok = (c: boolean, m: string) => { console.log((c ? 'OK   ' : 'FAIL ') + m); if (!c) fail++; };
@@ -38,4 +38,19 @@ const xref = Number(str.match(/startxref\n(\d+)/)![1]);
 ok(str.startsWith('%PDF-1.4') && str.endsWith('%%EOF') && str.slice(xref, xref + 4) === 'xref' && str.includes('(Ventes command\\351es)') && str.includes('/MediaBox [0 0 595 842]'), 'PDF A4 valide (accents, table des objets)');
 const offs = [...str.matchAll(/(\d{10}) 00000 n/g)].map((m) => Number(m[1]));
 ok(offs.length === 6 && offs.every((o, i) => str.slice(o).startsWith(`${i + 1} 0 obj`)), 'PDF : positions des objets exactes');
+// Droits par rôle (1.7.2) : la Gérante n'a ni versements, ni apports, ni détail des charges du mois.
+const G = { monthly: false, payouts: false, contributions: false };
+const data2: any = { ...data, expenses: [...data.expenses, E('sal', 7000, { categoryName: 'Salaires', imputation: 'month', description: 'Salaire Rabe' })] };
+const s2 = daySummary(D, data2);
+const full = cashLines(D, data2), lim = cashLines(D, data2, G, s2);
+const tot = (l: { value: number }[]) => l.reduce((a, x) => a + x.value, 0);
+ok(tot(full) === s2.theoretical && tot(lim) === s2.theoretical, 'caisse : les lignes de chaque rôle donnent le même solde théorique (la caisse tombe juste)');
+ok(lim.find((l) => l.kind === 'adminOut')?.value === -(7000 + 10000) && lim.find((l) => l.kind === 'adminIn')?.value === 20000 && !lim.some((l) => l.kind === 'payouts' || l.kind === 'contributions'), 'Gérante : « Sorties administration » (salaire + versement) et « Entrées administration » (apport), sans détail');
+ok(lim.find((l) => l.kind === 'charges')?.value === 0 && full.find((l) => l.kind === 'charges')?.value === -7000, 'Gérante : le salaire n’apparaît pas dans les charges qu’elle voit');
+const tg = dayReportText(buildDayReport(D, data2, 'Chez Fara', 'Ar', { view: G, profit: true }));
+ok(!tg.includes('Versements') && !tg.includes('Apports') && !tg.includes('Salaire') && tg.includes('Sorties administration : −17 000 Ar') && tg.includes('Entrées administration : +20 000 Ar') && tg.includes('Bénéfice du jour (provisoire)'), 'rapport WhatsApp de la Gérante : sans versements ni apports, avec le bénéfice du jour');
+const tv = dayReportText(buildDayReport(D, data2, 'Chez Fara', 'Ar', { view: G, profit: false }));
+ok(!tv.includes('Bénéfice') && !String.fromCharCode(...dayReportPdf(buildDayReport(D, data2, 'Chez Fara', 'Ar', { view: G, profit: false }))).includes('(B\\351n'), 'sans le droit : ni bénéfice dans le message ni dans le PDF');
+const ta = dayReportText(buildDayReport(D, data2, 'Chez Fara'));
+ok(ta.includes('Versements au propriétaire : −10 000 Ar') && ta.includes('Apports du propriétaire : +20 000 Ar') && !ta.includes('administration'), 'rapport de l’Administrateur : version complète');
 process.exit(fail ? 1 : 0);

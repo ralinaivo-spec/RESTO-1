@@ -3,6 +3,8 @@
 import { Fragment, useMemo } from 'react';
 import { audit } from '../lib/auth';
 import type { CashData } from '../lib/cash';
+import { useCan } from '../lib/auth';
+import { cashViewOf } from '../lib/cash';
 import { buildDayReport, dayReportPdf, dayReportText, fmtWa, waLink, waNumber } from '../lib/dayReport';
 import type { ReportData } from '../lib/reports';
 import { useCompany } from '../lib/settings';
@@ -27,7 +29,11 @@ function WaText({ text }: { text: string }) {
 export function SendReportSheet({ date, data, justClosed, onClose }: { date: string; data: ReportData & CashData; justClosed?: boolean; onClose: () => void }) {
   const c = useCompany();
   const num = waNumber(c.bossWhatsapp);
-  const r = useMemo(() => buildDayReport(date, data, c.name, c.currency), [date, data, c.name, c.currency]);
+  const can = useCan();
+  // Le rapport suit les droits de la personne qui l'envoie (Gérante : sans versements, apports ni détail des charges du mois).
+  const view = cashViewOf(can);
+  const withProfit = can('finance.dayProfit');
+  const r = useMemo(() => buildDayReport(date, data, c.name, c.currency, { view, profit: withProfit }), [date, data, c.name, c.currency, view.monthly, view.payouts, view.contributions, withProfit]);
   const text = dayReportText(r, c.currency);
   const mobile = isMobileDevice();
   const file = `rapport-du-jour-${date}.pdf`;

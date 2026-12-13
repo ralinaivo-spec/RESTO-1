@@ -151,6 +151,9 @@ export function imputedShareText(e: Parameters<Imputer['amount']>[0], r: Range, 
   return `${String(pct).replace('.', ',')} % des ventes ${per} (${groupDigits(x.salesIn)} sur ${groupDigits(x.salesPeriod)} Ar) = ${groupDigits(x.amount)} Ar${x.provisional ? ' (provisoire)' : ''}`;
 }
 
+/** Opérations visibles selon le droit « charges du mois » (Gérante, Vendeurs : sans les opérations imputées au mois). */
+export const visibleExpenses = <T extends Pick<Expense, 'imputation'>>(list: T[], v: { monthly: boolean }): T[] => (v.monthly ? list : list.filter((e) => e.imputation !== 'month'));
+
 export const cancelledIds = (list: Expense[]) => new Set(list.filter((e) => e.cancelOf).map((e) => e.cancelOf!));
 
 export interface ExpenseTotals { expenses: number; byCash: number; byOwner: number; income: number; incomeCash: number; imputed: number; byCategory: { name: string; flow: Flow; total: number; count: number }[] }
@@ -201,6 +204,8 @@ export async function addExpense(x: ExpenseInput): Promise<Expense> {
   need(perm('expenses', 'add'), 'saisir des dépenses');
   const cat = get<Category>('expenseCategories', x.categoryId);
   const err = checkExpense(x, cat); if (err) throw new Error(err);
+  if (!can(currentUser(), 'expenses.monthly') && (x.imputation === 'month' || cat?.imputation === 'month'))
+    throw new Error('Les charges du mois (salaires, loyer, JIRAMA, téléphone…) sont saisies par l’administration.');
   if (x.paidBy === 'cash' && isDayClosed(x.date)) throw new Error(closedMsg(x.date));
   const u = currentUser()!;
   if (x.flow === 'expense' && x.destItems && x.destItems.length === 0) throw new Error('Cochez les plats concernés par cet achat.');
@@ -239,6 +244,7 @@ export async function cancelExpense(id: string, reason: string) {
 
 export async function saveCategory(c: { id?: string; name: string; flow: Flow; imputation: Imputation; active?: boolean }) {
   need(perm('expenses', 'edit'), 'gérer les catégories');
+  if (c.flow === 'expense' && c.imputation === 'month' && !can(currentUser(), 'expenses.monthly')) throw new Error('Les catégories du mois sont gérées par l’administration.');
   const name = c.name.replace(/\s+/g, ' ').trim();
   if (!name) throw new Error('Le nom est obligatoire.');
   const list = all<Category>('expenseCategories');

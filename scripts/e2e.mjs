@@ -343,11 +343,11 @@ try {
   ok((await text(p)).includes('Vous ne pouvez pas modifier votre propre rôle'), 'Responsable : ne modifie pas son propre rôle');
   await p.getByRole('button', { name: /Vendeur \/ Vendeuse/ }).click();
   ok(await p.getByLabel('Réinitialiser le logiciel (Super Administrateur)').isDisabled(), 'Responsable : ne peut pas donner « réinitialiser le logiciel »');
-  await p.getByLabel('Achats et dépenses : Consulter').check();
+  await p.getByLabel('Achats et dépenses : Imprimer').check();
   await p.getByRole('button', { name: 'Enregistrer le rôle' }).click();
   await p.getByText('Rôle enregistré').waitFor();
   const vend = await p.evaluate(() => window.__resto1.get('roles', 'role-vendeur'));
-  ok(vend.permissions.includes('expenses.view'), 'droit ajouté au rôle Vendeur et enregistré');
+  ok(vend.permissions.includes('expenses.print') && vend.permissions.includes('expenses.view'), 'droit ajouté au rôle Vendeur et enregistré');
   await shot(p, '14-roles');
 
   // Journal
@@ -2907,6 +2907,177 @@ try {
       const e = R.get('expenses', 'dr-e1'); await R.save('expenses', { ...e, id: 'annul-dr-e1', at: now, qty: -e.qty, total: -e.total, cancelOf: e.id, reason: 'test' });
       await R.save('contributions', { id: 'annul-dr-c1', date: '2030-04-01', time: '08:00', at: now, amount: -20000, givenBy: 'M. Rakoto (propriétaire)', note: '', cancelOf: 'dr-c1', reason: 'test' });
       await R.save('payouts', { id: 'annul-dr-p1', date: '2030-04-01', time: '18:00', at: now, amount: -10000, receivedBy: 'M. Rakoto', note: '', cancelOf: 'dr-p1', reason: 'test' }); });
+    await A.ctx.close();
+  }
+  // ---------- 41. Droits par rôle (1.7.2) : un compte de chaque rôle, menus, adresses tapées, caisse, dépenses, journal ----------
+  {
+    const D = '2030-05-06'; // lundi
+    const PW = 'Droits-2026x';
+    let A = await open();
+    await A.ctx.route(/https:\/\/(wa\.me|api\.whatsapp\.com)\/.*/, (r) => r.fulfill({ status: 200, contentType: 'text/html', body: '<title>WhatsApp</title>WhatsApp' }));
+    p = A.p;
+    await p.goto(URL_);
+    await loginAs('patron', 'Nouveau2026');
+    await p.getByRole('heading', { name: 'Bonjour Rado' }).waitFor();
+    // Appareil resté en 1.7.1 : rôle Gérante d'avant et un rôle personnalisé, sans la mise à jour des droits
+    const OLD_G = ['sales.view', 'sales.add', 'sales.validate', 'sales.print', 'dayMenu.view', 'dayMenu.add', 'dayMenu.edit', 'menus.view', 'expenses.view', 'expenses.add', 'expenses.print', 'cash.view', 'cash.add', 'cash.validate', 'cash.print', 'payouts.view', 'payouts.add', 'payouts.print', 'reports.view', 'reports.print', 'dashboard.view', 'company.view', 'sync.view', 'sales.all', 'sales.pay', 'sales.price', 'cash.contribution'];
+    await p.evaluate(async ({ OLD_G, PW, D }) => {
+      const R = window.__resto1;
+      const g = R.get('roles', 'role-gerante');
+      await R.save('roles', { id: g.id, permissions: OLD_G, permSeeds: (g.permSeeds ?? []).filter((x) => x !== 'rights-1.7.2') });
+      await R.save('roles', { id: 'role-perso-172', name: 'Comptable (test)', description: 'rôle personnalisé', permissions: ['reports.view', 'expenses.view', 'audit.view', 'dashboard.view'], createdAt: '2026-01-01T00:00:00.000Z' });
+      const H = await R.hashSecret(PW); const now = new Date().toISOString();
+      for (const [id, username, fullName, roleId] of [['u172-adm', 'ando.admin', 'Ando Admin', 'role-admin'], ['u172-ger', 'gina.gerante', 'Gina Gérante', 'role-gerante'], ['u172-ven', 'vola.vendeuse', 'Vola Vendeuse', 'role-vendeur'], ['u172-ser', 'sitraka.serveur', 'Sitraka Serveur', 'role-serveur']])
+        await R.save('users', { id, username, fullName, roleId, active: true, passwordHash: H, mustChangePassword: false, passwordChangedAt: now });
+      // Une journée de caisse clôturée : ventes, achat du jour, achat de la semaine, salaire du mois payé par la caisse, versement, apport
+      const L = (q, pr) => ({ itemId: 'x172', typeId: 't172', name: 'Henakisoa (test droits)', typeName: 'VARY SY LAOKA', qty: q, unitPrice: pr, total: q * pr });
+      await R.save('sales', [{ id: 'r172-s1', kind: 'sale', number: 'T-r172-1', date: D, at: D + 'T09:00:00.000Z', lines: [L(10, 8000)], total: 80000, sellerName: 'Vola', payState: 'paid', paidDate: D, paidAt: D + 'T09:05:00.000Z' }]);
+      const E = (id, total, imputation, categoryId, categoryName, description) => ({ id, flow: 'expense', date: D, time: '07:00', at: D + 'T04:00:00.000Z', categoryId, categoryName, description, qty: 1, unit: 'forfait', unitPrice: total, total, imputation, paidBy: 'cash', byId: 'u172-adm', byName: 'Ando Admin' });
+      await R.save('expenses', [E('r172-e1', 12000, 'day', 'cat-viande', 'Viande et volaille', 'Viande (test droits)'), E('r172-e2', 7000, 'week', 'cat-combustible', 'Charbon, gaz, bois', 'Charbon semaine (test droits)'), E('r172-e3', 30000, 'month', 'cat-salaires', 'Salaires', 'Salaire Rabe (test droits)')]);
+      await R.save('payouts', { id: 'r172-p1', date: D, time: '18:00', at: D + 'T15:00:00.000Z', amount: 20000, receivedBy: 'M. Rakoto', note: '' });
+      await R.save('contributions', { id: 'r172-c1', date: D, time: '08:00', at: D + 'T05:00:00.000Z', amount: 15000, givenBy: 'M. Rakoto (propriétaire)', note: '' });
+      await R.save('closings', { id: 'cl-' + D, date: D, status: 'closed', opening: 0, counted: 26000, theoretical: 26000, gap: 0, note: '', closedAt: D + 'T16:00:00.000Z', closedByName: 'Gina Gérante' });
+      // Journal : une action de caisse aujourd'hui, un versement aujourd'hui, une vente annulée hier
+      const y = new Date(Date.now() - 86400000).toISOString();
+      await R.save('audit', [{ id: 'r172-a1', at: now, userName: 'Gina Gérante', action: 'cash.opening', details: 'Fonds de caisse (test droits 172)', level: 'low' }, { id: 'r172-a2', at: now, userName: 'Ando Admin', action: 'payout.add', details: 'Versement secret (test droits 172)', level: 'medium' }, { id: 'r172-a3', at: y, userName: 'Gina Gérante', action: 'sale.cancel', details: 'Annulation d’hier (test droits 172)', level: 'low' }]);
+      const c = R.get('settings', 'company'); await R.save('settings', { id: 'company', bossWhatsapp: '034 12 345 67' });
+    }, { OLD_G, PW, D });
+    // Mise à jour 1.7.2 au redémarrage : Gérante sans versements/rapports/paramètres/apports, avec journal du jour et bénéfice du jour ; rôle personnalisé intact
+    await p.reload();
+    await p.waitForFunction(() => window.__resto1?.get('roles', 'role-gerante')?.permSeeds?.includes('rights-1.7.2'), null, { timeout: 15000 });
+    const mig = await p.evaluate(() => ({ g: window.__resto1.get('roles', 'role-gerante').permissions, c: window.__resto1.get('roles', 'role-perso-172').permissions, a: window.__resto1.all('audit').filter((x) => x.action === 'role.rights').map((x) => x.details) }));
+    ok(!mig.g.some((x) => /^(payouts|reports|company)\./.test(x) || x === 'cash.contribution') && mig.g.includes('audit.view') && mig.g.includes('finance.dayProfit') && mig.g.includes('cash.validate') && mig.g.includes('expenses.add') && !mig.g.includes('expenses.monthly'), 'mise à jour : la Gérante existante perd versements, apports, rapports, paramètres ; garde caisse et achats ; reçoit journal du jour et bénéfice du jour');
+    ok(['reports.view', 'expenses.view', 'audit.view', 'finance.margin', 'finance.dayProfit', 'expenses.monthly', 'audit.all'].every((x) => mig.c.includes(x)), 'mise à jour : un rôle personnalisé garde tout ce qu’il voyait (rapports, charges du mois, journal complet)');
+    ok(mig.a.some((x) => x.includes('Gérante')), 'mise à jour des droits notée au journal');
+    await A.ctx.close();
+
+    const ROLES = [
+      ['superadmin', 'patron', 'Nouveau2026', 'Rado'], ['admin', 'ando.admin', PW, 'Ando'], ['gerante', 'gina.gerante', PW, 'Gina'], ['vendeur', 'vola.vendeuse', PW, 'Vola'], ['serveur', 'sitraka.serveur', PW, 'Sitraka'],
+    ];
+    const ADMIN_PAGES = [['/versements', 'Versements'], ['/rapports', 'Rapports'], ['/parametres', 'Paramètres'], ['/parametres/sauvegarde', 'Paramètres'], ['/utilisateurs', 'Utilisateurs']];
+    const seen = {};
+    for (const [key, user, pwd, first] of ROLES) {
+      A = await open();
+      await A.ctx.route(/https:\/\/(wa\.me|api\.whatsapp\.com)\/.*/, (r) => r.fulfill({ status: 200, contentType: 'text/html', body: '<title>WhatsApp</title>WhatsApp' }));
+      p = A.p;
+      await p.goto(URL_);
+      await loginAs(user, pwd);
+      await p.getByRole('heading', { name: 'Bonjour ' + first }).waitFor();
+      const menu = N(await p.locator('.sidebar nav').innerText()).split('\n').map((x) => x.trim()).filter(Boolean);
+      const isAdmin = key === 'superadmin' || key === 'admin';
+      seen[key] = { menu };
+      await shot(p, `172-menu-${key}`);
+      ok(isAdmin ? ['Versements', 'Rapports', 'Paramètres', 'Utilisateurs'].every((x) => menu.includes(x)) : !['Versements', 'Rapports', 'Paramètres', 'Utilisateurs'].some((x) => menu.includes(x)), `${key} : menu ${isAdmin ? 'complet (Versements, Rapports, Paramètres, Utilisateurs)' : 'sans Versements, Rapports, Paramètres ni Utilisateurs'} — ${menu.join(', ')}`);
+      // Adresses tapées à la main
+      let blocked = 0;
+      for (const [path] of ADMIN_PAGES) {
+        await p.goto(URL_ + '#' + path);
+        await p.waitForTimeout(250);
+        if (await p.getByTestId('access-denied').isVisible().catch(() => false)) blocked++;
+      }
+      ok(isAdmin ? blocked === 0 : blocked === ADMIN_PAGES.length, `${key} : adresse tapée (versements, rapports, paramètres, sauvegardes, utilisateurs) ${isAdmin ? 'ouverte' : '→ « Accès réservé » sur les 5'}`);
+      if (key === 'gerante') { await p.goto(URL_ + '#/rapports'); await p.getByTestId('access-denied').waitFor(); ok(!(await text(p)).includes('Bénéfice net') && (await text(p)).includes('Accès réservé'), 'Gérante : page Rapports bloquée, aucun chiffre affiché'); await shot(p, '172-acces-reserve-gerante'); }
+      // Accueil : bénéfice du jour pour Admin et Gérante, jamais pour Vendeur et Serveur
+      await p.goto(URL_ + '#/');
+      await p.getByTestId('dashboard').waitFor();
+      const dash = N(await p.getByTestId('dashboard').innerText());
+      if (key === 'gerante') ok(await p.getByTestId('d-day-profit').isVisible() && !/Reste à verser|Trop versé/.test(dash), 'Gérante : Accueil avec le bénéfice du jour (provisoire), sans versements');
+      if (key === 'vendeur' || key === 'serveur') ok(!/bénéfice|marge|résultat/i.test(dash), `${key} : Accueil sans bénéfice ni marge`);
+      if (key === 'admin') ok(/bénéfice|perte/i.test(dash) && /Reste à verser|Trop versé/.test(dash), 'Administrateur : Accueil complet (bénéfice, reste à verser)');
+      // Ventes › Récapitulatif : Résultat par menu seulement pour l'administration
+      await p.goto(URL_ + '#/ventes');
+      await p.getByRole('tab', { name: 'Récapitulatif' }).click();
+      await p.waitForTimeout(300);
+      const hasMargin = await p.getByTestId('sales-margin').count() > 0;
+      ok(isAdmin ? hasMargin : !hasMargin, `${key} : Résultat par menu dans Ventes › Récapitulatif ${isAdmin ? 'visible' : 'masqué'}`);
+      // Achats et dépenses
+      if (key !== 'serveur') {
+        await p.goto(URL_ + '#/depenses');
+        await p.getByLabel('Date', { exact: true }).fill(D);
+        await p.getByTestId('expense-list').waitFor();
+        await p.waitForTimeout(300);
+        const ex = N(await p.getByTestId('expense-list').innerText());
+        if (isAdmin) ok(ex.includes('Salaire Rabe') && ex.includes('Charbon semaine'), `${key} : voit toutes les dépenses, salaire compris`);
+        else {
+          ok(!ex.includes('Salaire Rabe') && ex.includes('Charbon semaine') && ex.includes('Viande (test droits)') && await p.getByTestId('expenses-restricted').isVisible(), `${key} : achats du jour et de la semaine visibles, salaire du mois invisible`);
+          await p.getByRole('button', { name: 'Nouvelle dépense' }).click();
+          const dlg = p.getByRole('dialog');
+          const cats = await dlg.getByLabel('Catégorie').locator('option').allInnerTexts();
+          ok(!cats.some((x) => /Salaires|Loyer|JIRAMA|Téléphone/.test(x)) && cats.some((x) => /Viande/.test(x)) && await dlg.getByRole('radio', { name: 'Du mois' }).count() === 0 && await dlg.getByRole('radio', { name: 'De la semaine' }).count() === 1, `${key} : pas d’imputation « Du mois » ni de catégories mensuelles à la saisie`);
+          if (key === 'gerante') await shot(p, '172-depense-gerante');
+          await p.keyboard.press('Escape');
+        }
+        if (key === 'gerante') await shot(p, '172-depenses-gerante');
+      }
+      // Caisse du jour (journée clôturée) : la caisse tombe juste ; Gérante : « Sorties administration » sans détail
+      if (key !== 'vendeur' && key !== 'serveur') {
+        await p.goto(URL_ + '#/caisse-du-jour?jour=' + D);
+        await p.getByTestId('cash-table').waitFor();
+        const ct = N(await p.getByTestId('cash-table').innerText());
+        const th = N(await p.getByTestId('theoretical').innerText());
+        seen[key].th = th;
+        if (isAdmin) ok(ct.includes('Versements au propriétaire') && ct.includes('−20 000') && ct.includes('Apports du propriétaire') && ct.includes('−37 000') && !ct.includes('administration') && th === '26 000 Ar', `${key} : caisse détaillée (versement, apport, salaire dans les autres charges), solde 26 000 Ar`);
+        else {
+          ok(!ct.includes('Versements') && !ct.includes('Apports') && ct.includes('Sorties administration') && ct.includes('−50 000 Ar') && ct.includes('Entrées administration') && ct.includes('+15 000 Ar') && ct.includes('−7 000 Ar') && th === '26 000 Ar', 'Gérante : « Sorties administration » −50 000 (salaire + versement) et « Entrées administration » +15 000 sans détail ; même solde théorique 26 000 Ar');
+          ok(await p.getByTestId('ct-adminOut').locator('button').count() === 0 && await p.getByTestId('ct-day-profit').isVisible(), 'Gérante : ligne administration non cliquable ; bénéfice du jour (provisoire) affiché');
+          await p.getByTestId('ct-charges').click();
+          ok(!N(await p.getByTestId('cash-detail').innerText()).includes('Salaire'), 'Gérante : le détail des achats de la semaine ne montre pas le salaire');
+          await p.keyboard.press('Escape');
+          await p.getByTestId('ct-theoretical').click();
+          const det = N(await p.getByTestId('cash-detail').innerText());
+          ok(det.includes('Sorties administration') && !det.includes('Versements') && det.includes('26 000'), 'Gérante : calcul du solde théorique avec les lignes administration');
+          await p.keyboard.press('Escape');
+          await shot(p, '172-caisse-gerante');
+        }
+        // Rapport WhatsApp
+        await p.getByTestId('wa-resend').click();
+        const msg = N(await p.getByTestId('wa-text').innerText());
+        if (isAdmin) ok(msg.includes('Versements au propriétaire : −20 000 Ar') && msg.includes('Apports du propriétaire : +15 000 Ar') && msg.includes('Bénéfice du jour (provisoire)'), `${key} : rapport WhatsApp complet`);
+        else { ok(!msg.includes('Versements') && !msg.includes('Apports') && !msg.includes('Salaire') && msg.includes('Sorties administration : −50 000 Ar') && msg.includes('Bénéfice du jour (provisoire)'), 'Gérante : rapport WhatsApp sans versements ni apports, avec le bénéfice du jour'); await shot(p, '172-whatsapp-gerante'); }
+        await p.keyboard.press('Escape');
+      } else {
+        await p.goto(URL_ + '#/caisse-du-jour?jour=' + D);
+        await p.waitForTimeout(250);
+        ok(await p.getByTestId('access-denied').isVisible() && !(await text(p)).includes('26 000'), `${key} : Caisse du jour non ouverte (aucun montant)`);
+      }
+      // Journal
+      if (key === 'gerante' || isAdmin) {
+        await p.goto(URL_ + '#/journal');
+        await p.getByTestId('audit-table').waitFor();
+        const j = N(await p.getByTestId('audit-table').innerText());
+        if (isAdmin) ok(j.includes('Versement secret (test droits 172)') && j.includes('Fonds de caisse (test droits 172)') && await p.getByRole('tab', { name: 'Connexions' }).count() === 1, `${key} : journal complet (versements, connexions)`);
+        else { ok(j.includes('Fonds de caisse (test droits 172)') && !j.includes('Versement secret') && !j.includes('Annulation d’hier') && await p.getByRole('tab', { name: 'Connexions' }).count() === 0 && !j.includes('Droits par rôle'), 'Gérante : journal de la caisse et des ventes du jour seulement (ni versements, ni hier, ni connexions)'); await shot(p, '172-journal-gerante'); }
+      } else {
+        await p.goto(URL_ + '#/journal');
+        await p.waitForTimeout(250);
+        ok(await p.getByTestId('access-denied').isVisible(), `${key} : journal bloqué`);
+      }
+      if (key === 'admin') {
+        await p.goto(URL_ + '#/utilisateurs');
+        await p.getByRole('tab', { name: 'Rôles et permissions' }).click();
+        ok(N(await p.getByTestId('roles-help').innerText()).includes('les données restent enregistrées sur chaque appareil synchronisé'), 'Rôles : l’aide dit honnêtement que les données restent sur l’appareil');
+        await shot(p, '172-roles-aide');
+      }
+      await A.ctx.close();
+    }
+    // Téléphone de la Gérante : menu du bas et menu ouvert
+    A = await open({ width: 390, height: 844 }); p = A.p;
+    await p.goto(URL_);
+    await loginAs('gina.gerante', PW);
+    await p.getByRole('heading', { name: 'Bonjour Gina' }).waitFor();
+    await p.getByRole('button', { name: 'Ouvrir le menu' }).click();
+    await p.waitForTimeout(300);
+    await shot(p, '172-menu-gerante-telephone');
+    await A.ctx.close();
+    console.log('MENUS ' + JSON.stringify(Object.fromEntries(Object.entries(seen).map(([k, v]) => [k, v.menu]))));
+    // Remise en état : annulations (rien n'est effacé) ; comptes de test désactivés
+    A = await open(); p = A.p; await p.goto(URL_); await p.waitForFunction(() => !!window.__resto1, null, { timeout: 15000 });
+    await p.evaluate(async () => { const R = window.__resto1; const now = new Date().toISOString();
+      const s = R.get('sales', 'r172-s1'); await R.save('sales', { id: 'annul-r172-s1', kind: 'cancel', number: s.number, date: s.date, at: now, lines: s.lines.map((l) => ({ ...l, qty: -l.qty, total: -l.total })), total: -s.total, cancelOf: s.id, reason: 'test' });
+      for (const id of ['r172-e1', 'r172-e2', 'r172-e3']) { const e = R.get('expenses', id); await R.save('expenses', { ...e, id: 'annul-' + id, at: now, qty: -e.qty, total: -e.total, cancelOf: id, reason: 'test' }); }
+      await R.save('payouts', { id: 'annul-r172-p1', date: '2030-05-06', time: '18:00', at: now, amount: -20000, receivedBy: 'M. Rakoto', note: '', cancelOf: 'r172-p1', reason: 'test' });
+      await R.save('contributions', { id: 'annul-r172-c1', date: '2030-05-06', time: '08:00', at: now, amount: -15000, givenBy: 'M. Rakoto (propriétaire)', note: '', cancelOf: 'r172-c1', reason: 'test' });
+      for (const id of ['u172-adm', 'u172-ger', 'u172-ven', 'u172-ser']) await R.save('users', { id, active: false }); });
     await A.ctx.close();
   }
 } catch (e) {

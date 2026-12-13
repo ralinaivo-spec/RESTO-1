@@ -7,7 +7,7 @@
 import { all, get, newId, save } from './db';
 import { hashSecret } from './crypto';
 import { audit, can, checkPasswordStrength, checkUsername, currentUser, normUsername, permissionsOf, clearLocalLocks, type Role, type User } from './auth';
-import { ADMIN_ROLE, ALL_PERMISSIONS, DEFAULT_ROLES, SUPERADMIN_ROLE, effectivePermissions, perm } from './permissions';
+import { ADMIN_ROLE, ALL_PERMISSIONS, DEFAULT_ROLES, RIGHTS_172, SUPERADMIN_ROLE, effectivePermissions, perm } from './permissions';
 
 // ---------- Règles (fonctions pures, testées) ----------
 export interface Actor { id: string; isSuper: boolean; perms: Set<string> }
@@ -192,7 +192,7 @@ export async function createRole(name: string, description: string, copyFrom?: s
   if (roles().some((r) => r.name.trim().toLowerCase() === name.trim().toLowerCase())) throw new Error('Un rôle porte déjà ce nom.');
   const base = copyFrom ? get<Role>('roles', copyFrom)?.permissions ?? [] : [];
   const permissions = base.filter((p) => a.perms.has(p)); // jamais plus que ses propres droits
-  const [r] = (await save('roles', { id: newId(), name: name.trim(), description: description.trim(), permissions, custom: true })) as Role[];
+  const [r] = (await save('roles', { id: newId(), name: name.trim(), description: description.trim(), permissions, custom: true, permSeeds: [RIGHTS_172] })) as Role[];
   await audit('role.create', `Création du rôle « ${r.name} »`, 'high');
   return r;
 }

@@ -751,3 +751,7 @@ button.mm-cell.strong { font-weight: 800; }
 [data-theme="dark"] .wa-bubble { background: #005c4b; color: #e9edef; }
 .wa-bubble em { color: #54656f; font-size: .85em; }
 .wa-alt { text-align: center; }
+/* 1.7.2 : lignes « administration » (montant total seulement) et bénéfice du jour, alignées sur les lignes cliquables */
+.cash-table .ct-static { padding-left: 6px; padding-right: 6px; min-height: 44px; align-items: center; }
+.cash-table .ct-static .ct-lock { color: var(--muted, #8a7f7a); font-size: .85em; margin-left: 6px; }
+.cash-table .ct-profit { padding-left: 6px; padding-right: 6px; border-top: 1px dashed var(--line); }

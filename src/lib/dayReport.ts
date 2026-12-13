@@ -1,7 +1,7 @@
 // Rapport du jour envoyé au patron après la clôture de caisse (comme le « Récapitulatif du soir » de TSENA-1).
 // Les montants viennent des mêmes calculs que la Caisse du jour (daySummary) et les Rapports (buildReport).
 // WhatsApp n'autorise pas l'envoi automatique : on ouvre WhatsApp avec le message déjà rédigé, il reste à appuyer sur Envoyer.
-import { daySummary, type CashData, type Closing } from './cash';
+import { cashLines, daySummary, FULL_VIEW, type CashData, type CashView, type Closing } from './cash';
 import { groupDigits } from './format';
 import { buildReport, type ReportData } from './reports';
 
@@ -29,12 +29,25 @@ export interface DayReportLine { label: string; value: string }
 export interface DayReport {
   date: string; title: string; closed: boolean; closedBy?: string; closedAt?: string;
   sections: { title: string; lines: DayReportLine[] }[];
-  profit: number;
+  /** Absent : l'expéditeur n'a pas le droit de voir le bénéfice (Vendeur, Serveur). */
+  profit?: number;
 }
 
 /** Contenu du rapport d'un jour de caisse (même chiffres que la Caisse du jour et les Rapports). */
-export function buildDayReport(date: string, d: ReportData & CashData, companyName: string, cur = 'Ar'): DayReport {
+export function buildDayReport(date: string, d: ReportData & CashData, companyName: string, cur = 'Ar', o: { view?: CashView; profit?: boolean } = {}): DayReport {
   const s = daySummary(date, d);
+  const v = o.view ?? FULL_VIEW;
+  // Sans le droit de voir versements, apports et charges du mois : regroupés en « Entrées / Sorties administration ».
+  const L = cashLines(date, d, v, s);
+  const val = (k: string) => L.find((l) => l.kind === k)?.value ?? 0;
+  const moves = [
+    { label: 'Achats et dépenses payés par la caisse', value: sg(val('purchases') + val('charges'), cur) },
+    { label: 'Recettes diverses', value: sg(val('income'), cur) },
+    ...(v.contributions ? [{ label: 'Apports du propriétaire', value: sg(s.contributions, cur) }] : []),
+    ...(v.payouts ? [{ label: 'Versements au propriétaire', value: sg(-s.payouts, cur) }] : []),
+    ...(val('adminIn') ? [{ label: 'Entrées administration', value: sg(val('adminIn'), cur) }] : []),
+    ...(val('adminOut') ? [{ label: 'Sorties administration', value: sg(val('adminOut'), cur) }] : []),
+  ];
   const rep = buildReport({ from: date, to: date }, d);
   const cl = d.closings.find((x: Closing) => x.date === date);
   const closed = cl?.status === 'closed';
@@ -49,12 +62,7 @@ export function buildDayReport(date: string, d: ReportData & CashData, companyNa
       { label: 'Montant moyen par vente', value: ar(rep.recap.average, cur) },
     ] },
     { title: 'Plats les plus vendus', lines: top.length ? top.map((i, k) => ({ label: `${k + 1}. ${i.qty} × ${i.name}`, value: ar(i.total, cur) })) : [{ label: 'Aucune vente', value: '—' }] },
-    { title: 'Mouvements de la caisse', lines: [
-      { label: 'Achats et dépenses payés par la caisse', value: sg(-(s.dailyPurchases + s.otherCharges), cur) },
-      { label: 'Recettes diverses', value: sg(s.incomeCash, cur) },
-      { label: 'Apports du propriétaire', value: sg(s.contributions, cur) },
-      { label: 'Versements au propriétaire', value: sg(-s.payouts, cur) },
-    ] },
+    { title: 'Mouvements de la caisse', lines: moves },
     { title: 'Caisse', lines: [
       { label: 'Solde théorique', value: ar(s.theoretical, cur) },
       { label: 'Argent compté', value: s.counted != null ? ar(s.counted, cur) : 'non compté' },
@@ -62,7 +70,7 @@ export function buildDayReport(date: string, d: ReportData & CashData, companyNa
       ...(cl?.note ? [{ label: 'Remarque', value: cl.note }] : []),
     ] },
   ];
-  return { date, title: `${companyName} · Rapport du ${day} ${fr(date)}`, closed, closedBy: cl?.closedByName, closedAt: cl?.closedAt, sections, profit: rep.result };
+  return { date, title: `${companyName} · Rapport du ${day} ${fr(date)}`, closed, closedBy: cl?.closedByName, closedAt: cl?.closedAt, sections, ...(o.profit === false ? {} : { profit: rep.result }) };
 }
 
 /** Message WhatsApp : court, lisible sur téléphone (gras avec *…*). */
@@ -72,7 +80,7 @@ export function dayReportText(r: DayReport, cur = 'Ar'): string {
     out.push('', `*${sec.title}*`);
     for (const l of sec.lines) out.push(sec.title === 'Plats les plus vendus' ? `${l.label} : ${l.value}` : `${l.label} : ${l.value}`);
   }
-  out.push('', `*Bénéfice du jour (provisoire) : ${ar(r.profit, cur)}*`, '_Provisoire : la part des charges de la semaine et du mois change jusqu’à la fin de la période._');
+  if (r.profit != null) out.push('', `*Bénéfice du jour (provisoire) : ${ar(r.profit, cur)}*`, '_Provisoire : la part des charges de la semaine et du mois change jusqu’à la fin de la période._');
   out.push('', r.closed && r.closedBy && r.closedAt ? `Caisse clôturée par ${r.closedBy} à ${hm(r.closedAt)}${r.closedAt.slice(0, 10) !== r.date ? ` le ${fr(new Date(r.closedAt).toISOString().slice(0, 10))}` : ''}.` : 'Caisse pas encore clôturée.');
   return out.join('\n');
 }
@@ -115,8 +123,10 @@ export function dayReportPdf(r: DayReport, cur = 'Ar'): Uint8Array {
     y -= 8;
   }
   rule(); y -= 20;
-  text(L, 'Bénéfice du jour (provisoire)', 12, true); right(ar(r.profit, cur), 12, true); y -= 15;
-  text(L, 'Provisoire : la part des charges de la semaine et du mois change jusqu’à la fin de la période.', 8.5); y -= 24;
+  if (r.profit != null) {
+    text(L, 'Bénéfice du jour (provisoire)', 12, true); right(ar(r.profit, cur), 12, true); y -= 15;
+    text(L, 'Provisoire : la part des charges de la semaine et du mois change jusqu’à la fin de la période.', 8.5); y -= 24;
+  }
   text(L, `RESTO-1 · imprimé le ${new Date().toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' })}`, 8);
   const stream = ops.join('\n');
   const objs = [
