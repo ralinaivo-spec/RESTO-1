@@ -54,7 +54,7 @@ ok(over.remaining === -38000, 'trop versé : −38 000 Ar');
 
 // Contrôles
 ok(checkPayout({ date: '2026-12-10', time: '18:00', amount: 50000, receivedBy: 'Rado', note: '' }) === null, 'versement correct accepté');
-ok(checkPayout({ date: '2026-12-10', time: '18:00', amount: 0, receivedBy: 'Rado', note: '' }) !== null && checkPayout({ date: '2026-12-10', time: '18:00', amount: 5000, receivedBy: ' ', note: '' }) !== null, 'montant et bénéficiaire obligatoires');
+ok(checkPayout({ date: '2026-12-10', time: '18:00', amount: 0, receivedBy: 'Rado', note: '' }) !== null && checkPayout({ date: '2026-12-10', time: '18:00', amount: 5000, note: '' }) === null, 'montant obligatoire ; plus de « Reçu par » (toujours le grand patron)');
 
 console.log(fail ? `\n${fail} échec(s)` : '\nCaisse et versements : tout est OK');
 process.exit(fail ? 1 : 0);

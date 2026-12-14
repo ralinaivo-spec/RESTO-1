@@ -42,7 +42,7 @@ export function buildWeekReport(anyDate: string, d: CashData, name: string, cur 
   for (const e of w.adminList) out.push(`  · ${dm(e.date)} ${e.categoryName}${e.description ? ' · ' + e.description : ''} : ${ar(e.total, cur)}`);
   if (w.adminIncome) out.push(`Recettes reçues par l’Administrateur : ${sg(w.adminIncome, cur)}`);
   out.push(`*À verser au grand patron : ${ar(w.due, cur)}*`, `Déjà versé : ${ar(w.paid, cur)}`);
-  for (const p of w.payouts) out.push(`  · ${dm(p.date)} ${p.time} : ${ar(p.amount, cur)} remis par ${p.handedBy || p.byName || '—'} à ${p.receivedBy}`);
+  for (const p of w.payouts) out.push(`  · ${dm(p.date)} ${p.time} : ${ar(p.amount, cur)}${p.note ? ` (${p.note})` : ''}`);
   if (w.contributed) out.push(`Apports du propriétaire : ${sg(w.contributed, cur)}`);
   out.push(`*${w.remaining >= 0 ? 'Reste à verser' : 'Trop versé'} : ${ar(Math.abs(w.remaining), cur)}*`);
   out.push('', `*BÉNÉFICE DE LA SEMAINE (${w.result >= 0 ? 'excédent' : 'déficit'}) : ${ar(w.result, cur)}*`);

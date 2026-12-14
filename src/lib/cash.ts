@@ -216,12 +216,11 @@ export async function reopenDay(date: string, reason: string) {
   await audit('cash.reopen', `Réouverture de la caisse du ${fr(date)} · motif : ${why}`, 'high');
 }
 
-export interface PayoutInput { date: string; time: string; amount: number | null; receivedBy: string; handedBy?: string; note: string; from?: 'cash' | 'admin'; week?: string; early?: boolean }
+export interface PayoutInput { date: string; time: string; amount: number | null; receivedBy?: string; handedBy?: string; note: string; from?: 'cash' | 'admin'; week?: string; early?: boolean }
 export function checkPayout(x: PayoutInput): string | null {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(x.date)) return 'Indiquez la date.';
   if (!/^\d{2}:\d{2}$/.test(x.time)) return 'Indiquez l’heure.';
   if (x.amount == null || !Number.isInteger(x.amount) || x.amount <= 0) return 'Indiquez le montant versé.';
-  if (!x.receivedBy.trim()) return 'Indiquez qui a reçu l’argent.';
   if (x.week && x.date < x.week) return 'La date du versement est avant le début de la semaine payée.';
   return null;
 }
@@ -236,8 +235,8 @@ export async function addPayout(x: PayoutInput) {
   if (from === 'cash' && get<Closing>('closings', closingId(x.date))?.status === 'closed') throw new Error(`La caisse du ${fr(x.date)} est clôturée : un responsable doit d’abord la rouvrir.`);
   const u = currentUser()!;
   const early = !weekFinished(week);
-  const [p] = await save('payouts', { id: newId(), from, week, ...(early ? { early: true } : {}), date: x.date, time: x.time, at: nowIso(), amount: x.amount!, receivedBy: x.receivedBy.trim(), handedBy: (x.handedBy ?? '').trim() || u.fullName, note: x.note.trim(), byId: u.id, byName: u.fullName });
-  await audit('payout.add', `Versement de ${ar(x.amount!)} le ${fr(x.date)} pour la semaine du ${fr(week)} au ${fr(addDays(week, 6))}${early ? ' (avant la fin de la semaine, confirmé)' : ''} remis par ${(x.handedBy ?? '').trim() || u.fullName} à ${x.receivedBy.trim()}`, 'medium');
+  const [p] = await save('payouts', { id: newId(), from, week, ...(early ? { early: true } : {}), date: x.date, time: x.time, at: nowIso(), amount: x.amount!, receivedBy: (x.receivedBy ?? '').trim() || 'Grand patron', ...((x.handedBy ?? '').trim() ? { handedBy: x.handedBy!.trim() } : {}), note: x.note.trim(), byId: u.id, byName: u.fullName });
+  await audit('payout.add', `Versement au grand patron de ${ar(x.amount!)} le ${fr(x.date)} à ${x.time} pour la semaine du ${fr(week)} au ${fr(addDays(week, 6))}${early ? ' (avant la fin de la semaine, confirmé)' : ''}${x.note.trim() ? ` · ${x.note.trim()}` : ''}`, 'medium');
   await lockIfPaid(week);
   return p as Payout;
 }
@@ -539,7 +538,7 @@ export function cashDetail(kind: CashDetailKind, date: string, d: CashData, s = 
     case 'charges': { const l = cashOps.filter((e) => e.flow === 'expense' && e.imputation !== 'day'); return mk(v.monthly ? 'Autres charges payées par la caisse' : 'Achats de la semaine payés par la caisse', l.map(opItem), -sum(l), 'Total', { intro: v.monthly ? 'Charges de la semaine ou du mois payées ce jour avec l’argent de la caisse.' : 'Achats de la semaine payés ce jour avec l’argent de la caisse.' }); }
     case 'payouts': {
       const list = payoutsIn(d.payouts, { from: date, to: date }).filter(fromCash).sort((a, b) => (a.at ?? '').localeCompare(b.at ?? ''));
-      return mk('Versements au propriétaire', list.map((p) => ({ key: p.id, amount: -p.amount, title: `${p.cancelOf ? 'Annulation du versement' : 'Versement'} à ${p.receivedBy}`, sub: [`${fr(p.date)} ${p.time}`, p.byName ? `saisi par ${p.byName}` : '', p.note, p.reason ? `motif : ${p.reason}` : ''].filter(Boolean).join(' · ') })), -s.payouts);
+      return mk('Versements au propriétaire', list.map((p) => ({ key: p.id, amount: -p.amount, title: `${p.cancelOf ? 'Annulation du versement' : 'Versement'} ${p.receivedBy && p.receivedBy !== 'Grand patron' ? `à ${p.receivedBy}` : 'au grand patron'}`, sub: [`${fr(p.date)} ${p.time}`, p.byName ? `saisi par ${p.byName}` : '', p.note, p.reason ? `motif : ${p.reason}` : ''].filter(Boolean).join(' · ') })), -s.payouts);
     }
     case 'theoretical': {
       const rows: [string, number][] = cashLines(date, d, v, s).map((l, i) => [i === 0 ? l.label : (l.value < 0 || ['purchases', 'charges', 'payouts', 'adminOut'].includes(l.kind) ? '− ' : '+ ') + l.label.replace(/ mises dans la caisse$/, '').replace(/ \(.*\)$/, ''), l.value]);

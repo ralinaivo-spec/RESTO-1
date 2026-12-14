@@ -4,6 +4,11 @@ export interface Release { version: string; date: string; items: string[] }
 
 export const CHANGELOG: Release[] = [
   {
+    version: '1.7.7', date: '2026-12-14', items: [
+      'Versement de la semaine simplifié : plus de champs « Reçu par » ni « Remis par » (c’est toujours l’Administrateur qui verse au grand patron), ni dans la saisie ni dans le rapport WhatsApp. Le journal note qui a saisi le versement ; l’historique l’affiche discrètement. Les anciens versements ne changent pas.',
+    ],
+  },
+  {
     version: '1.7.6', date: '2026-12-14', items: [
       'Versement de la semaine comme dans TSENA-1 : il paie toujours les ventes de la semaine PASSÉE (lundi → dimanche), même s’il est fait le lundi, le mardi ou plus tard. La page Versements s’ouvre sur la dernière semaine terminée.',
       '« Nouveau versement » propose la dernière semaine terminée pas encore versée, puis montre les étapes : argent remis par la Gérante, dépenses de l’Administrateur, à verser, reste. Écart à expliquer, confirmation avant d’enregistrer. Verser pour la semaine en cours demande un choix explicite.',

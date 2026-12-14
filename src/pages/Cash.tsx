@@ -241,7 +241,7 @@ function weekDoc(c: ReturnType<typeof useCompany>, monday: string, d: ReturnType
   return summaryDoc(c, 'VERSEMENTS DE LA SEMAINE', `du ${frDate(w.range.from + 'T12:00:00')} au ${frDate(w.range.to + 'T12:00:00')}${lock?.status === 'locked' ? ' - VERSÉE ET VERROUILLÉE' : ''}`, [
     { title: 'Les 7 jours (clôtures de caisse)', rows: days.map((x, i) => [`${DAYS[i].slice(0, 3)} ${x.date.slice(8)}/${x.date.slice(5, 7)} ${x.status === 'closed' ? 'clôturé' : alertDay(x) ? 'NON CLÔTURÉ' : x.future ? 'à venir' : '—'}${x.gap ? ' · écart ' + signed(x.gap, cur) : ''}`, money(x.sales, cur)] as [string, string]) },
     { title: 'Versement au grand patron', rows: [['Argent remis par la Gérante', money(w.handed, cur)], ...(w.pending ? [['Jours pas encore clôturés', signed(w.pending, cur)] as [string, string]] : []), ['Dépenses payées par l’Administrateur', signed(-w.adminExpenses, cur)], ...w.adminList.map((e) => [`  ${e.date.slice(8)}/${e.date.slice(5, 7)} ${e.categoryName}${e.description ? ' · ' + e.description : ''}`, money(e.total, cur)] as [string, string]), ['À VERSER AU GRAND PATRON', money(w.due, cur)], ['Déjà versé', money(w.paid, cur)], ...(w.contributed ? [['Apports du propriétaire', money(w.contributed, cur)] as [string, string]] : []), [w.remaining >= 0 ? 'RESTE À VERSER' : 'TROP VERSÉ', money(Math.abs(w.remaining), cur)]] },
-    { title: 'Versements', rows: w.payouts.filter((x) => !x.cancelOf && !cancelled.has(x.id)).map((x) => [`${x.date.slice(8)}/${x.date.slice(5, 7)} ${x.time} ${x.handedBy || x.byName || ''} → ${x.receivedBy}`, money(x.amount, cur)]) },
+    { title: 'Versements', rows: w.payouts.filter((x) => !x.cancelOf && !cancelled.has(x.id)).map((x) => [`${x.date.slice(8)}/${x.date.slice(5, 7)} ${x.time} versé au grand patron`, money(x.amount, cur)]) },
     { title: 'Apports du propriétaire', rows: w.contributions.filter((x) => !cancelledC.has(x.id)).map((x) => [`${x.date.slice(8)}/${x.date.slice(5, 7)} ${x.time} ${x.givenBy}`, money(x.amount, cur)]) },
     { title: 'Bénéfice de la semaine', rows: [['Ventes + recettes', money(w.sales + w.income, cur)], ['Charges imputées', money(-w.chargesImputed, cur)], [w.result >= 0 ? 'BÉNÉFICE (EXCÉDENT)' : 'DÉFICIT', money(w.result, cur)]] },
     { title: reco.lines.length ? 'Rapprochement : différence expliquée' : 'Rapprochement : À verser = Bénéfice', rows: [['À verser', money(reco.due, cur)], ...reco.lines.map((l) => [l.label, signed(l.amount, cur)] as [string, string]), ['= BÉNÉFICE DE LA SEMAINE', money(reco.total, cur)]] },
@@ -378,8 +378,8 @@ export function PayoutsPage() {
             {w.payouts.length === 0 && <div className="empty">Aucun versement cette semaine.</div>}
             {w.payouts.map((x) => (
               <div key={x.id} className={`list-item static ${cancelled.has(x.id) ? 'off' : ''}`}>
-                <div className="li-main"><div className="li-title">{money(x.amount, cur)} · remis par {x.handedBy || x.byName || '—'} · reçu par {x.receivedBy} {cancelled.has(x.id) && <Badge kind="err">Annulé</Badge>}</div>
-                  <div className="li-sub">Versé le {frDate(x.date + 'T12:00:00')} {x.time} · saisi par {x.byName}{x.note ? ` · ${x.note}` : ''}</div></div>
+                <div className="li-main"><div className="li-title">{money(x.amount, cur)} · versé au grand patron {cancelled.has(x.id) && <Badge kind="err">Annulé</Badge>}</div>
+                  <div className="li-sub">Versé le {frDate(x.date + 'T12:00:00')} {x.time} · saisi par {x.byName}{x.handedBy && x.handedBy !== x.byName ? ` · remis par ${x.handedBy}` : ''}{x.receivedBy && x.receivedBy !== 'Grand patron' ? ` · reçu par ${x.receivedBy}` : ''}{x.note ? ` · ${x.note}` : ''}</div></div>
                 {!cancelled.has(x.id) && can(perm('payouts', 'print')) && <button className="btn btn-ghost btn-sm" data-testid="payout-receipt" onClick={() => setReceipt(x)}><Icon name="printer" /> Reçu</button>}
                 {!cancelled.has(x.id) && !locked && canAdd && <button className="btn btn-ghost btn-sm" data-testid="payout-move" onClick={() => setMoving(x)}>Changer de semaine</button>}
                 {!cancelled.has(x.id) && !locked && can(perm('payouts', 'delete')) && <button className="btn btn-ghost btn-sm" onClick={() => setCancelling(x)}>Annuler</button>}
@@ -461,7 +461,8 @@ function PayoutForm({ shown, d, names, onClose, onSaved }: { shown: string; d: C
   const w = useMemo(() => weekSummary(week, d), [week, d]);
   const finished = weekFinished(week);
   const rest = Math.max(0, w.remaining);
-  const [x, setX] = useState<PayoutInput>({ date: ymd(), time: nowTime(), amount: rest || null, receivedBy: names[0] ?? '', handedBy: me?.fullName ?? '', note: '', from: 'admin', week });
+  void names; void me;
+  const [x, setX] = useState<PayoutInput>({ date: ymd(), time: nowTime(), amount: rest || null, note: '', from: 'admin', week });
   const [k, setK] = useState(0);
   const [early, setEarly] = useState(false);
   const [ok, setOk] = useState(false);
@@ -510,10 +511,7 @@ function PayoutForm({ shown, d, names, onClose, onSaved }: { shown: string; d: C
           <TextInput label="Date" type="date" value={x.date} onChange={(e) => setX({ ...x, date: e.target.value })} required />
           <TextInput label="Heure" type="time" value={x.time} onChange={(e) => setX({ ...x, time: e.target.value })} required />
         </div>
-        <TextInput label="Reçu par" list="payees" value={x.receivedBy} onChange={(e) => setX({ ...x, receivedBy: e.target.value })} required placeholder="Ex. : M. Rakoto (propriétaire)" />
-        <datalist id="payees">{names.map((nm) => <option key={nm} value={nm} />)}</datalist>
         <Select label="Argent versé pris dans" value={x.from ?? 'admin'} onChange={(e) => setX({ ...x, from: e.target.value as 'cash' | 'admin' })} options={[{ value: 'admin', label: 'L’argent remis par la Gérante à l’Administrateur' }, { value: 'cash', label: 'La caisse du jour, directement' }]} />
-        <TextInput label="Remis par" value={x.handedBy ?? ''} onChange={(e) => setX({ ...x, handedBy: e.target.value })} required placeholder="Ex. : Hanta (gérante)" />
         <TextInput label={gap !== 0 ? 'Remarque (obligatoire : expliquez l’écart)' : 'Remarque (facultatif)'} value={x.note} onChange={(e) => setX({ ...x, note: e.target.value })} placeholder="Ex. : le reste mardi" />
         <label className="check" data-testid="payout-confirm"><input type="checkbox" checked={ok} onChange={(e) => setOk(e.target.checked)} /> Je confirme avoir vérifié le détail et remis {money(n, cur)} au patron.{gap >= 0 ? ' La semaine sera alors entièrement versée et verrouillée (plus aucune modification), dès que tous ses jours sont clôturés.' : ''}</label>
         {a.error && <div className="field-error" role="alert">{a.error}</div>}
@@ -529,7 +527,7 @@ function CancelPayoutSheet({ payout, onClose }: { payout: Payout; onClose: () =>
   return (
     <Sheet title="Annuler le versement" onClose={onClose}>
       <form className="stack" onSubmit={(e) => { e.preventDefault(); a.run(async () => { await cancelPayout(payout.id, reason); toast('Versement annulé'); onClose(); }); }}>
-        <p>Versement de <strong>{money(payout.amount, c.currency)}</strong> du {frDate(payout.date + 'T12:00:00')} à {payout.receivedBy}.</p>
+        <p>Versement au grand patron de <strong>{money(payout.amount, c.currency)}</strong> du {frDate(payout.date + 'T12:00:00')} {payout.time}.</p>
         <TextInput label="Motif de l’annulation" value={reason} onChange={(e) => setReason(e.target.value)} required autoFocus />
         {a.error && <div className="field-error" role="alert">{a.error}</div>}
         <div className="row-end"><button type="button" className="btn btn-ghost" onClick={onClose}>Retour</button><button className="btn btn-primary danger-fill" disabled={a.busy}>Confirmer l’annulation</button></div>
@@ -588,7 +586,7 @@ function PayoutHistory({ d, onOpen, current, todo, onPick }: { d: ReturnType<typ
     return weeks.map((monday) => {
       const w = weekSummary(monday, d);
       const valid = w.payouts.filter((x) => !cancelled.has(x.id)).sort((a, b) => (b.date + b.time).localeCompare(a.date + a.time));
-      return { monday, w, last: valid[0], count: valid.length, handedBy: [...new Set(valid.map((x) => x.handedBy || x.byName || '—'))].join(', '), state: weekPayState(w) };
+      return { monday, w, last: valid[0], count: valid.length, handedBy: [...new Set(valid.map((x) => x.byName || '—'))].join(', '), state: weekPayState(w) };
     }).filter((r) => r.count > 0);
   }, [d.sales, d.expenses, d.payouts, d.closings, d.contributions]);
   void settings;
@@ -606,13 +604,13 @@ function PayoutHistory({ d, onOpen, current, todo, onPick }: { d: ReturnType<typ
         <div className="chips">{todo.map((t) => <button key={t.monday} type="button" className="chip" data-testid={`unpaid-${t.monday}`} onClick={() => onPick(t.monday)}>{t.monday.slice(8)}/{t.monday.slice(5, 7)} → {addDays(t.monday, 6).slice(8)}/{addDays(t.monday, 6).slice(5, 7)} · reste {money(t.remaining, cur)}{t.paid > 0 ? ' (partiel)' : ''}</button>)}</div></div>}
       {shown.length === 0 ? <div className="empty">Aucun versement enregistré{month ? ' ce mois-ci' : ''}.</div> : (
         <div className="table-wrap"><table className="t history" data-testid="payout-history">
-          <thead><tr><th>Semaine</th><th>Versé le</th><th className="r">Montant versé</th><th>Remis par</th><th className="r">Bénéfice de la semaine</th><th className="r">Reste</th><th>Statut</th></tr></thead>
+          <thead><tr><th>Semaine</th><th>Versé le</th><th className="r">Montant versé</th><th>Saisi par</th><th className="r">Bénéfice de la semaine</th><th className="r">Reste</th><th>Statut</th></tr></thead>
           <tbody>{shown.map((r) => (
             <tr key={r.monday} data-testid={`ph-${r.monday}`} className={`wd-row ${r.monday === current ? 'ph-current' : ''}`} tabIndex={0} role="button" onClick={() => onOpen(r.monday)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onOpen(r.monday); } }}>
               <td data-label="Semaine"><strong>du {dm(r.monday).slice(0, 5)} au {dm(addDays(r.monday, 6))}</strong> <span className="ct-go" aria-hidden>›</span></td>
               <td data-label="Versé le">{r.last ? `${dm(r.last.date)} ${r.last.time}` : '—'}{r.count > 1 && <div className="small muted">{r.count} versements</div>}</td>
               <td className="r num" data-label="Montant versé"><strong>{money(r.w.paid, cur)}</strong></td>
-              <td data-label="Remis par">{r.handedBy}</td>
+              <td data-label="Saisi par" className="small muted">{r.handedBy}</td>
               <td className={`r num ${r.w.result < 0 ? 'neg' : ''}`} data-label="Bénéfice de la semaine">{money(r.w.result, cur)}</td>
               <td className="r num" data-label="Reste">{r.w.remaining > 0 ? money(r.w.remaining, cur) : r.w.remaining < 0 ? `trop versé ${money(-r.w.remaining, cur)}` : '—'}</td>
               <td data-label="Statut">{r.state === 'paid' ? <Badge kind="ok">Versé</Badge> : <Badge kind="warn">Partiel</Badge>}{(() => { const lk = weekLockRecord(r.monday); return lk?.status === 'locked' ? <div className="small muted">🔒 verrouillée</div> : lk?.reopenedAt ? <div className="small muted">rouverte</div> : null; })()}</td>
