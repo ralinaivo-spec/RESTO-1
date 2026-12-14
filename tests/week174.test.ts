@@ -1,6 +1,6 @@
 // 1.7.4 Versements : les 7 jours de la semaine, le rapprochement « À verser » → « Résultat », le rapport WhatsApp de la semaine.
 declare const process: { exit(code?: number): never };
-import { weekDays, weekReconcile, weekSummary, type Closing, type Payout } from '../src/lib/cash';
+import { lockBlocker, payWeek, weekDays, weekPayState, weekReconcile, weekSummary, type Closing, type Payout } from '../src/lib/cash';
 import type { Expense } from '../src/lib/expenses';
 import type { Sale } from '../src/lib/sales';
 import { buildWeekReport } from '../src/lib/weekReport';
@@ -64,9 +64,21 @@ ok(t.includes('Semaine du lundi 07/12 au dimanche 13/12/2026') && t.includes('*V
 ok(t.includes('Dépenses payées par la caisse (Gérante) : −25 000 Ar') && t.includes('Écarts de caisse') && t.includes('Jours non clôturés : Sam 12/12'), 'rapport : dépenses caisse, écarts, jour non clôturé');
 ok(t.includes('Dépenses payées par l’Administrateur : −40 000 Ar') && t.includes('· 07/12 c : 40 000 Ar'), 'rapport : dépenses Administrateur avec le détail');
 ok(t.includes('*À verser au grand patron : 53 800 Ar*') && t.includes('Déjà versé : 50 000 Ar') && t.includes('remis par Ando Admin à M. Rakoto') && t.includes('*Reste à verser : 3 800 Ar*'), 'rapport : à verser, versé (remis par), reste');
-ok(t.includes('*Résultat de la semaine : 53 800 Ar (excédent)*') && t.includes('tombent juste'), 'rapport : résultat, tombe juste');
+ok(t.includes('*BÉNÉFICE DE LA SEMAINE (excédent) : 53 800 Ar*') && t.includes('*À verser (53 800 Ar) = Bénéfice (53 800 Ar)*'), 'rapport : BÉNÉFICE DE LA SEMAINE et égalité À verser = Bénéfice');
 const to = N(buildWeekReport('2026-12-11', asOwner, 'Resto Test', 'Ar', '2026-12-14').text);
-ok(to.includes('Différence entre à verser et résultat : −40 000 Ar') && to.includes('Dépenses payées par le Propriétaire, hors restaurant (part de cette semaine) : −40 000 Ar'), 'rapport : différence expliquée ligne par ligne');
+ok(to.includes('À verser (93 800 Ar) ≠ Bénéfice (53 800 Ar) : différence −40 000 Ar') && to.includes('Dépenses payées par le Propriétaire, hors restaurant (part de cette semaine) : −40 000 Ar'), 'rapport : différence expliquée ligne par ligne');
+
+// 1.7.5 : versement rattaché à la semaine payée ; état versé / partiel ; conditions du verrouillage
+const lateP = pay('p2', '2026-12-14', 3800, { week: '2026-12-07', from: 'admin' });
+ok(payWeek(lateP) === '2026-12-07' && payWeek(pay('p3', '2026-12-14', 1)) === '2026-12-14', 'versement du lundi 14/12 pour la semaine du 07/12 : compté dans la semaine du 07/12 (ancien versement : semaine de sa date)');
+const full = { ...data, closings: [...closings, close('2026-12-12', 93800)], payouts: [...data.payouts, lateP] };
+const wf = weekSummary('2026-12-07', full);
+ok(wf.paid === 53800 && wf.remaining === 0 && weekPayState(wf) === 'paid', 'versé 50 000 + 3 800 = 53 800 : semaine entièrement versée');
+ok(weekSummary('2026-12-14', full).paid === 0, 'la semaine du 14/12 ne compte pas ce versement');
+ok(weekPayState(w) === 'partial' && /partiel/.test(lockBlocker(w, '2026-12-14') ?? ''), 'versement partiel : pas de verrouillage');
+ok(lockBlocker(wf, '2026-12-14') === null && /pas finie/.test(lockBlocker(wf, '2026-12-13') ?? ''), 'verrouillage possible après le dimanche, tout versé, tous les jours clôturés');
+const wu = weekSummary('2026-12-07', { ...full, closings });
+ok(/non clôturé/.test(lockBlocker(wu, '2026-12-14') ?? '') || weekPayState(wu) !== 'paid', 'jour non clôturé : pas de verrouillage');
 
 console.log(fail ? `\n${fail} échec(s)` : '\nSemaine de versement 1.7.4 : tout est OK');
 process.exit(fail ? 1 : 0);

@@ -7,7 +7,7 @@ import { audit, can, currentUser } from './auth';
 import { perm } from './permissions';
 import { groupDigits, lineTotal } from './format';
 import { addDays, mondayOf, overlap, rangeOf, type Range } from './period';
-import { cashDateOf, isDayClosed, isPaid, validSales, type Sale } from './sales';
+import { assertWeekOpen, cashDateOf, isDayClosed, isPaid, validSales, type Sale } from './sales';
 import { ymd } from './format';
 
 export type Flow = 'expense' | 'income';
@@ -216,6 +216,7 @@ export async function addExpense(x: ExpenseInput): Promise<Expense> {
   const err = checkExpense(x, cat); if (err) throw new Error(err);
   if (!can(currentUser(), 'expenses.monthly') && (x.imputation === 'month' || cat?.imputation === 'month'))
     throw new Error('Les charges du mois (salaires, loyer, JIRAMA, téléphone…) sont saisies par l’administration.');
+  assertWeekOpen(x.date, 'achat ou dépense');
   if (x.paidBy === 'cash' && isDayClosed(x.date)) throw new Error(closedMsg(x.date));
   if (x.paidBy === 'admin' && !canPayAsAdmin()) throw new Error('« Payé par l’Administrateur » est réservé à l’Administrateur : il saisit lui-même les achats qu’il paie.');
   if (!['cash', 'admin', 'owner'].includes(x.paidBy)) throw new Error('Indiquez qui a payé.');
@@ -247,6 +248,7 @@ export async function cancelExpense(id: string, reason: string) {
   if (cancelledIds(all<Expense>('expenses')).has(id)) throw new Error('Cette opération est déjà annulée.');
   const why = reason.replace(/\s+/g, ' ').trim();
   if (why.length < 3) throw new Error('Indiquez le motif de l’annulation.');
+  assertWeekOpen(e.date, 'annulation');
   if (e.paidBy === 'cash' && isDayClosed(e.date)) throw new Error(closedMsg(e.date));
   const u = currentUser()!;
   const { id: _i, createdAt: _c, updatedAt: _u, _f, _v, _by, _dev, ...rest } = e as any;
@@ -266,6 +268,7 @@ export async function changePaidBy(id: string, to: PaidBy) {
   if (cancelledIds(all<Expense>('expenses')).has(id)) throw new Error('Cette opération est annulée.');
   if (!['cash', 'admin', 'owner'].includes(to)) throw new Error('Choix inconnu.');
   if (e.paidBy === to) return;
+  assertWeekOpen(e.date, 'correction');
   if ((e.paidBy === 'cash' || to === 'cash') && isDayClosed(e.date)) throw new Error(closedMsg(e.date) + ' (la Caisse du jour change).');
   // L'éventuelle annulation (montant négatif) suit, pour que les totaux restent justes.
   await save('expenses', { id: e.id, paidBy: to } as any);

@@ -4,7 +4,7 @@ import { Fragment, useMemo } from 'react';
 import { audit } from '../lib/auth';
 import type { CashData } from '../lib/cash';
 import { useCan } from '../lib/auth';
-import { cashViewOf } from '../lib/cash';
+import { cashViewOf, noteWeekReportSent } from '../lib/cash';
 import { buildDayReport, dayReportPdf, dayReportText, fmtWa, waLink, waNumber } from '../lib/dayReport';
 import type { ReportData } from '../lib/reports';
 import { buildWeekReport } from '../lib/weekReport';
@@ -94,7 +94,7 @@ export function WeekReportSheet({ date, data, justPaid, onClose }: { date: strin
   const text = r.text;
   const mobile = isMobileDevice();
   const week = `du ${fr(r.from)} au ${fr(r.to)}`;
-  const note = (how: string) => audit('report.week.whatsapp', `Rapport de la semaine ${week} ${how}`, 'low').catch(() => {});
+  const note = (how: string) => { audit('report.week.whatsapp', `Rapport de la semaine ${week} ${how}`, 'low').catch(() => {}); noteWeekReportSent(r.from).catch(() => {}); };
   const canShare = typeof navigator.share === 'function';
   const copy = async () => {
     try { await navigator.clipboard.writeText(text); }

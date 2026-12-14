@@ -1,6 +1,7 @@
 // Rapport de la semaine envoyé au patron par WhatsApp depuis « Versements » (1.7.4).
 // Mêmes calculs que la page : weekSummary (à verser, versé, reste, résultat), weekDays (les 7 clôtures), weekReconcile.
 import { weekDays, weekReconcile, weekSummary, type CashData } from './cash';
+import { weekLockRecord } from './sales';
 import { groupDigits } from './format';
 
 const sp = (s: string) => s.replace(/[  ]/g, ' ');
@@ -18,6 +19,7 @@ export function buildWeekReport(anyDate: string, d: CashData, name: string, cur 
   const w = weekSummary(anyDate, d);
   const days = weekDays(anyDate, d, today);
   const reco = weekReconcile(anyDate, d, w);
+  let lock: ReturnType<typeof weekLockRecord>; try { lock = weekLockRecord(w.range.from); } catch { lock = undefined; }
   const unclosed = days.filter((x) => !x.future && x.status !== 'closed' && (x.activity || x.status === 'open')).map((x) => x.date);
   const out: string[] = [
     `*${name} · Rapport de la semaine*`,
@@ -43,10 +45,13 @@ export function buildWeekReport(anyDate: string, d: CashData, name: string, cur 
   for (const p of w.payouts) out.push(`  · ${dm(p.date)} ${p.time} : ${ar(p.amount, cur)} remis par ${p.handedBy || p.byName || '—'} à ${p.receivedBy}`);
   if (w.contributed) out.push(`Apports du propriétaire : ${sg(w.contributed, cur)}`);
   out.push(`*${w.remaining >= 0 ? 'Reste à verser' : 'Trop versé'} : ${ar(Math.abs(w.remaining), cur)}*`);
-  out.push('', `*Résultat de la semaine : ${ar(w.result, cur)} (${w.result >= 0 ? 'excédent' : 'déficit'})*`);
-  if (reco.lines.length) {
-    out.push(`_Différence entre à verser et résultat : ${sg(w.result - w.due, cur)}_`);
+  out.push('', `*BÉNÉFICE DE LA SEMAINE (${w.result >= 0 ? 'excédent' : 'déficit'}) : ${ar(w.result, cur)}*`);
+  if (reco.lines.length === 0) out.push(`✅ *À verser (${ar(w.due, cur)}) = Bénéfice (${ar(w.result, cur)})*`);
+  else {
+    out.push(`À verser (${ar(w.due, cur)}) ≠ Bénéfice (${ar(w.result, cur)}) : différence ${sg(w.result - w.due, cur)}, expliquée ainsi :`);
     for (const l of reco.lines) out.push(`  · ${l.label} : ${sg(l.amount, cur)}`);
-  } else out.push('_À verser et résultat tombent juste._');
+  }
+  if (lock?.status === 'locked') out.push('', `Semaine entièrement versée et verrouillée${lock.lockedByName ? ` (${lock.lockedByName})` : ''}.`);
+  else if (lock?.reopenedAt) out.push('', `_Rapport corrigé : semaine rouverte par ${lock.reopenedByName ?? '—'} · motif : ${lock.reopenReason ?? ''}_`);
   return { from: w.range.from, to: w.range.to, sales: w.sales, cashExpenses: w.cashExpenses, incomeCash: w.incomeCash, gaps: w.gaps, closedDays: w.closedDays, unclosed, due: w.due, paid: w.paid, contributed: w.contributed, remaining: w.remaining, result: w.result, text: out.join('\n') };
 }

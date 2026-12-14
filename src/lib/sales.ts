@@ -5,6 +5,7 @@ import { all, get, getMeta, newId, nowIso, save, setMeta, type BaseRecord } from
 import { audit, can, checkAuthorizer, currentUser, type User } from './auth';
 import { perm } from './permissions';
 import { ymd } from './format';
+import { addDays as addD, mondayOf } from './period';
 import { prefixOf } from './ticketNo';
 export { prefixOf, shortNumber } from './ticketNo';
 
@@ -236,6 +237,29 @@ export function findByNumber(sales: Sale[], text: string): Sale[] {
 export const salesOf = (date: string, list = all<Sale>('sales')) => list.filter((s) => s.date === date);
 /** La caisse du jour est-elle clôturée ? (clôture : phase « caisse journalière ») */
 export const isDayClosed = (date: string) => get<BaseRecord & { status?: string }>('closings', 'cl-' + date)?.status === 'closed';
+// ---------- Semaine versée et verrouillée (1.7.5) ----------
+/**
+ * Une semaine entièrement versée au grand patron est verrouillée comme une caisse clôturée : plus aucune vente,
+ * encaissement, achat, dépense, clôture ni versement sur ses 7 jours. Seul le Super Administrateur la rouvre (motif au journal).
+ * Enregistrement dans « settings » (synchronisé avec les autres réglages) : id « weeklock-AAAA-MM-JJ » (lundi).
+ */
+export interface WeekLock extends BaseRecord {
+  kind: 'weekLock'; monday: string; status: 'locked' | 'open';
+  lockedAt?: string; lockedByName?: string; due?: number; paid?: number; result?: number;
+  reopenedAt?: string; reopenedByName?: string; reopenReason?: string; reportSentAt?: string;
+  history?: { at: string; byName?: string; action: 'lock' | 'reopen'; detail: string }[];
+}
+export const weekLockId = (monday: string) => 'weeklock-' + monday;
+export const weekLockRecord = (date: string) => get<WeekLock>('settings', weekLockId(mondayOf(date)));
+export const weekLockOf = (date: string) => { const l = weekLockRecord(date); return l?.status === 'locked' ? l : undefined; };
+const frD2 = (d: string) => d.split('-').reverse().join('/');
+export function weekLockedMsg(date: string, what = 'modification') {
+  const m = mondayOf(date);
+  return `La semaine du ${frD2(m)} au ${frD2(addD(m, 6))} est entièrement versée au grand patron et verrouillée : ${what} impossible. Seul le Super Administrateur peut la rouvrir (page Versements).`;
+}
+/** Refuse toute modification sur une semaine versée et verrouillée. */
+export function assertWeekOpen(date: string | undefined, what?: string) { if (date && weekLockOf(date)) throw new Error(weekLockedMsg(date, what)); }
+
 /** Ventes visibles par la personne : toutes avec le droit « toutes les ventes », sinon les siennes. */
 export function visibleSales(u: User | null | undefined, list: Sale[]) {
   if (!u) return [];
@@ -268,6 +292,7 @@ export async function createSale(cart: CartLine[], cashGiven?: number | null, mo
   if (changes.length && !can(u, 'sales.price')) throw new Error('Vous n’avez pas le droit de modifier le prix à la vente.');
   const date = ymd();
   if (isDayClosed(date)) throw new Error('La caisse du jour est clôturée : demandez à un responsable de la rouvrir.');
+  assertWeekOpen(date, 'nouvelle vente');
   const total = cartTotal(lines);
   if (cashGiven != null && cashGiven > 0 && cashGiven < total) throw new Error('Le montant reçu est inférieur au total.');
   const prefix = await ensureDeviceCode();
@@ -310,6 +335,7 @@ export async function markPaid(saleId: string, cashGiven?: number | null): Promi
   if (isPaid(s)) throw new Error(`Le ticket ${s.number} est déjà payé${s.paidAt ? ` (encaissé à ${hhmm(s.paidAt)}${s.paidByName ? ' par ' + s.paidByName : ''})` : ''}.`);
   const today = ymd();
   // L'encaissement appartient au jour de la commande : jamais glissé en silence dans la caisse d'aujourd'hui.
+  assertWeekOpen(s.date, 'encaissement'); assertWeekOpen(today, 'encaissement');
   if (isDayClosed(s.date)) throw new ClosedDayError(s.date, s.number);
   if (cashGiven != null && cashGiven > 0 && cashGiven < s.total) throw new Error('Le montant reçu est inférieur au total.');
   const given = cashGiven && cashGiven > 0 ? cashGiven : undefined;
@@ -336,6 +362,7 @@ export async function cancelSale(saleId: string, reason: string, authorizer?: { 
   const why = reason.replace(/\s+/g, ' ').trim();
   if (why.length < 3) throw new Error('Indiquez le motif de l’annulation.');
   // Une commande non payée n'a pas touché la caisse : elle peut être annulée même si son jour est clôturé.
+  assertWeekOpen(s.date, 'annulation de vente'); if (isPaid(s)) assertWeekOpen(cashDateOf(s), 'annulation de vente');
   if (isPaid(s) && isDayClosed(cashDateOf(s))) throw new Error('La caisse de ce jour est clôturée : elle doit d’abord être rouverte par un responsable.');
   let by: User = u;
   if (!canAuthorizeCancel(u)) {

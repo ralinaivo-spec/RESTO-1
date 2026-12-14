@@ -6,7 +6,8 @@ import { audit, can, currentUser } from './auth';
 import { perm } from './permissions';
 import { groupDigits } from './format';
 import { addDays, mondayOf, rangeOf, type Range } from './period';
-import { cancelMap, cashedIn, paidLater, unpaidSales, validSales, type Sale } from './sales';
+import { assertWeekOpen, cancelMap, cashedIn, paidLater, unpaidSales, validSales, weekLockId, weekLockRecord, type Sale, type WeekLock } from './sales';
+import { SUPERADMIN_ROLE } from './permissions';
 import { makeImputer, visibleExpenses, type Expense } from './expenses';
 
 export interface Closing extends BaseRecord {
@@ -22,6 +23,9 @@ export interface Payout extends BaseRecord {
   /** D'où vient l'argent versé (1.7.4) : 'admin' = argent remis par la Gérante à l'Administrateur (ne touche pas la Caisse du jour) ;
    *  'cash' ou absent (anciens versements) = pris directement dans la caisse du jour. */
   from?: 'cash' | 'admin';
+  /** Semaine payée (lundi, 1.7.5) : un versement fait le lundi 14/12 pour la semaine du 07/12 compte pour la semaine du 07/12.
+   *  Absent (anciens versements) : semaine de sa date. */
+  week?: string;
   cancelOf?: string; reason?: string;
 }
 
@@ -45,6 +49,8 @@ const sum = (l: { total?: number; amount?: number }[]) => l.reduce((s, x) => s +
 export const salesTotal = (sales: Sale[], r: Range) => cashedIn(sales, r.from, r.to).total;
 export const payoutsIn = (payouts: Payout[], r: Range) => payouts.filter((p) => p.date >= r.from && p.date <= r.to);
 /** Versements sortis de la Caisse du jour (les anciens, ou « pris dans la caisse ») : seuls ceux-là changent le solde du jour. */
+/** Semaine (lundi) à laquelle un versement est rattaché. */
+export const payWeek = (p: Pick<Payout, 'date' | 'week'>) => p.week ?? mondayOf(p.date);
 export const fromCash = (p: Payout) => (p.from ?? 'cash') === 'cash';
 
 /** Fonds de caisse au début du jour : celui saisi, sinon l'argent compté à la dernière clôture de la veille. */
@@ -125,7 +131,7 @@ export function weekSummary(anyDate: string, d: CashData): WeekSummary {
   const incomeCash = sum(ex.filter((e) => e.flow === 'income' && e.paidBy === 'cash'));
   const income = sum(ex.filter((e) => e.flow === 'income'));
   const cashExpenses = sum(ex.filter((e) => e.flow === 'expense' && e.paidBy === 'cash'));
-  const pays = payoutsIn(d.payouts, range);
+  const pays = d.payouts.filter((p) => payWeek(p) === range.from);
   const paid = sum(pays);
   const contribs = contributionsIn(d.contributions, range);
   const contributed = sum(contribs);
@@ -167,6 +173,7 @@ const hist = (c: Closing | undefined, action: 'close' | 'reopen' | 'opening', de
 
 export async function setOpening(date: string, amount: number) {
   need(perm('cash', 'add'), 'saisir le fonds de caisse');
+  assertWeekOpen(date, 'fonds de caisse');
   if (!Number.isInteger(amount) || amount < 0) throw new Error('Montant invalide.');
   const c = get<Closing>('closings', closingId(date));
   if (c?.status === 'closed') throw new Error('La caisse de ce jour est clôturée.');
@@ -176,6 +183,7 @@ export async function setOpening(date: string, amount: number) {
 
 export async function closeDay(date: string, counted: number, note: string, summary: DaySummary, ackUnpaid = false) {
   need(perm('cash', 'validate'), 'clôturer la caisse');
+  assertWeekOpen(date, 'clôture');
   if (!Number.isInteger(counted) || counted < 0) throw new Error('Indiquez l’argent compté dans la caisse.');
   const c = get<Closing>('closings', closingId(date));
   if (c?.status === 'closed') throw new Error('Cette caisse est déjà clôturée.');
@@ -190,12 +198,14 @@ export async function closeDay(date: string, counted: number, note: string, summ
     unpaidAtClose: unpaid.map((x) => ({ id: x.id, number: x.number, total: x.total })),
   } as Partial<Closing>);
   await audit('cash.close', `Clôture de la caisse du ${fr(date)} : compté ${ar(counted)}, théorique ${ar(summary.theoretical)}, écart ${ar(gap)}${unpaidTxt(unpaid)}`, gap || unpaid.length ? 'high' : 'medium');
+  await lockIfPaid(mondayOf(date)).catch(() => {});
 }
 
 const unpaidTxt = (l: Sale[]) => (l.length ? ` · ${l.length} vente(s) non payée(s) : ${l.map((x) => x.number).join(', ')} (${ar(l.reduce((a, x) => a + x.total, 0))})` : '');
 
 export async function reopenDay(date: string, reason: string) {
   need('cash.reopen', 'rouvrir une caisse clôturée');
+  assertWeekOpen(date, 'réouverture de la caisse');
   const c = get<Closing>('closings', closingId(date));
   if (c?.status !== 'closed') throw new Error('Cette caisse n’est pas clôturée.');
   const why = reason.replace(/\s+/g, ' ').trim();
@@ -204,22 +214,27 @@ export async function reopenDay(date: string, reason: string) {
   await audit('cash.reopen', `Réouverture de la caisse du ${fr(date)} · motif : ${why}`, 'high');
 }
 
-export interface PayoutInput { date: string; time: string; amount: number | null; receivedBy: string; handedBy?: string; note: string; from?: 'cash' | 'admin' }
+export interface PayoutInput { date: string; time: string; amount: number | null; receivedBy: string; handedBy?: string; note: string; from?: 'cash' | 'admin'; week?: string }
 export function checkPayout(x: PayoutInput): string | null {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(x.date)) return 'Indiquez la date.';
   if (!/^\d{2}:\d{2}$/.test(x.time)) return 'Indiquez l’heure.';
   if (x.amount == null || !Number.isInteger(x.amount) || x.amount <= 0) return 'Indiquez le montant versé.';
   if (!x.receivedBy.trim()) return 'Indiquez qui a reçu l’argent.';
+  if (x.week && x.date < x.week) return 'La date du versement est avant le début de la semaine payée.';
   return null;
 }
 export async function addPayout(x: PayoutInput) {
   need(perm('payouts', 'add'), 'enregistrer des versements');
   const err = checkPayout(x); if (err) throw new Error(err);
   const from = x.from ?? 'admin';
+  const week = x.week ?? mondayOf(x.date);
+  assertWeekOpen(week, 'nouveau versement');
+  if (from === 'cash') assertWeekOpen(x.date, 'versement pris dans la caisse');
   if (from === 'cash' && get<Closing>('closings', closingId(x.date))?.status === 'closed') throw new Error(`La caisse du ${fr(x.date)} est clôturée : un responsable doit d’abord la rouvrir.`);
   const u = currentUser()!;
-  const [p] = await save('payouts', { id: newId(), from, date: x.date, time: x.time, at: nowIso(), amount: x.amount!, receivedBy: x.receivedBy.trim(), handedBy: (x.handedBy ?? '').trim() || u.fullName, note: x.note.trim(), byId: u.id, byName: u.fullName });
-  await audit('payout.add', `Versement de ${ar(x.amount!)} le ${fr(x.date)} remis par ${(x.handedBy ?? '').trim() || u.fullName} à ${x.receivedBy.trim()}`, 'medium');
+  const [p] = await save('payouts', { id: newId(), from, week, date: x.date, time: x.time, at: nowIso(), amount: x.amount!, receivedBy: x.receivedBy.trim(), handedBy: (x.handedBy ?? '').trim() || u.fullName, note: x.note.trim(), byId: u.id, byName: u.fullName });
+  await audit('payout.add', `Versement de ${ar(x.amount!)} le ${fr(x.date)} pour la semaine du ${fr(week)} au ${fr(addDays(week, 6))} remis par ${(x.handedBy ?? '').trim() || u.fullName} à ${x.receivedBy.trim()}`, 'medium');
+  await lockIfPaid(week);
   return p as Payout;
 }
 export async function cancelPayout(id: string, reason: string) {
@@ -229,9 +244,10 @@ export async function cancelPayout(id: string, reason: string) {
   if (all<Payout>('payouts').some((x) => x.cancelOf === id)) throw new Error('Ce versement est déjà annulé.');
   const why = reason.replace(/\s+/g, ' ').trim();
   if (why.length < 3) throw new Error('Indiquez le motif de l’annulation.');
+  assertWeekOpen(payWeek(p), 'annulation de versement');
   if (fromCash(p) && get<Closing>('closings', closingId(p.date))?.status === 'closed') throw new Error(`La caisse du ${fr(p.date)} est clôturée : un responsable doit d’abord la rouvrir.`);
   const u = currentUser()!;
-  await save('payouts', { id: newId(), from: p.from ?? 'cash', date: p.date, time: p.time, at: nowIso(), amount: -p.amount, receivedBy: p.receivedBy, handedBy: p.handedBy, note: p.note, byId: u.id, byName: u.fullName, cancelOf: id, reason: why });
+  await save('payouts', { id: newId(), from: p.from ?? 'cash', week: payWeek(p), date: p.date, time: p.time, at: nowIso(), amount: -p.amount, receivedBy: p.receivedBy, handedBy: p.handedBy, note: p.note, byId: u.id, byName: u.fullName, cancelOf: id, reason: why });
   await audit('payout.cancel', `Versement de ${ar(p.amount)} du ${fr(p.date)} annulé · motif : ${why}`, 'high');
 }
 
@@ -245,6 +261,7 @@ export function checkContribution(x: ContributionInput): string | null {
 }
 export async function addContribution(x: ContributionInput) {
   need('cash.contribution', 'enregistrer un apport du propriétaire');
+  assertWeekOpen(x.date, 'apport du propriétaire');
   const err = checkContribution(x); if (err) throw new Error(err);
   if (get<Closing>('closings', closingId(x.date))?.status === 'closed') throw new Error(`La caisse du ${fr(x.date)} est clôturée : un responsable doit d’abord la rouvrir.`);
   const u = currentUser()!;
@@ -254,6 +271,7 @@ export async function addContribution(x: ContributionInput) {
 }
 export async function cancelContribution(id: string, reason: string) {
   need('cash.contribution', 'annuler un apport du propriétaire');
+  const p0 = get<Contribution>('contributions', id); assertWeekOpen(p0?.date, 'annulation d’apport');
   const p = get<Contribution>('contributions', id);
   if (!p || p.cancelOf) throw new Error('Apport introuvable.');
   if (all<Contribution>('contributions').some((x) => x.cancelOf === id)) throw new Error('Cet apport est déjà annulé.');
@@ -351,6 +369,73 @@ export function weekReconcile(anyDate: string, d: CashData, w = weekSummary(anyD
   const total = w.due + lines.reduce((a, l) => a + l.amount, 0);
   const unpaid = unpaidSales(d.sales.filter(inW), cancelMap(d.sales.filter(inW)));
   return { due: w.due, lines, result: w.result, total, ok: total === w.result, unpaidCount: unpaid.length, unpaidTotal: unpaid.reduce((a, x) => a + x.total, 0) };
+}
+
+// ---------- Semaine versée : verrouillage, réouverture (1.7.5) ----------
+const allData = (): CashData => ({ sales: all<Sale>('sales'), expenses: all<Expense>('expenses'), payouts: all<Payout>('payouts'), closings: all<Closing>('closings'), contributions: all<Contribution>('contributions') });
+export type WeekPayState = 'none' | 'partial' | 'paid';
+/** État du versement d'une semaine : rien, partiel, entièrement versé. */
+export const weekPayState = (w: WeekSummary): WeekPayState => (w.paid <= 0 ? 'none' : w.remaining > 0 ? 'partial' : 'paid');
+/**
+ * Peut-on verrouiller ? Semaine terminée (dimanche passé), entièrement versée, tous les jours avec de l'activité clôturés.
+ * Sinon, la raison (affichée sur la page).
+ */
+export function lockBlocker(w: WeekSummary, today = ymdLocal()): string | null {
+  if (weekPayState(w) !== 'paid') return w.paid > 0 ? 'versement partiel : la semaine sera verrouillée quand tout sera versé' : 'rien n’est encore versé';
+  if (w.range.to >= today) return 'la semaine n’est pas finie (verrouillage après le dimanche)';
+  if (w.unclosed.length) return `jour(s) non clôturé(s) : ${w.unclosed.map(fr).join(', ')}`;
+  return null;
+}
+/** Verrouille la semaine si elle est entièrement versée (appelé après un versement ou une clôture). Ne reverrouille pas une semaine rouverte. */
+export async function lockIfPaid(monday: string, force = false) {
+  const lock = weekLockRecord(monday);
+  if (lock?.status === 'locked' || (lock?.reopenedAt && !force)) return false;
+  const w = weekSummary(monday, allData());
+  if (lockBlocker(w)) return false;
+  const u = currentUser();
+  const detail = `À verser ${ar(w.due)} · versé ${ar(w.paid)} · bénéfice ${ar(w.result)}`;
+  await save('settings', { id: weekLockId(w.range.from), kind: 'weekLock', monday: w.range.from, status: 'locked', lockedAt: nowIso(), lockedByName: u?.fullName, due: w.due, paid: w.paid, result: w.result,
+    history: [...(lock?.history ?? []), { at: nowIso(), byName: u?.fullName, action: 'lock', detail }] } as Partial<WeekLock>);
+  await audit('week.lock', `Semaine du ${fr(w.range.from)} au ${fr(w.range.to)} entièrement versée et verrouillée : ${detail}`, 'medium');
+  return true;
+}
+/** Verrouiller à nouveau une semaine rouverte (après correction), par l'Administrateur. */
+export async function relockWeek(monday: string) {
+  need(perm('payouts', 'add'), 'verrouiller une semaine');
+  const w = weekSummary(monday, allData());
+  const why = lockBlocker(w); if (why) throw new Error(`Impossible de verrouiller : ${why}.`);
+  await lockIfPaid(monday, true);
+}
+/** Rouvrir une semaine versée : Super Administrateur seulement, motif obligatoire ; le rapport devra être renvoyé au patron. */
+export async function reopenWeek(monday: string, reason: string) {
+  const u = currentUser();
+  if (u?.roleId !== SUPERADMIN_ROLE) throw new Error('Seul le Super Administrateur peut rouvrir une semaine versée.');
+  const lock = weekLockRecord(monday);
+  if (lock?.status !== 'locked') throw new Error('Cette semaine n’est pas verrouillée.');
+  const why = reason.replace(/\s+/g, ' ').trim();
+  if (why.length < 3) throw new Error('Indiquez le motif de la réouverture.');
+  await save('settings', { id: lock.id, status: 'open', reopenedAt: nowIso(), reopenedByName: u.fullName, reopenReason: why, reportSentAt: undefined,
+    history: [...(lock.history ?? []), { at: nowIso(), byName: u.fullName, action: 'reopen', detail: why }] } as Partial<WeekLock>);
+  await audit('week.reopen', `Semaine du ${fr(monday)} au ${fr(addDays(monday, 6))} rouverte · motif : ${why} · le rapport de la semaine devra être renvoyé au patron`, 'high');
+}
+/** Note l'envoi du rapport de la semaine (enlève le rappel « à renvoyer » après une réouverture). */
+export async function noteWeekReportSent(monday: string) {
+  const lock = weekLockRecord(monday);
+  if (lock?.reopenedAt) await save('settings', { id: lock.id, reportSentAt: nowIso() } as Partial<WeekLock>);
+}
+/** Rattacher un versement à une autre semaine (ex. versement du lundi 14/12 pour la semaine du 07/12). Noté au journal. */
+export async function movePayoutWeek(id: string, monday: string) {
+  need(perm('payouts', 'add'), 'modifier un versement');
+  const p = get<Payout>('payouts', id);
+  if (!p || p.cancelOf) throw new Error('Versement introuvable.');
+  if (all<Payout>('payouts').some((x) => x.cancelOf === id)) throw new Error('Ce versement est annulé.');
+  const to = mondayOf(monday), from = payWeek(p);
+  if (to === from) return;
+  if (p.date < to) throw new Error('Un versement ne peut pas payer une semaine qui commence après sa date.');
+  assertWeekOpen(from, 'changement de semaine'); assertWeekOpen(to, 'changement de semaine');
+  await save('payouts', { id: p.id, week: to } as Partial<Payout>);
+  await audit('payout.week', `Versement de ${ar(p.amount)} du ${fr(p.date)} rattaché à la semaine du ${fr(to)} au ${fr(addDays(to, 6))} (avant : semaine du ${fr(from)})`, 'medium');
+  await lockIfPaid(to);
 }
 
 // ---------- Ce que chaque rôle voit de la caisse (1.7.2) ----------

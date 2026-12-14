@@ -795,3 +795,17 @@ table.week-days td:last-child { min-width: 120px; }
 .wrap-list .li-title, .wrap-list .li-sub { white-space: normal; overflow: visible; text-overflow: clip; }
 .admin-exp .ct-row { padding: 4px 0 4px 10px; color: var(--muted); }
 @media (max-width: 720px) { table.week-days td.wd-nil { display: none; } }
+/* 1.7.5 Versements effectués */
+table.history tr.wd-row { cursor: pointer; }
+table.history tr.wd-row:hover td { background: var(--brand-soft, rgba(142,27,43,.06)); }
+table.history tr.ph-current td { background: var(--surface-2); }
+table.week-mini th, table.week-mini td { padding: 6px 8px; font-size: .88rem; }
+@media (max-width: 720px) {
+  table.history thead { display: none; }
+  table.history, table.history tbody { display: block; }
+  table.history tr { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 12px; padding: 10px 8px; border-bottom: 1px solid var(--line); }
+  table.history td { border: 0; padding: 2px 0; text-align: left !important; }
+  table.history td[data-label]::before { content: attr(data-label); display: block; font-size: .74rem; color: var(--muted); font-weight: 600; }
+}
+.wrap-list .list-item { flex-wrap: wrap; row-gap: 6px; }
+.wrap-list .li-main { flex: 1 1 220px; min-width: 0; }

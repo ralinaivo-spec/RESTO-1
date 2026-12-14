@@ -4,6 +4,13 @@ export interface Release { version: string; date: string; items: string[] }
 
 export const CHANGELOG: Release[] = [
   {
+    version: '1.7.5', date: '2026-12-14', items: [
+      'Versements : un versement compte pour la semaine payée, même s’il est fait le lundi suivant (avant, il tombait dans la nouvelle semaine). « Changer de semaine » corrige un versement déjà saisi (noté au journal).',
+      'Historique « Versements effectués » : une ligne par semaine (date, montant, remis par, bénéfice, reste, Versé ou Partiel), filtre par mois ; détail de la semaine avec Imprimer et Renvoyer sur WhatsApp.',
+      'Semaine entièrement versée = verrouillée : plus de vente, encaissement, achat, clôture ni versement sur ces 7 jours. Seul le Super Administrateur la rouvre (motif au journal) ; le rapport est alors à renvoyer. Le rapport WhatsApp affiche le BÉNÉFICE DE LA SEMAINE et « À verser = Bénéfice ».',
+    ],
+  },
+  {
     version: '1.7.4', date: '2026-12-14', items: [
       'Versements refaits : les 7 jours de la semaine avec la clôture de la Gérante (par qui, à quelle heure, ventes, dépenses caisse, solde, argent compté, écart, remarque). Un jour non clôturé est signalé en rouge ; touchez un jour pour ouvrir sa Caisse du jour.',
       '« Payé par » a trois choix : Caisse (Gérante), Administrateur (argent remis par la Gérante), Propriétaire (hors restaurant). Les achats payés par l’Administrateur ne touchent pas la Caisse du jour. Un ancien achat peut être corrigé (noté au journal).',
