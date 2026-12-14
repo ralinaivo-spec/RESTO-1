@@ -4,6 +4,13 @@ export interface Release { version: string; date: string; items: string[] }
 
 export const CHANGELOG: Release[] = [
   {
+    version: '1.7.6', date: '2026-12-14', items: [
+      'Versement de la semaine comme dans TSENA-1 : il paie toujours les ventes de la semaine PASSÉE (lundi → dimanche), même s’il est fait le lundi, le mardi ou plus tard. La page Versements s’ouvre sur la dernière semaine terminée.',
+      '« Nouveau versement » propose la dernière semaine terminée pas encore versée, puis montre les étapes : argent remis par la Gérante, dépenses de l’Administrateur, à verser, reste. Écart à expliquer, confirmation avant d’enregistrer. Verser pour la semaine en cours demande un choix explicite.',
+      'Les versements saisis le lundi avec la version 1.7.4 sont rattachés automatiquement à la semaine de leurs opérations (sans suppression, noté au journal). Liste des semaines terminées pas encore versées dans l’historique.',
+    ],
+  },
+  {
     version: '1.7.5', date: '2026-12-14', items: [
       'Versements : un versement compte pour la semaine payée, même s’il est fait le lundi suivant (avant, il tombait dans la nouvelle semaine). « Changer de semaine » corrige un versement déjà saisi (noté au journal).',
       'Historique « Versements effectués » : une ligne par semaine (date, montant, remis par, bénéfice, reste, Versé ou Partiel), filtre par mois ; détail de la semaine avec Imprimer et Renvoyer sur WhatsApp.',

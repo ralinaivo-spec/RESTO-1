@@ -7,7 +7,7 @@ import { toCsv } from '../lib/csv';
 import { addDays, mondayOf } from '../lib/period';
 import { perm } from '../lib/permissions';
 import { payoutReceiptDoc, summaryDoc } from '../lib/print';
-import { addContribution, addPayout, cancelContribution, cancelPayout, cashDetail, cashLines, cashViewOf, type Contribution, type ContributionInput, closeDay, type CashDetailKind, daySummary, openingOf, reopenDay, setOpening, weekDays, weekReconcile, weekSummary, type WeekDay, lockBlocker, movePayoutWeek, payWeek, relockWeek, reopenWeek, weekPayState, type Closing, type Payout, type PayoutInput } from '../lib/cash';
+import { addContribution, addPayout, cancelContribution, cancelPayout, cashDetail, cashLines, cashViewOf, type Contribution, type ContributionInput, closeDay, type CashDetailKind, daySummary, openingOf, reopenDay, setOpening, weekDays, weekReconcile, weekSummary, type WeekDay, lockBlocker, movePayoutWeek, payWeek, relockWeek, reopenWeek, weekPayState, type Closing, type Payout, type PayoutInput, defaultPayWeek, fixLegacyPayoutWeeks, unpaidWeeks, weekFinished, type CashData } from '../lib/cash';
 import type { Expense } from '../lib/expenses';
 import { noteLatePayments, weekLockOf, weekLockedMsg, weekLockRecord, type Sale } from '../lib/sales';
 import { SUPERADMIN_ROLE } from '../lib/permissions';
@@ -255,7 +255,8 @@ export function PayoutsPage() {
   const can = useCan();
   const d = useData();
   // Semaine choisie dans l'adresse (#/versements?semaine=2026-12-07) : « Retour » depuis la Caisse du jour y revient.
-  const [prevShown] = useState(() => { const prev = addDays(mondayOf(ymd()), -7); const pw = weekSummary(prev, d); return pw.due > 0 && weekPayState(pw) !== 'paid' && !weekLockRecord(prev) ? prev : undefined; });
+  // Comme TSENA-1 : le versement de la semaine paie toujours la semaine PASSÉE → on ouvre la dernière semaine terminée non versée.
+  const [prevShown] = useState(() => { const m = defaultPayWeek(d); return m !== mondayOf(ymd()) ? m : undefined; });
   const p = usePeriod('week', (() => { const j = new URLSearchParams(location.hash.split('?')[1] ?? '').get('semaine'); return j && /^\d{4}-\d{2}-\d{2}$/.test(j) ? j : prevShown; })());
   // Lien vers une autre semaine alors que la page est déjà ouverte (#/versements?semaine=…) : on suit l'adresse.
   const route = useRoute();
@@ -297,6 +298,10 @@ export function PayoutsPage() {
     ...d.payouts.filter((x) => !x.cancelOf && payWeek(x) === w.range.from).map((x) => ['Versement au propriétaire', x.date, x.time, x.amount, x.receivedBy, x.handedBy ?? x.byName ?? '', x.note, x.byName ?? '', cancelled.has(x.id) ? 'Annulé' : 'Valide']),
     ...(d.contributions ?? []).filter((x) => !x.cancelOf && x.date >= w.range.from && x.date <= w.range.to).map((x) => ['Apport du propriétaire', x.date, x.time, x.amount, x.givenBy, '', x.note, x.byName ?? '', cancelledC.has(x.id) ? 'Annulé' : 'Valide'])]), `versements-${w.range.from}.csv`);
   const canAdd = can(perm('payouts', 'add')) && !locked;
+  const finished = weekFinished(w.range.from);
+  const todo = useMemo(() => unpaidWeeks(d), [d.sales, d.expenses, d.payouts, d.closings, d.contributions]);
+  // Versements 1.7.4 saisis le lundi (ou après) : rattachés à la semaine passée, une fois, noté au journal.
+  useEffect(() => { if (!can(perm('payouts', 'add'))) return; fixLegacyPayoutWeeks().then((n) => { if (n) toast(n > 1 ? `${n} versements rattachés à la semaine de leurs opérations` : 'Versement rattaché à la semaine de ses opérations (semaine passée)'); }).catch(() => {}); }, [d.payouts.length]);
 
   return (
     <div className="page">
@@ -316,7 +321,7 @@ export function PayoutsPage() {
         <div className={`kpi ${w.remaining < 0 ? 'kpi-warn' : ''}`}><span>{w.remaining >= 0 ? 'Reste à verser' : 'Trop versé'}</span><strong data-testid="w-remaining">{money(Math.abs(w.remaining), cur)}</strong></div>
         <div className={`kpi ${w.result >= 0 ? 'kpi-ok' : 'kpi-bad'}`}><span>{w.result >= 0 ? 'Excédent de la semaine' : 'Déficit de la semaine'}</span><strong data-testid="w-result">{money(w.result, cur)}</strong></div>
       </div>
-      {prevShown && p.date === prevShown && !location.hash.includes('semaine=') && <Notice kind="info"><span data-testid="week-prev-shown">La semaine précédente est affichée : elle n’est pas encore entièrement versée. <button className="link inline" onClick={() => p.setDate(ymd())}>Voir la semaine en cours</button></span></Notice>}
+      {prevShown && mondayOf(p.date) === prevShown && !location.hash.includes('semaine=') && <Notice kind="info"><span data-testid="week-prev-shown">La dernière semaine terminée{weekPayState(w) === 'paid' ? '' : ' pas encore entièrement versée'} est affichée : le versement de la semaine paie toujours les opérations de la semaine passée (lundi → dimanche), même s’il est fait le lundi ou plus tard. <button className="link inline" onClick={() => p.setDate(ymd())}>Voir la semaine en cours</button></span></Notice>}
       {locked ? <Notice kind="ok"><span data-testid="week-locked"><strong>Semaine entièrement versée et verrouillée</strong>{lock?.lockedAt ? ` le ${frDateTime(lock.lockedAt)}` : ''}{lock?.lockedByName ? ` (${lock.lockedByName})` : ''}. Plus aucune modification possible sur ses ventes, encaissements, achats et dépenses, clôtures et versements.{' '}
           {me?.roleId === SUPERADMIN_ROLE ? <button className="btn btn-ghost btn-sm" data-testid="week-reopen" onClick={() => setReopening(true)}>Rouvrir la semaine</button> : <span className="muted">Seul le Super Administrateur peut la rouvrir.</span>}</span></Notice>
         : lock?.reopenedAt ? <Notice kind="warn"><span data-testid="week-reopened">Semaine rouverte le {frDateTime(lock.reopenedAt)} par {lock.reopenedByName} · motif : {lock.reopenReason}. {lock.reportSentAt ? 'Rapport renvoyé au patron.' : <strong>Après correction, renvoyez le rapport de la semaine au patron.</strong>}{' '}
@@ -355,6 +360,8 @@ export function PayoutsPage() {
       </Card>
       <div className="grid2">
         <Card title="Versement au grand patron" icon="wallet">
+          <div className="pb-status" data-testid="pb-status">{locked ? <Badge kind="ok">Versée · semaine verrouillée</Badge> : state === 'paid' ? <Badge kind="ok">Versée</Badge> : !finished ? <Badge>Semaine en cours</Badge> : state === 'partial' ? <Badge kind="warn">Partiel</Badge> : <Badge kind="warn">À verser</Badge>}
+            <span className="small muted"> Du lundi {frDate(w.range.from + 'T12:00:00')} au dimanche {frDate(w.range.to + 'T12:00:00')}{!finished && !locked && state !== 'paid' ? ' · semaine pas terminée : son versement se fera à partir du dimanche soir (après la clôture) ou du lundi.' : ''}</span></div>
           <div className="cash-table">
             {flow.map(([l, v, id]) => <div key={id} className="ct-row" data-testid={id}><span>{l}</span><strong className={`num ${v < 0 ? 'neg' : ''}`}>{signed(v, cur)}</strong></div>)}
             {w.adminList.length > 0 && <div className="admin-exp" data-testid="admin-expenses">
@@ -394,7 +401,7 @@ export function PayoutsPage() {
           <p className="small muted">C’est le bénéfice de la semaine. Les apports et les versements n’y entrent pas.</p>
         </Card>
       </div>
-      <PayoutHistory d={d} onOpen={setDetailWeek} current={w.range.from} />
+      <PayoutHistory d={d} onOpen={setDetailWeek} current={w.range.from} todo={todo} onPick={(m) => { replaceRoute(`/versements?semaine=${m}`); p.setDate(m); window.scrollTo(0, 0); }} />
       <Card title="Rapprochement : « À verser » et « Résultat de la semaine »" icon="list">
         <Notice kind={reco.lines.length ? 'info' : 'ok'}><span data-testid="reco-explain"><strong>À verser ({money(w.due, cur)})</strong> = l’argent remis par la Gérante, moins ce que l’Administrateur a payé avec. <strong>Résultat ({money(w.result, cur)})</strong> = le bénéfice de la semaine. {reco.lines.length
           ? <>Il reste une différence de <strong>{signed(w.result - w.due, cur)}</strong> : elle vient des lignes ci-dessous (dépenses payées par le Propriétaire hors restaurant, part des charges du mois, achat payé une autre semaine, écarts de caisse…).</>
@@ -426,7 +433,7 @@ export function PayoutsPage() {
         {can(perm('payouts', 'print')) && <button className="btn btn-ghost" onClick={() => setPrint(true)}><Icon name="printer" /> Imprimer</button>}
         {can(perm('payouts', 'export')) && <button className="btn btn-ghost" onClick={exportCsv}><Icon name="download" /> Exporter (CSV)</button>}
       </div>
-      {adding && <PayoutForm week={w.range.from} remaining={Math.max(0, w.remaining)} names={[...new Set(d.payouts.map((x) => x.receivedBy))]} onClose={() => setAdding(false)} onSaved={() => setReport({ just: true })} />}
+      {adding && <PayoutForm shown={w.range.from} d={d} names={[...new Set(d.payouts.map((x) => x.receivedBy))]} onClose={() => setAdding(false)} onSaved={(wk) => { if (wk !== w.range.from) { replaceRoute(`/versements?semaine=${wk}`); p.setDate(wk); } setReport({ just: true, monday: wk }); }} />}
       {report && <WeekReportSheet date={report.monday ?? p.date} data={d} justPaid={report.just} onClose={() => setReport(null)} />}
       {moving && <MovePayoutSheet payout={moving} onClose={() => setMoving(null)} />}
       {reopening && <ReopenWeekSheet monday={w.range.from} onClose={() => setReopening(false)} />}
@@ -440,27 +447,75 @@ export function PayoutsPage() {
   );
 }
 
-function PayoutForm({ week, remaining, names, onClose, onSaved }: { week: string; remaining: number; names: string[]; onClose: () => void; onSaved?: () => void }) {
+function PayoutForm({ shown, d, names, onClose, onSaved }: { shown: string; d: CashData; names: string[]; onClose: () => void; onSaved?: (week: string) => void }) {
   const c = useCompany();
+  const cur = c.currency;
   const me = useCurrentUser();
-  const [x, setX] = useState<PayoutInput>({ date: ymd() < week ? week : ymd(), time: nowTime(), amount: null, receivedBy: names[0] ?? '', handedBy: me?.fullName ?? '', note: '', from: 'admin', week });
+  // Comme TSENA-1 : on verse pour une semaine TERMINÉE ; par défaut la dernière semaine terminée pas encore versée.
+  const todo = useMemo(() => unpaidWeeks(d), [d]);
+  const thisWeek = mondayOf(ymd());
+  const shownOk = weekFinished(shown) && weekSummary(shown, d).remaining > 0 && weekLockRecord(shown)?.status !== 'locked';
+  const initial = shownOk ? shown : todo[0]?.monday ?? shown;
+  const opts = [...new Set([initial, ...todo.map((t) => t.monday), ...(weekLockRecord(shown)?.status === 'locked' ? [] : [shown]), ...(weekLockRecord(thisWeek)?.status === 'locked' ? [] : [thisWeek])])].sort().reverse();
+  const [week, setWeek] = useState(initial);
+  const w = useMemo(() => weekSummary(week, d), [week, d]);
+  const finished = weekFinished(week);
+  const rest = Math.max(0, w.remaining);
+  const [x, setX] = useState<PayoutInput>({ date: ymd(), time: nowTime(), amount: rest || null, receivedBy: names[0] ?? '', handedBy: me?.fullName ?? '', note: '', from: 'admin', week });
   const [k, setK] = useState(0);
+  const [early, setEarly] = useState(false);
+  const [ok, setOk] = useState(false);
   const a = useAction();
+  const pick = (m: string) => { setWeek(m); setEarly(false); const r = Math.max(0, weekSummary(m, d).remaining); setX({ ...x, week: m, amount: r || null }); setK(k + 1); };
+  const n = x.amount ?? 0;
+  const gap = n - rest;
+  const dm = (v: string) => `${v.slice(8)}/${v.slice(5, 7)}/${v.slice(0, 4)}`;
+  const label = (m: string) => { const t = todo.find((y) => y.monday === m); const wf = weekFinished(m); return `du ${dm(m)} au ${dm(addDays(m, 6))}${!wf ? ' — en cours, pas terminée' : t ? ` — reste ${money(t.remaining, cur)}` : ''}`; };
   return (
-    <Sheet title="Nouveau versement" onClose={onClose}>
-      <form className="stack" onSubmit={(e) => { e.preventDefault(); a.run(async () => { await addPayout(x); toast('Versement enregistré'); onClose(); onSaved?.(); }); }}>
-        <Notice kind="info"><span data-testid="payout-week">Semaine payée : <strong>du {frDate(week + 'T12:00:00')} au {frDate(addDays(week, 6) + 'T12:00:00')}</strong>. Le versement compte pour cette semaine, même s’il est fait plus tard (par exemple le lundi suivant).</span></Notice>
+    <Sheet title="Versement de la semaine au grand patron" onClose={onClose}>
+      <form className="stack" data-testid="payout-form" onSubmit={(e) => { e.preventDefault(); a.run(async () => {
+        if (!finished && !early) throw new Error('Cette semaine n’est pas terminée : cochez « Verser avant la fin de la semaine » pour confirmer, ou choisissez la semaine passée.');
+        if (gap !== 0 && !x.note.trim()) throw new Error(gap < 0 ? 'Versement partiel : expliquez-le dans la remarque (par exemple « le reste mardi »).' : 'Le montant dépasse le reste à verser : expliquez l’écart dans la remarque.');
+        if (!ok) throw new Error('Cochez la confirmation : détail vérifié et argent remis au patron.');
+        await addPayout({ ...x, week, early: !finished && early }); toast('Versement enregistré'); onClose(); onSaved?.(week);
+      }); }}>
+        <Select label="Semaine payée (semaine des opérations)" data-testid="payout-week-select" value={week} onChange={(e) => pick(e.target.value)} options={opts.map((m) => ({ value: m, label: label(m) }))} />
+        <Notice kind={finished ? 'info' : 'warn'}><span data-testid="payout-week">Semaine payée : <strong>du {frDate(week + 'T12:00:00')} au {frDate(addDays(week, 6) + 'T12:00:00')}</strong>. Le versement compte pour cette semaine même s’il est fait le lundi ou plus tard ; la date et l’heure ci-dessous sont gardées pour information.{!finished && <> <strong>Cette semaine n’est pas terminée.</strong></>}</span></Notice>
+        {!finished && <label className="check" data-testid="payout-early"><input type="checkbox" checked={early} onChange={(e) => setEarly(e.target.checked)} /> Verser avant la fin de la semaine (je confirme ce choix)</label>}
+        <div className="card-sub" data-testid="payout-steps">
+          <h3 className="sub-title">1. Argent remis par la Gérante ({w.closedDays} clôture{w.closedDays > 1 ? 's' : ''})</h3>
+          <div className="cash-table">
+            <div className="ct-row"><span>Argent remis à l’Administrateur aux clôtures</span><strong className="num">{money(w.handed, cur)}</strong></div>
+            {(w.pending !== 0 || w.unclosed.length > 0) && <div className="ct-row"><span>Jours pas encore clôturés (provisoire)</span><strong className="num">{signed(w.pending, cur)}</strong></div>}
+          </div>
+          <h3 className="sub-title">2. Dépenses payées par l’Administrateur, déduites</h3>
+          <div className="cash-table">
+            {w.adminList.length === 0 ? <div className="ct-row"><span className="muted">Aucune dépense payée par l’Administrateur cette semaine.</span><strong className="num">0 Ar</strong></div>
+              : w.adminList.map((e) => <div key={e.id} className="ct-row small"><span>· {e.date.slice(8)}/{e.date.slice(5, 7)} {e.categoryName}{e.description ? ` · ${e.description}` : ''}</span><span className="num">{signed(-e.total, cur)}</span></div>)}
+            {w.adminIncome !== 0 && <div className="ct-row"><span>Recettes reçues par l’Administrateur</span><strong className="num">{signed(w.adminIncome, cur)}</strong></div>}
+          </div>
+          <h3 className="sub-title">3. À verser au grand patron</h3>
+          <div className="cash-table">
+            <div className="ct-row ct-total"><span>À verser</span><strong className="num" data-testid="pf-due">{money(w.due, cur)}</strong></div>
+            {w.paid !== 0 && <div className="ct-row"><span>Déjà versé</span><strong className="num neg">{signed(-w.paid, cur)}</strong></div>}
+            {w.contributed !== 0 && <div className="ct-row"><span>Apports du propriétaire</span><strong className="num">{signed(w.contributed, cur)}</strong></div>}
+            <div className="ct-row ct-total"><span>Reste à verser</span><strong className="num" data-testid="pf-rest">{money(rest, cur)}</strong></div>
+            <div className="ct-row"><span className="small muted">Bénéfice de la semaine (pour comparaison)</span><span className="num small">{money(w.result, cur)}</span></div>
+          </div>
+        </div>
+        <MoneyField key={k} label="Montant versé (Ar)" value={x.amount} onChange={(v) => setX({ ...x, amount: v })} required autoFocus />
+        {rest > 0 && <div className="chips"><button type="button" className="chip" onClick={() => { setX({ ...x, amount: rest }); setK(k + 1); }}>Tout le reste : {money(rest, cur)}</button></div>}
+        {x.amount != null && gap !== 0 && <p className={`small ${gap < 0 ? 'neg' : 'pos'}`} data-testid="payout-gap">{gap < 0 ? `Versement partiel : il restera ${money(-gap, cur)} à verser. Expliquez-le dans la remarque.` : `Écart : ${money(gap, cur)} de plus que le reste à verser. Expliquez-le dans la remarque.`}</p>}
         <div className="grid2 tight">
           <TextInput label="Date" type="date" value={x.date} onChange={(e) => setX({ ...x, date: e.target.value })} required />
           <TextInput label="Heure" type="time" value={x.time} onChange={(e) => setX({ ...x, time: e.target.value })} required />
         </div>
-        <MoneyField key={k} label="Montant versé (Ar)" value={x.amount} onChange={(v) => setX({ ...x, amount: v })} required autoFocus />
-        {remaining > 0 && <div className="chips"><button type="button" className="chip" onClick={() => { setX({ ...x, amount: remaining }); setK(k + 1); }}>Tout le reste : {money(remaining, c.currency)}</button></div>}
         <TextInput label="Reçu par" list="payees" value={x.receivedBy} onChange={(e) => setX({ ...x, receivedBy: e.target.value })} required placeholder="Ex. : M. Rakoto (propriétaire)" />
-        <datalist id="payees">{names.map((n) => <option key={n} value={n} />)}</datalist>
+        <datalist id="payees">{names.map((nm) => <option key={nm} value={nm} />)}</datalist>
         <Select label="Argent versé pris dans" value={x.from ?? 'admin'} onChange={(e) => setX({ ...x, from: e.target.value as 'cash' | 'admin' })} options={[{ value: 'admin', label: 'L’argent remis par la Gérante à l’Administrateur' }, { value: 'cash', label: 'La caisse du jour, directement' }]} />
         <TextInput label="Remis par" value={x.handedBy ?? ''} onChange={(e) => setX({ ...x, handedBy: e.target.value })} required placeholder="Ex. : Hanta (gérante)" />
-        <TextInput label="Remarque (facultatif)" value={x.note} onChange={(e) => setX({ ...x, note: e.target.value })} placeholder="Ex. : versement de mi-semaine" />
+        <TextInput label={gap !== 0 ? 'Remarque (obligatoire : expliquez l’écart)' : 'Remarque (facultatif)'} value={x.note} onChange={(e) => setX({ ...x, note: e.target.value })} placeholder="Ex. : le reste mardi" />
+        <label className="check" data-testid="payout-confirm"><input type="checkbox" checked={ok} onChange={(e) => setOk(e.target.checked)} /> Je confirme avoir vérifié le détail et remis {money(n, cur)} au patron.{gap >= 0 ? ' La semaine sera alors entièrement versée et verrouillée (plus aucune modification), dès que tous ses jours sont clôturés.' : ''}</label>
         {a.error && <div className="field-error" role="alert">{a.error}</div>}
         <div className="row-end"><button type="button" className="btn btn-ghost" onClick={onClose}>Annuler</button><button className="btn btn-primary" disabled={a.busy}>Enregistrer le versement</button></div>
       </form>
@@ -522,7 +577,7 @@ function CancelContributionSheet({ c: x, onClose }: { c: Contribution; onClose: 
 }
 
 /** Historique « Versements effectués » (comme TSENA-1) : une ligne par semaine versée, la plus récente en haut, filtre par mois. */
-function PayoutHistory({ d, onOpen, current }: { d: ReturnType<typeof useData>; onOpen: (monday: string) => void; current: string }) {
+function PayoutHistory({ d, onOpen, current, todo, onPick }: { d: ReturnType<typeof useData>; onOpen: (monday: string) => void; current: string; todo: { monday: string; remaining: number; paid: number }[]; onPick: (monday: string) => void }) {
   const c = useCompany();
   const cur = c.currency;
   const [month, setMonth] = useState('');
@@ -547,6 +602,8 @@ function PayoutHistory({ d, onOpen, current }: { d: ReturnType<typeof useData>; 
         <p className="small muted">Une ligne par semaine versée au grand patron, la plus récente en haut. Touchez une ligne pour le détail.</p>
         <Select label="Mois" value={month} onChange={(e) => setMonth(e.target.value)} options={[{ value: '', label: 'Tous les mois' }, ...months.map((m) => ({ value: m, label: `${MOIS[Number(m.slice(5)) - 1]} ${m.slice(0, 4)}` }))]} />
       </div>
+      {todo.length > 0 && <div className="stack-s" data-testid="unpaid-weeks"><p className="small"><strong>Semaines terminées pas encore entièrement versées :</strong></p>
+        <div className="chips">{todo.map((t) => <button key={t.monday} type="button" className="chip" data-testid={`unpaid-${t.monday}`} onClick={() => onPick(t.monday)}>{t.monday.slice(8)}/{t.monday.slice(5, 7)} → {addDays(t.monday, 6).slice(8)}/{addDays(t.monday, 6).slice(5, 7)} · reste {money(t.remaining, cur)}{t.paid > 0 ? ' (partiel)' : ''}</button>)}</div></div>}
       {shown.length === 0 ? <div className="empty">Aucun versement enregistré{month ? ' ce mois-ci' : ''}.</div> : (
         <div className="table-wrap"><table className="t history" data-testid="payout-history">
           <thead><tr><th>Semaine</th><th>Versé le</th><th className="r">Montant versé</th><th>Remis par</th><th className="r">Bénéfice de la semaine</th><th className="r">Reste</th><th>Statut</th></tr></thead>

@@ -623,17 +623,32 @@ try {
   await p.getByTestId('w-due').waitFor();
   ok(N(await p.getByTestId('w-due').innerText()) === '13 500 Ar', 'à verser cette semaine : 13 500 Ar');
   await p.getByRole('button', { name: 'Nouveau versement' }).click();
+  const curWeek = await p.getByTestId('payout-week-select').locator('option', { hasText: 'en cours' }).getAttribute('value');
+  ok(N(await p.getByTestId('payout-week-select').locator('option:checked').innerText()).includes('en cours') === false || (await p.getByTestId('payout-week-select').locator('option').count()) === 1, 'nouveau versement : la semaine en cours n’est pas proposée par défaut (sauf s’il n’y a rien d’autre)');
+  await p.getByTestId('payout-week-select').selectOption(curWeek);
   await p.getByLabel('Argent versé pris dans').selectOption('cash');
   await p.getByLabel('Montant versé (Ar)').fill('5 000');
   await p.getByLabel('Reçu par').fill('Rado Rakoto');
+  await p.getByTestId('payout-confirm').locator('input').check();
+  await p.getByRole('button', { name: 'Enregistrer le versement' }).click();
+  await p.getByText(/n’est pas terminée : cochez/).first().waitFor();
+  ok(true, 'semaine en cours : versement refusé sans le choix explicite « Verser avant la fin de la semaine »');
+  await p.getByTestId('payout-early').locator('input').check();
+  await p.getByRole('button', { name: 'Enregistrer le versement' }).click();
+  await p.getByText(/Versement partiel : expliquez/).first().waitFor();
+  ok(true, 'versement partiel : remarque obligatoire');
+  await p.getByLabel(/^Remarque/).fill('Acompte (test)');
   await p.getByRole('button', { name: 'Enregistrer le versement' }).click();
   await p.getByText('Versement enregistré').first().waitFor();
   ok(await p.getByTestId('week-report').waitFor({ timeout: 8000 }).then(() => true, () => false), 'après le versement : le rapport de la semaine pour le patron s’ouvre');
   await p.getByTestId('week-report').waitFor(); await p.keyboard.press('Escape'); await p.getByTestId('week-report').waitFor({ state: 'detached' });
   ok(N(await p.getByTestId('w-remaining').innerText()) === '8 500 Ar', 'premier versement de 5 000 Ar : reste 8 500 Ar');
   await p.getByRole('button', { name: 'Nouveau versement' }).click();
+  await p.getByTestId('payout-week-select').selectOption(curWeek);
+  await p.getByTestId('payout-early').locator('input').check();
   await p.getByLabel('Argent versé pris dans').selectOption('cash');
   await p.getByRole('button', { name: /Tout le reste/ }).click();
+  await p.getByTestId('payout-confirm').locator('input').check();
   ok(await p.getByLabel('Reçu par').inputValue() === 'Rado Rakoto', 'bénéficiaire proposé : le dernier utilisé');
   await p.getByRole('button', { name: 'Enregistrer le versement' }).click();
   await p.getByTestId('week-report').waitFor(); await p.keyboard.press('Escape'); await p.getByTestId('week-report').waitFor({ state: 'detached' });
@@ -662,8 +677,12 @@ try {
   ok((await text(p)).includes('La caisse d’aujourd’hui est clôturée') && await p.locator('.pos-item').first().isDisabled(), 'caisse clôturée : vente impossible');
   await p.goto(URL_ + '#/versements' + WK);
   await p.getByRole('button', { name: 'Nouveau versement' }).click();
+  await p.getByTestId('payout-week-select').selectOption(curWeek);
+  await p.getByTestId('payout-early').locator('input').check();
   await p.getByLabel('Argent versé pris dans').selectOption('cash');
   await p.getByLabel('Montant versé (Ar)').fill('1 000');
+  await p.getByLabel(/^Remarque/).fill('Test caisse clôturée');
+  await p.getByTestId('payout-confirm').locator('input').check();
   await p.getByRole('button', { name: 'Enregistrer le versement' }).click();
   await p.getByText(/est clôturée/).first().waitFor();
   ok(true, 'caisse clôturée : versement pris dans la caisse refusé');
@@ -3209,6 +3228,8 @@ try {
     await p.getByLabel('Remis par').fill('Ando Admin');
     await p.getByLabel('Reçu par').fill('M. Rakoto (grand patron)');
     await p.getByLabel(/^Remarque/).fill('Versement du dimanche (test 1.7.4)');
+    ok(await p.getByTestId('payout-week-select').inputValue() === '2026-12-07', 'nouveau versement : semaine du 07/12 (terminée, pas encore versée) proposée');
+    await p.getByTestId('payout-confirm').locator('input').check();
     await p.getByRole('button', { name: 'Enregistrer le versement' }).click();
     await p.getByTestId('week-report').waitFor();
     // d) Rapport WhatsApp de la semaine
@@ -3267,16 +3288,19 @@ try {
     // 1) Versement fait le lundi pour la semaine précédente : rattaché à la bonne semaine
     const today = WK.slice(9);
     await p.evaluate(async (t) => { await window.__resto1.save('payouts', { id: 'w175-old', date: t, time: '08:00', at: new Date().toISOString(), amount: 1000, receivedBy: 'M. Rakoto', note: 'Versement de lundi pour la semaine passée (test 1.7.5)', from: 'admin', byName: 'Rado Rakoto' }); }, today);
-    await p.goto(URL_ + '#/versements' + WK);
-    await p.getByTestId('payout-list').getByText('test 1.7.5').waitFor();
-    ok(true, 'ancien versement sans semaine : affiché dans la semaine de sa date (cause du versement « invisible »)');
-    await p.locator('.list-item', { hasText: 'test 1.7.5' }).getByTestId('payout-move').click();
     const prevMon = await p.evaluate((t) => { const d = new Date(t + 'T12:00:00'); d.setDate(d.getDate() - ((d.getDay() + 6) % 7) - 7); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; }, today);
-    await p.getByTestId('move-payout').getByLabel('Semaine payée').selectOption(prevMon);
-    await p.getByTestId('move-payout-save').click();
-    await p.getByTestId('move-payout').waitFor({ state: 'detached' });
-    const mv = await p.evaluate(() => ({ w: window.__resto1.get('payouts', 'w175-old').week, a: window.__resto1.all('audit').some((x) => x.action === 'payout.week') }));
-    ok(mv.w === prevMon && mv.a, `versement rattaché à la semaine du ${prevMon} (journal : « Versement rattaché à une semaine »)`);
+    const sunday = await p.evaluate((t) => new Date(t + 'T12:00:00').getDay() === 0, today);
+    await p.goto(URL_ + '#/versements' + WK);
+    await p.getByTestId('week-days').waitFor();
+    if (!sunday) {
+      await p.waitForFunction((m) => window.__resto1.get('payouts', 'w175-old')?.week === m, prevMon, { timeout: 8000 }).catch(() => {});
+      const mv = await p.evaluate(() => ({ w: window.__resto1.get('payouts', 'w175-old').week, d: window.__resto1.get('payouts', 'w175-old').date, a: window.__resto1.all('audit').find((x) => x.action === 'payout.week' && x.details.includes('Correction automatique')) }));
+      ok(mv.w === prevMon && mv.d === today && !!mv.a, `versement 1.7.4 saisi le lundi : rattaché automatiquement à la semaine passée (${prevMon}), date de saisie gardée, noté au journal`);
+      ok((await p.getByTestId('payout-list').innerText()).includes('test 1.7.5') === false, 'il n’est plus dans la semaine en cours');
+      await p.goto(URL_ + '#/versements?semaine=' + prevMon);
+      await p.getByTestId('payout-list').getByText('test 1.7.5').waitFor();
+      ok(true, 'il apparaît dans la semaine de ses opérations');
+    }
     // 2) Semaine du 02/06 au 08/06/2025 : ventes, achats, clôtures
     await p.evaluate(async () => {
       const R = window.__resto1;
@@ -3299,6 +3323,8 @@ try {
     await p.getByLabel('Montant versé (Ar)').fill('10 000');
     await p.getByLabel('Remis par').fill('Ando Admin');
     await p.getByLabel('Reçu par').fill('M. Rakoto (grand patron)');
+    await p.getByLabel(/^Remarque/).fill('Le reste mardi (test 1.7.5)');
+    await p.getByTestId('payout-confirm').locator('input').check();
     await p.getByRole('button', { name: 'Enregistrer le versement' }).click();
     await p.getByTestId('week-report').waitFor(); await p.keyboard.press('Escape'); await p.getByTestId('week-report').waitFor({ state: 'detached' });
     ok(await amt('w-paid') === 10000 && await p.getByTestId('week-locked').count() === 0 && N(await p.getByTestId('week-paystate').innerText()).includes('Versement partiel'), 'versement daté du lundi 09/06 compté pour la semaine du 02/06 ; partiel : pas verrouillé');
@@ -3309,6 +3335,7 @@ try {
     await p.getByRole('dialog').getByLabel('Date', { exact: true }).fill('2025-06-09');
     await p.getByRole('button', { name: /Tout le reste/ }).click();
     await p.getByLabel('Remis par').fill('Ando Admin');
+    await p.getByTestId('payout-confirm').locator('input').check();
     await p.getByRole('button', { name: 'Enregistrer le versement' }).click();
     await p.getByTestId('week-report').waitFor();
     const wt = N(await p.getByTestId('week-report').getByTestId('wa-text').innerText());

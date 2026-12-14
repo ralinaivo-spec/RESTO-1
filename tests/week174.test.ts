@@ -1,6 +1,6 @@
 // 1.7.4 Versements : les 7 jours de la semaine, le rapprochement « À verser » → « Résultat », le rapport WhatsApp de la semaine.
 declare const process: { exit(code?: number): never };
-import { lockBlocker, payWeek, weekDays, weekPayState, weekReconcile, weekSummary, type Closing, type Payout } from '../src/lib/cash';
+import { lastFinishedWeek, weekFinished, lockBlocker, payWeek, weekDays, weekPayState, weekReconcile, weekSummary, type Closing, type Payout } from '../src/lib/cash';
 import type { Expense } from '../src/lib/expenses';
 import type { Sale } from '../src/lib/sales';
 import { buildWeekReport } from '../src/lib/weekReport';
@@ -79,6 +79,10 @@ ok(weekPayState(w) === 'partial' && /partiel/.test(lockBlocker(w, '2026-12-14') 
 ok(lockBlocker(wf, '2026-12-14') === null && /pas finie/.test(lockBlocker(wf, '2026-12-13') ?? ''), 'verrouillage possible après le dimanche, tout versé, tous les jours clôturés');
 const wu = weekSummary('2026-12-07', { ...full, closings });
 ok(/non clôturé/.test(lockBlocker(wu, '2026-12-14') ?? '') || weekPayState(wu) !== 'paid', 'jour non clôturé : pas de verrouillage');
+
+// 1.7.6 : le versement de la semaine paie toujours la semaine PASSÉE (comme TSENA-1)
+ok(lastFinishedWeek('2026-12-14') === '2026-12-07' && lastFinishedWeek('2026-12-15') === '2026-12-07' && lastFinishedWeek('2026-12-21') === '2026-12-14', 'lundi 14/12 ou mardi 15/12 : la dernière semaine terminée est celle du 07/12 au 13/12');
+ok(!weekFinished('2026-12-14', '2026-12-14') && !weekFinished('2026-12-14', '2026-12-16') && weekFinished('2026-12-07', '2026-12-14'), 'semaine du 14/12 pas terminée le 14 ni le 16 ; semaine du 07/12 terminée le 14');
 
 console.log(fail ? `\n${fail} échec(s)` : '\nSemaine de versement 1.7.4 : tout est OK');
 process.exit(fail ? 1 : 0);

@@ -26,6 +26,8 @@ export interface Payout extends BaseRecord {
   /** Semaine payée (lundi, 1.7.5) : un versement fait le lundi 14/12 pour la semaine du 07/12 compte pour la semaine du 07/12.
    *  Absent (anciens versements) : semaine de sa date. */
   week?: string;
+  /** Versé avant la fin de la semaine payée, sur choix explicite et confirmé (1.7.6). */
+  early?: boolean;
   cancelOf?: string; reason?: string;
 }
 
@@ -214,7 +216,7 @@ export async function reopenDay(date: string, reason: string) {
   await audit('cash.reopen', `Réouverture de la caisse du ${fr(date)} · motif : ${why}`, 'high');
 }
 
-export interface PayoutInput { date: string; time: string; amount: number | null; receivedBy: string; handedBy?: string; note: string; from?: 'cash' | 'admin'; week?: string }
+export interface PayoutInput { date: string; time: string; amount: number | null; receivedBy: string; handedBy?: string; note: string; from?: 'cash' | 'admin'; week?: string; early?: boolean }
 export function checkPayout(x: PayoutInput): string | null {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(x.date)) return 'Indiquez la date.';
   if (!/^\d{2}:\d{2}$/.test(x.time)) return 'Indiquez l’heure.';
@@ -229,11 +231,13 @@ export async function addPayout(x: PayoutInput) {
   const from = x.from ?? 'admin';
   const week = x.week ?? mondayOf(x.date);
   assertWeekOpen(week, 'nouveau versement');
+  if (!weekFinished(week) && !x.early) throw new Error(`La semaine du ${fr(week)} au ${fr(addDays(week, 6))} n’est pas terminée : le versement de la semaine se fait pour une semaine terminée (lundi → dimanche). Pour verser quand même, cochez « Verser avant la fin de la semaine ».`);
   if (from === 'cash') assertWeekOpen(x.date, 'versement pris dans la caisse');
   if (from === 'cash' && get<Closing>('closings', closingId(x.date))?.status === 'closed') throw new Error(`La caisse du ${fr(x.date)} est clôturée : un responsable doit d’abord la rouvrir.`);
   const u = currentUser()!;
-  const [p] = await save('payouts', { id: newId(), from, week, date: x.date, time: x.time, at: nowIso(), amount: x.amount!, receivedBy: x.receivedBy.trim(), handedBy: (x.handedBy ?? '').trim() || u.fullName, note: x.note.trim(), byId: u.id, byName: u.fullName });
-  await audit('payout.add', `Versement de ${ar(x.amount!)} le ${fr(x.date)} pour la semaine du ${fr(week)} au ${fr(addDays(week, 6))} remis par ${(x.handedBy ?? '').trim() || u.fullName} à ${x.receivedBy.trim()}`, 'medium');
+  const early = !weekFinished(week);
+  const [p] = await save('payouts', { id: newId(), from, week, ...(early ? { early: true } : {}), date: x.date, time: x.time, at: nowIso(), amount: x.amount!, receivedBy: x.receivedBy.trim(), handedBy: (x.handedBy ?? '').trim() || u.fullName, note: x.note.trim(), byId: u.id, byName: u.fullName });
+  await audit('payout.add', `Versement de ${ar(x.amount!)} le ${fr(x.date)} pour la semaine du ${fr(week)} au ${fr(addDays(week, 6))}${early ? ' (avant la fin de la semaine, confirmé)' : ''} remis par ${(x.handedBy ?? '').trim() || u.fullName} à ${x.receivedBy.trim()}`, 'medium');
   await lockIfPaid(week);
   return p as Payout;
 }
@@ -546,4 +550,50 @@ export function cashDetail(kind: CashDetailKind, date: string, d: CashData, s = 
     case 'unpaid': return mk('Ventes non payées du jour', s.unpaid.map((x) => saleItem(x, 'unpaid')), s.unpaidTotal, 'Reste à encaisser', { intro: 'Pas comptées dans la caisse tant qu’elles ne sont pas encaissées.' });
     case 'otherDays': return mk('Reçu ce jour pour des commandes d’autres jours', s.paidForOtherDays.map((x) => saleItem(x, 'other')), s.paidForOtherDays.reduce((a, x) => a + x.total, 0), 'Total', { intro: 'Compté dans la caisse du jour de chaque commande, pas ici.' });
   }
+}
+
+// ---------- Versement de la semaine = semaine PASSÉE (1.7.6, comme TSENA-1) ----------
+/** La semaine (lundi) est-elle terminée ? Dimanche passé, ou dimanche dont la caisse est déjà clôturée. */
+export function weekFinished(monday: string, today = ymdLocal()) {
+  const sun = addDays(mondayOf(monday), 6);
+  return sun < today || (sun === today && get<Closing>('closings', closingId(sun))?.status === 'closed');
+}
+/** Semaines terminées pas encore entièrement versées (les 12 dernières), la plus récente en premier. */
+export function unpaidWeeks(d: CashData, today = ymdLocal()): { monday: string; remaining: number; paid: number }[] {
+  const out: { monday: string; remaining: number; paid: number }[] = [];
+  let mon = mondayOf(today);
+  if (!weekFinished(mon, today)) mon = addDays(mon, -7);
+  for (let i = 0; i < 12; i++, mon = addDays(mon, -7)) {
+    if (weekLockRecord(mon)?.status === 'locked') continue;
+    const w = weekSummary(mon, d);
+    if (w.remaining > 0) out.push({ monday: mon, remaining: w.remaining, paid: w.paid });
+  }
+  return out;
+}
+/** Dernière semaine terminée (lundi). */
+export const lastFinishedWeek = (today = ymdLocal()) => { const m = mondayOf(today); return weekFinished(m, today) ? m : addDays(m, -7); };
+/** Semaine proposée par défaut pour un versement : la dernière semaine terminée non encore versée, sinon la dernière terminée. */
+export const defaultPayWeek = (d: CashData, today = ymdLocal()) => unpaidWeeks(d, today)[0]?.monday ?? lastFinishedWeek(today);
+
+/**
+ * Correction des versements 1.7.4 (sans semaine) : un versement au grand patron fait un lundi (ou plus tard dans la semaine)
+ * paie la semaine PASSÉE. On le rattache à la semaine des opérations, sans le supprimer ; la date et l'heure réelles restent.
+ * Un versement fait un dimanche reste dans sa semaine (semaine en train de finir). Noté au journal.
+ */
+export async function fixLegacyPayoutWeeks() {
+  if (!can(currentUser(), perm('payouts', 'add'))) return 0;
+  const list = all<Payout>('payouts');
+  const cancelled = new Set(list.filter((x) => x.cancelOf).map((x) => x.cancelOf));
+  let n = 0;
+  for (const p of list) {
+    if (p.cancelOf || cancelled.has(p.id) || p.week || p.from !== 'admin' || p.early) continue;
+    if (new Date(p.date + 'T12:00:00').getDay() === 0) continue;
+    const from = mondayOf(p.date), to = addDays(from, -7);
+    if (weekLockRecord(from)?.status === 'locked' || weekLockRecord(to)?.status === 'locked') continue;
+    await save('payouts', { id: p.id, week: to } as Partial<Payout>);
+    await audit('payout.week', `Correction automatique (1.7.6) : versement de ${ar(p.amount)} saisi le ${fr(p.date)} à ${p.time} rattaché à la semaine des opérations du ${fr(to)} au ${fr(addDays(to, 6))} (avant : semaine du ${fr(from)}, jour de la saisie). Le versement de la semaine paie toujours la semaine passée.`, 'medium');
+    await lockIfPaid(to);
+    n++;
+  }
+  return n;
 }
