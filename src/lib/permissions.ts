@@ -41,6 +41,7 @@ export const SPECIAL = [
   { key: 'system.reset', label: 'Réinitialiser le logiciel (Super Administrateur)' },
   { key: 'finance.dayProfit', label: 'Voir le bénéfice du jour (provisoire) sur l’Accueil, la Caisse du jour et le rapport WhatsApp' },
   { key: 'finance.margin', label: 'Voir le Résultat par menu (marge par plat)' },
+  { key: 'expenses.category', label: 'Créer une catégorie de dépense depuis la saisie d’un achat (du jour ou de la semaine ; « du mois » réservé à l’administration)' },
   { key: 'expenses.monthly', label: 'Voir et saisir les charges du mois (salaires, loyer, JIRAMA, téléphone…), les versements et apports en détail dans la caisse' },
   { key: 'audit.all', label: 'Voir tout le journal d’activité (sinon : seulement la caisse et les ventes du jour)' },
 ] as const;
@@ -67,13 +68,15 @@ export interface RoleSeed { id: string; name: string; description: string; permi
 /** Droits ajoutés après coup : donnés une seule fois aux rôles existants qui peuvent vendre (l'administrateur peut ensuite les retirer). */
 export const PERM_SEEDS = ['sales.price', 'sales.pay'];
 /** Nouveaux droits donnés une seule fois au rôle Administrateur (il peut ensuite les attribuer à d'autres rôles). */
-export const ADMIN_SEEDS = ['cash.contribution', 'finance.dayProfit', 'finance.margin', 'expenses.monthly', 'audit.all'];
+export const ADMIN_SEEDS = ['cash.contribution', 'finance.dayProfit', 'finance.margin', 'expenses.monthly', 'audit.all', 'expenses.category'];
+/** Nouveaux droits donnés une seule fois au rôle Gérante (1.7.8) ; l'administration peut ensuite les retirer. */
+export const MANAGER_SEEDS = ['expenses.category'];
 
 /** Droits de départ de la Gérante (1.7.2) : ni versements, ni apports, ni rapports, ni paramètres, ni charges du mois. */
 export const GERANTE_PERMS = [
   ...some('sales', 'view', 'add', 'validate', 'print'), ...some('dayMenu', 'view', 'add', 'edit'), ...some('menus', 'view'),
   ...some('expenses', 'view', 'add', 'print'), ...some('cash', 'view', 'add', 'validate', 'print'),
-  ...some('dashboard', 'view'), ...some('audit', 'view'), ...some('sync', 'view'), 'sales.all', 'sales.pay', 'sales.price', 'finance.dayProfit',
+  ...some('dashboard', 'view'), ...some('audit', 'view'), ...some('sync', 'view'), 'sales.all', 'sales.pay', 'sales.price', 'finance.dayProfit', 'expenses.category',
 ];
 /** Mise à jour 1.7.2 des rôles de départ déjà installés (une seule fois). */
 export const RIGHTS_172 = 'rights-1.7.2';
@@ -102,7 +105,7 @@ export const DEFAULT_ROLES: RoleSeed[] = [
       ...every('sales'), ...every('dayMenu'), ...every('menus'), ...every('expenses'), ...every('cash'), ...every('payouts'),
       ...every('reports'), ...every('dashboard'), ...every('users'), ...some('company', 'view', 'edit'),
       ...some('backup', 'view', 'add', 'export'), ...some('audit', 'view', 'print', 'export'), ...some('sync', 'view'),
-      'sales.all', 'sales.pay', 'sales.price', 'cash.reopen', 'cash.contribution', ...FINANCE_PERMS,
+      'sales.all', 'sales.pay', 'sales.price', 'cash.reopen', 'cash.contribution', 'expenses.category', ...FINANCE_PERMS,
     ],
   },
   {

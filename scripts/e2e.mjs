@@ -3427,6 +3427,88 @@ try {
     await p.evaluate(async () => { await window.__resto1.save('users', { id: 'u175-adm', active: false }); });
     await A.ctx.close();
   }
+  // ---------- 44. Créer une catégorie depuis la saisie d'un achat (1.7.8) ----------
+  {
+    let A = await open(); p = A.p;
+    await p.goto(URL_);
+    await p.waitForFunction(() => !!window.__resto1, null, { timeout: 15000 });
+    await p.getByRole('button', { name: 'Se connecter' }).or(p.locator('main h1, main h2')).first().waitFor();
+    await p.waitForTimeout(800);
+    await p.evaluate(async () => { const R = window.__resto1; const h = await R.hashSecret('Categorie-2026x'); const t = new Date().toISOString();
+      await R.save('users', [{ id: 'u178-ger', username: 'hanta.gerante', fullName: 'Hanta Gérante', roleId: 'role-gerante', active: true, passwordHash: h, mustChangePassword: false, passwordChangedAt: t },
+        { id: 'u178-ven', username: 'soa.vendeuse', fullName: 'Soa Vendeuse', roleId: 'role-vendeur', active: true, passwordHash: h, mustChangePassword: false, passwordChangedAt: t }]); });
+    // Rôle Gérante déjà installé (version précédente) : le nouveau droit lui est donné une fois, au démarrage
+    await p.evaluate(async () => { const R = window.__resto1; const g = R.get('roles', 'role-gerante'); await R.save('roles', { id: g.id, permissions: g.permissions.filter((x) => x !== 'expenses.category'), permSeeds: (g.permSeeds ?? []).filter((x) => x !== 'expenses.category') }); });
+    await p.reload();
+    await p.waitForFunction(() => window.__resto1?.get('roles', 'role-gerante')?.permissions.includes('expenses.category'), null, { timeout: 15000 }).catch(() => {});
+    ok(await p.evaluate(() => window.__resto1.get('roles', 'role-gerante').permissions.includes('expenses.category')), 'mise à jour : droit « Créer une catégorie de dépense » donné à la Gérante déjà installée');
+    await p.getByRole('button', { name: 'Se connecter' }).or(p.locator('main h1, main h2')).first().waitFor();
+    await loginAs('hanta.gerante', 'Categorie-2026x');
+    await p.getByRole('heading', { name: 'Bonjour Hanta' }).waitFor();
+    await p.goto(URL_ + '#/depenses');
+    await p.getByRole('button', { name: 'Nouvelle dépense' }).click();
+    let dlg = p.getByRole('dialog', { name: 'Nouvelle dépense' });
+    await dlg.getByLabel('Description').fill('Oranges pour les jus (test 1.7.8)');
+    await dlg.getByLabel('Prix unitaire (Ar)').fill('12 000');
+    await dlg.getByLabel('Catégorie').selectOption({ label: '+ Nouvelle catégorie…' });
+    const nc = dlg.getByTestId('new-category');
+    await nc.waitFor();
+    ok(await nc.getByRole('radio', { name: 'Du mois' }).count() === 0 && await nc.getByRole('radio', { name: 'De la semaine' }).count() === 1, 'Gérante : seulement « Du jour » ou « De la semaine » (jamais « Du mois »)');
+    await nc.getByLabel('Nom de la nouvelle catégorie').fill('LEGUMES et bredes');
+    await nc.getByTestId('new-cat-similar').waitFor();
+    ok(N(await nc.getByTestId('new-cat-similar').innerText()).includes('existe déjà') && await nc.getByTestId('new-cat-create').isDisabled(), 'doublon sans majuscules ni accents : « Légumes et brèdes » proposée, création bloquée');
+    await nc.getByLabel('Nom de la nouvelle catégorie').fill('Poison');
+    await nc.getByTestId('new-cat-similar').waitFor();
+    ok(N(await nc.getByTestId('new-cat-similar').innerText()).includes('Utiliser « Poisson »') && N(await nc.getByTestId('new-cat-create').innerText()).includes('Créer quand même'), 'nom qui ressemble : « Poisson » proposée (ou « Créer quand même »)');
+    await nc.getByLabel('Nom de la nouvelle catégorie').fill('Fruits pour les jus 178');
+    await nc.getByRole('radio', { name: 'De la semaine' }).click();
+    ok(N(await nc.getByTestId('new-cat-similar').innerText()).includes('Utiliser « Fruits pour les jus »') && await nc.getByTestId('new-cat-create').isEnabled(), 'nom proche d’une catégorie existante (« Fruits pour les jus », créée plus haut) : proposée, création encore possible');
+    await shot(p, '178-nouvelle-categorie');
+    await nc.getByTestId('new-cat-create').click();
+    await nc.waitFor({ state: 'detached' });
+    const selLabel = await dlg.getByLabel('Catégorie').evaluate((el) => el.options[el.selectedIndex].text);
+    ok(selLabel === 'Fruits pour les jus 178', 'catégorie créée et sélectionnée automatiquement');
+    ok(await dlg.getByLabel('Description').inputValue() === 'Oranges pour les jus (test 1.7.8)' && N(await dlg.getByLabel('Prix unitaire (Ar)').inputValue()) === '12 000', 'saisie de la dépense conservée (description, prix)');
+    ok(await dlg.getByRole('radio', { name: 'De la semaine' }).last().isChecked(), 'imputation par défaut de la nouvelle catégorie appliquée (de la semaine)');
+    await shot(p, '178-categorie-choisie');
+    await dlg.getByRole('button', { name: 'Enregistrer', exact: true }).click();
+    await dlg.waitFor({ state: 'detached' });
+    const c178 = await p.evaluate(() => { const R = window.__resto1; const c = R.all('expenseCategories').find((x) => x.name === 'Fruits pour les jus 178'); const e = R.all('expenses').find((x) => x.description === 'Oranges pour les jus (test 1.7.8)'); const a = R.all('audit').find((x) => x.action === 'expense.category' && x.details.includes('Fruits pour les jus 178')); return { c, e, a }; });
+    ok(c178.c?.imputation === 'week' && c178.c?.createdByName === 'Hanta Gérante' && c178.e?.categoryId === c178.c?.id && c178.e?.imputation === 'week', 'catégorie enregistrée (synchronisée) avec son auteur ; dépense enregistrée dans cette catégorie');
+    ok(c178.a?.userName === 'Hanta Gérante' && c178.a.details.includes('créée depuis la saisie'), 'création notée au journal');
+    // Vendeuse sans le droit : pas de « + Nouvelle catégorie… »
+    await loginAs('soa.vendeuse', 'Categorie-2026x');
+    await p.getByRole('heading', { name: 'Bonjour Soa' }).waitFor();
+    await p.goto(URL_ + '#/depenses');
+    await p.getByRole('button', { name: 'Nouvelle dépense' }).click();
+    dlg = p.getByRole('dialog', { name: 'Nouvelle dépense' });
+    ok(await dlg.getByLabel('Catégorie').locator('option', { hasText: 'Nouvelle catégorie' }).count() === 0, 'Vendeuse sans le droit : pas de création de catégorie');
+    await p.keyboard.press('Escape');
+    // Administrateur : renommer puis fusionner la catégorie créée par la Gérante, sans toucher aux dépenses
+    await loginAs('patron', 'Nouveau2026');
+    await p.getByRole('heading', { name: 'Bonjour Rado' }).waitFor();
+    await p.goto(URL_ + '#/depenses');
+    await p.getByRole('tab', { name: 'Catégories' }).click();
+    const row = p.locator('.list-item', { hasText: 'Fruits pour les jus 178' });
+    ok(N(await row.innerText()).includes('Créée par Hanta Gérante'), 'Administrateur : on voit qui a créé la catégorie');
+    await row.getByRole('button', { name: 'Modifier' }).click();
+    let sh = p.getByRole('dialog', { name: 'Modifier la catégorie' });
+    await sh.getByLabel('Nom de la catégorie').fill('Fruits (jus) 178');
+    await sh.getByRole('button', { name: 'Enregistrer' }).click();
+    await sh.waitFor({ state: 'detached' });
+    await p.locator('.list-item', { hasText: 'Fruits (jus) 178' }).getByRole('button', { name: 'Modifier' }).click();
+    sh = p.getByRole('dialog', { name: 'Modifier la catégorie' });
+    await sh.getByTestId('cat-merge').getByLabel('Remplacée par').selectOption({ label: 'Boissons et ingrédients des jus' });
+    await sh.getByTestId('cat-merge-save').click();
+    await sh.waitFor({ state: 'detached' });
+    const mg = await p.evaluate((id) => { const R = window.__resto1; return { c: R.get('expenseCategories', id), e: R.all('expenses').find((x) => x.description === 'Oranges pour les jus (test 1.7.8)'), a: R.all('audit').some((x) => x.action === 'expense.category' && x.details.includes('fusionnée')) }; }, c178.c.id);
+    ok(mg.c.name === 'Fruits (jus) 178' && mg.c.active === false && mg.c.mergedInto === 'cat-boissons' && mg.a, 'renommée puis fusionnée dans « Boissons et ingrédients des jus » (désactivée, journal)');
+    ok(mg.e.categoryName === 'Fruits pour les jus 178' && mg.e.categoryId === c178.c.id, 'dépense déjà saisie inchangée');
+    await p.locator('.list-item', { hasText: 'Fruits (jus) 178' }).scrollIntoViewIfNeeded();
+    await shot(p, '178-admin-fusion');
+    await p.evaluate(async () => { await window.__resto1.save('users', [{ id: 'u178-ger', active: false }, { id: 'u178-ven', active: false }]); });
+    await A.ctx.close();
+  }
 } catch (e) {
   console.log('FAIL ' + (e?.message ?? e)); fail++;
 } finally {

@@ -4,6 +4,13 @@ export interface Release { version: string; date: string; items: string[] }
 
 export const CHANGELOG: Release[] = [
   {
+    version: '1.7.8', date: '2026-12-14', items: [
+      'Achats et dépenses : « + Nouvelle catégorie… » dans le champ Catégorie. On crée la catégorie sur place (nom, Dépense ou Recette, du jour ou de la semaine) ; elle est choisie aussitôt et la saisie continue sans rien perdre.',
+      'Doublons évités : le nom est comparé sans majuscules ni accents, et une catégorie qui ressemble est proposée. La Gérante ne crée que des catégories du jour ou de la semaine ; « du mois » reste à l’administration.',
+      'Nouveau droit « Créer une catégorie de dépense » (Rôles), actif pour la Gérante. L’Administrateur peut renommer, fusionner ou désactiver une catégorie créée par la Gérante ; les achats déjà saisis ne changent pas. Création notée au journal.',
+    ],
+  },
+  {
     version: '1.7.7', date: '2026-12-14', items: [
       'Versement de la semaine simplifié : plus de champs « Reçu par » ni « Remis par » (c’est toujours l’Administrateur qui verse au grand patron), ni dans la saisie ni dans le rapport WhatsApp. Le journal note qui a saisi le versement ; l’historique l’affiche discrètement. Les anciens versements ne changent pas.',
     ],

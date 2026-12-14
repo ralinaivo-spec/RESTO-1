@@ -9,6 +9,7 @@ import { summaryDoc } from '../lib/print';
 import {
   addExpense, cancelExpense, changePaidBy, canPayAsAdmin, paidShort, visibleExpenses, cancelledIds, IMPUTATIONS, PAID_BY, RECEIVED_BY, saveCategory, saveDishGroup, totals, makeImputer,
   type Category, type DishGroup, type Expense, type ExpenseInput, type Flow, type Imputation, type PaidBy,
+  canCreateCategory, createCategory, mergeCategory, similarCategories, normCat,
 } from '../lib/expenses';
 import type { MenuItem, MenuType } from '../lib/menus';
 import type { Sale } from '../lib/sales';
@@ -140,6 +141,7 @@ function ExpenseForm({ flow: initialFlow, defaultDate, onClose }: { flow: Flow; 
   const menuItems = useTable<MenuItem>('menuItems').filter((i) => i.active).sort((a, b) => a.order - b.order || a.name.localeCompare(b.name, 'fr'));
   const groups = useTable<DishGroup>('dishGroups').filter((g) => g.active).sort((a, b) => a.name.localeCompare(b.name, 'fr'));
   const [destSel, setDestSel] = useState('');
+  const [newCat, setNewCat] = useState(false);
   const empty = (flow: Flow): ExpenseInput => ({ flow, date: defaultDate, time: nowTime(), categoryId: '', destination: '', destItem: '', description: '', qty: 1, unit: 'pièce', unitPrice: null, imputation: 'day', paidBy: 'cash' });
   const [x, setX] = useState<ExpenseInput>(empty(initialFlow));
   const [qtyTxt, setQtyTxt] = useState('1');
@@ -161,8 +163,10 @@ function ExpenseForm({ flow: initialFlow, defaultDate, onClose }: { flow: Flow; 
           <TextInput label="Date" type="date" value={x.date} onChange={(e) => set({ date: e.target.value })} required />
           <TextInput label="Heure" type="time" value={x.time} onChange={(e) => set({ time: e.target.value })} required />
         </div>
-        <Select label="Catégorie" value={x.categoryId} required onChange={(e) => { const cc = mine.find((y) => y.id === e.target.value); set({ categoryId: e.target.value, imputation: cc?.imputation ?? x.imputation }); }}
-          options={[{ value: '', label: 'Choisir…' }, ...mine.map((y) => ({ value: y.id, label: y.name }))]} />
+        <Select label="Catégorie" value={newCat ? '__new' : x.categoryId} required onChange={(e) => { if (e.target.value === '__new') { setNewCat(true); return; } setNewCat(false); const cc = mine.find((y) => y.id === e.target.value); set({ categoryId: e.target.value, imputation: cc?.imputation ?? x.imputation }); }}
+          options={[{ value: '', label: 'Choisir…' }, ...mine.map((y) => ({ value: y.id, label: y.name })), ...(canCreateCategory() ? [{ value: '__new', label: '+ Nouvelle catégorie…' }] : [])]} />
+        {newCat && <NewCategoryInline flow={x.flow} monthly={monthly} onCancel={() => setNewCat(false)}
+          onPicked={(cc) => { setNewCat(false); setX((p) => ({ ...p, flow: cc.flow, categoryId: cc.id, imputation: cc.flow === 'expense' ? cc.imputation : p.imputation, ...(cc.flow !== p.flow ? { paidBy: 'cash' as PaidBy } : {}) })); }} />}
         {x.flow === 'expense' && <DestinationField types={menuTypes} items={menuItems} groups={groups} value={destSel} picked={x.destItems ?? []} groupName={x.destGroup ?? ''}
           onChange={(v) => {
             setDestSel(v);
@@ -289,7 +293,8 @@ function Categories() {
         {list.length === 0 && <div className="empty">Aucune catégorie.</div>}
         {list.map((x) => (
           <div key={x.id} className={`list-item static ${x.active ? '' : 'off'}`}>
-            <div className="li-main"><div className="li-title">{x.name} {!x.active && <Badge kind="err">Désactivée</Badge>}</div></div>
+            <div className="li-main"><div className="li-title">{x.name} {x.mergedInto ? <Badge kind="err">Fusionnée</Badge> : !x.active && <Badge kind="err">Désactivée</Badge>}</div>
+              {(x.createdByName || x.mergedInto) && <div className="li-sub" data-testid="cat-origin">{x.createdByName ? `Créée par ${x.createdByName} en saisissant un achat` : ''}{x.mergedInto ? `${x.createdByName ? ' · ' : ''}fusionnée dans « ${cats.find((y) => y.id === x.mergedInto)?.name ?? '?'} »` : ''}</div>}</div>
             {editable && <button className="btn btn-ghost btn-sm" onClick={() => setEdit(x)}>Modifier</button>}
           </div>
         ))}
@@ -306,12 +311,45 @@ function Categories() {
         {monthly && section('Charges du mois', group('expense', 'month'))}
         {section('Recettes diverses', group('income'))}
       </div>
-      {edit && <CategoryForm cat={edit === 'new' ? undefined : edit} monthly={monthly} onClose={() => setEdit(null)} />}
+      {edit && <CategoryForm cat={edit === 'new' ? undefined : edit} monthly={monthly} others={cats} onClose={() => setEdit(null)} />}
     </div>
   );
 }
 
-function CategoryForm({ cat, monthly, onClose }: { cat?: Category; monthly: boolean; onClose: () => void }) {
+/** Création d'une catégorie sur place, sans quitter la saisie de l'achat (1.7.8). */
+function NewCategoryInline({ flow: flow0, monthly, onPicked, onCancel }: { flow: Flow; monthly: boolean; onPicked: (c: Category) => void; onCancel: () => void }) {
+  const all = useTable<Category>('expenseCategories');
+  const [name, setName] = useState('');
+  const [flow, setFlow] = useState<Flow>(flow0);
+  const [imp, setImp] = useState<Imputation>('day');
+  const a = useAction();
+  const similar = useMemo(() => similarCategories(name, flow, all).slice(0, 4), [name, flow, all]);
+  const exact = similar.find((c) => normCat(c.name) === normCat(name));
+  const create = () => a.run(async () => { const c = await createCategory({ name, flow, imputation: imp }); toast(`Catégorie « ${c.name} » créée et choisie`); onPicked(c); });
+  const use = (c: Category) => { const into = c.mergedInto ? all.find((y) => y.id === c.mergedInto) : undefined; const pick = into?.active ? into : c; if (!pick.active) return; onPicked(pick); };
+  return (
+    <div className="card-sub stack-s new-cat" data-testid="new-category" role="group" aria-label="Nouvelle catégorie">
+      <strong>Nouvelle catégorie</strong>
+      <TextInput label="Nom de la nouvelle catégorie" value={name} autoFocus onChange={(e) => setName(e.target.value)} placeholder="Ex. : Fruits pour les jus"
+        onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); if (name.trim() && !exact) create(); } }} />
+      <Segmented label="Type de catégorie" value={flow} onChange={setFlow} options={[{ value: 'expense', label: 'Dépense' }, { value: 'income', label: 'Recette' }]} />
+      {flow === 'expense' && <Segmented label="Imputation par défaut" value={imp} onChange={setImp} options={IMPUTATIONS.filter((i) => monthly || i.value !== 'month').map((i) => ({ value: i.value, label: i.label }))} />}
+      {flow === 'expense' && !monthly && <span className="field-hint">Du jour ou de la semaine. Les charges du mois (salaires, loyer, JIRAMA…) sont créées par l’Administrateur.</span>}
+      {similar.length > 0 && <Notice kind={exact ? 'warn' : 'info'}><span data-testid="new-cat-similar">{exact ? 'Cette catégorie existe déjà :' : 'Une catégorie qui ressemble existe déjà :'}{' '}
+        {similar.map((c) => <button key={c.id} type="button" className="chip" data-testid="new-cat-use" disabled={!c.active && !c.mergedInto} onClick={() => use(c)}>Utiliser « {c.name} »{!c.active && !c.mergedInto ? ' (désactivée)' : ''}</button>)}</span></Notice>}
+      {a.error && <div className="field-error" role="alert">{a.error}</div>}
+      <div className="row-end">
+        <button type="button" className="btn btn-ghost btn-sm" onClick={onCancel}>Annuler</button>
+        <button type="button" className="btn btn-primary btn-sm" data-testid="new-cat-create" disabled={a.busy || !name.trim() || !!exact} onClick={create}>{similar.length ? 'Créer quand même' : 'Créer'} « {name.trim() || '…'} »</button>
+      </div>
+    </div>
+  );
+}
+
+function CategoryForm({ cat, monthly, others, onClose }: { cat?: Category; monthly: boolean; others: Category[]; onClose: () => void }) {
+  const [into, setInto] = useState('');
+  const m = useAction();
+  const targets = cat ? others.filter((y) => y.id !== cat.id && y.flow === cat.flow && y.active) : [];
   const [name, setName] = useState(cat?.name ?? '');
   const [flow, setFlow] = useState<Flow>(cat?.flow ?? 'expense');
   const [imp, setImp] = useState<Imputation>(cat?.imputation ?? 'day');
@@ -324,6 +362,11 @@ function CategoryForm({ cat, monthly, onClose }: { cat?: Category; monthly: bool
         <Segmented label="Type" value={flow} onChange={setFlow} options={[{ value: 'expense', label: 'Dépense' }, { value: 'income', label: 'Recette diverse' }]} />
         {flow === 'expense' && <><strong>Imputation proposée</strong><Segmented label="Imputation proposée" value={imp} onChange={setImp} options={IMPUTATIONS.filter((i) => monthly || i.value !== 'month').map((i) => ({ value: i.value, label: i.label }))} /></>}
         {cat && <Toggle label="Catégorie active" checked={active} onChange={setActive} hint="Une catégorie désactivée n’est plus proposée, mais l’historique est conservé." />}
+        {cat && cat.active && targets.length > 0 && <div className="card-sub stack-s" data-testid="cat-merge"><strong>Fusionner dans une autre catégorie</strong>
+          <span className="field-hint">Par exemple une catégorie créée en double par la Gérante. Elle ne sera plus proposée ; les achats déjà saisis gardent leur nom et ne changent pas.</span>
+          <Select label="Remplacée par" value={into} onChange={(e) => setInto(e.target.value)} options={[{ value: '', label: 'Choisir…' }, ...targets.map((y) => ({ value: y.id, label: y.name }))]} />
+          {m.error && <div className="field-error" role="alert">{m.error}</div>}
+          <div className="row-end"><button type="button" className="btn btn-ghost btn-sm" data-testid="cat-merge-save" disabled={!into || m.busy} onClick={() => m.run(async () => { await mergeCategory(cat.id, into); toast('Catégories fusionnées'); onClose(); })}>Fusionner</button></div></div>}
         {a.error && <div className="field-error" role="alert">{a.error}</div>}
         <div className="row-end"><button type="button" className="btn btn-ghost" onClick={onClose}>Annuler</button><button className="btn btn-primary" disabled={a.busy}>Enregistrer</button></div>
       </form>

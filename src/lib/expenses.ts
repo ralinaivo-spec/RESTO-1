@@ -31,7 +31,13 @@ export const paidShort = (p: string) => PAID_SHORT[p as PaidBy] ?? p;
 /** Seuls l'Administrateur et le Super Administrateur (droit Versements) paient avec l'argent remis par la Gérante. */
 export const canPayAsAdmin = (u = currentUser()) => can(u, perm('payouts', 'view'));
 
-export interface Category extends BaseRecord { name: string; flow: Flow; imputation: Imputation; active: boolean; order: number }
+export interface Category extends BaseRecord {
+  name: string; flow: Flow; imputation: Imputation; active: boolean; order: number;
+  /** Créée depuis la saisie d'un achat (1.7.8) : par qui. */
+  createdById?: string; createdByName?: string;
+  /** Fusionnée dans une autre catégorie (désactivée ; les dépenses déjà saisies gardent leur nom). */
+  mergedInto?: string;
+}
 export interface Expense extends BaseRecord {
   flow: Flow; date: string; time: string; at: string;
   categoryId: string; categoryName: string;
@@ -282,10 +288,68 @@ export async function saveCategory(c: { id?: string; name: string; flow: Flow; i
   const name = c.name.replace(/\s+/g, ' ').trim();
   if (!name) throw new Error('Le nom est obligatoire.');
   const list = all<Category>('expenseCategories');
-  if (list.some((x) => x.id !== c.id && x.flow === c.flow && x.name.toLowerCase() === name.toLowerCase())) throw new Error('Cette catégorie existe déjà.');
+  if (list.some((x) => x.id !== c.id && x.flow === c.flow && normCat(x.name) === normCat(name))) throw new Error('Cette catégorie existe déjà (même nom, sans tenir compte des majuscules et accents).');
   const before = c.id ? get<Category>('expenseCategories', c.id) : undefined;
-  await save('expenseCategories', { id: c.id ?? newId(), name, flow: c.flow, imputation: c.imputation, active: c.active ?? true, order: before?.order ?? list.length + 1 });
+  await save('expenseCategories', { id: c.id ?? newId(), name, flow: c.flow, imputation: c.imputation, active: c.active ?? true, order: before?.order ?? list.length + 1, ...(c.active !== false && before?.mergedInto ? { mergedInto: undefined } : {}) } as Partial<Category>);
   await audit('expense.category', before ? `Catégorie modifiée : ${before.name}${before.name !== name ? ' → ' + name : ''}` : `Catégorie ajoutée : ${name}`, 'low');
+}
+
+// ---------- Créer une catégorie depuis la saisie d'un achat (1.7.8) ----------
+/** Nom comparable : sans majuscules, accents ni ponctuation. */
+export const normCat = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+function lev(a: string, b: string) {
+  const d = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) { let prev = d[0]; d[0] = i; for (let j = 1; j <= b.length; j++) { const t = d[j]; d[j] = Math.min(d[j] + 1, d[j - 1] + 1, prev + (a[i - 1] === b[j - 1] ? 0 : 1)); prev = t; } }
+  return d[b.length];
+}
+const sing = (w: string) => w.replace(/(s|x)$/, '');
+/** Catégories du même type dont le nom ressemble (identique sans accents/majuscules, contenu l'un dans l'autre, ou 1-2 lettres d'écart). */
+export function similarCategories(name: string, flow: Flow, list = all<Category>('expenseCategories')): Category[] {
+  const n = normCat(name); if (n.length < 2) return [];
+  const ns = n.split(' ').map(sing).join(' ');
+  const score = (c: Category) => {
+    const m = normCat(c.name), ms = m.split(' ').map(sing).join(' ');
+    if (m === n || ms === ns) return 0;
+    if (n.length >= 4 && (m.includes(n) || n.includes(m) || ms.includes(ns) || ns.includes(ms))) return 1;
+    if (n.length >= 5 && lev(ns, ms) <= (n.length >= 9 ? 2 : 1)) return 2;
+    if (n.length >= 4 && m.split(' ').some((w) => w.length >= 4 && ns.split(' ').includes(sing(w)))) return 3;
+    return 9;
+  };
+  return list.filter((c) => c.flow === flow && !c.mergedInto).map((c) => [c, score(c)] as const).filter(([, s]) => s < 9).sort((a, b) => a[1] - b[1]).map(([c]) => c);
+}
+export const canCreateCategory = (u = currentUser()) => can(u, 'expenses.category') || can(u, perm('expenses', 'edit'));
+/**
+ * Création rapide depuis le champ Catégorie. Gérante et Vendeurs : catégories « du jour » ou « de la semaine » seulement ;
+ * l'administration (droit charges du mois) peut tout créer. Doublon refusé (sans majuscules ni accents). Noté au journal.
+ */
+export async function createCategory(c: { name: string; flow: Flow; imputation: Imputation }): Promise<Category> {
+  const u = currentUser();
+  if (!canCreateCategory(u)) throw new Error('Vous n’avez pas le droit de créer une catégorie de dépense.');
+  const name = c.name.replace(/\s+/g, ' ').trim();
+  if (normCat(name).length < 2) throw new Error('Donnez un nom à la catégorie (au moins 2 lettres).');
+  if (name.length > 60) throw new Error('Nom trop long (60 caractères au plus).');
+  const imputation: Imputation = c.flow === 'income' ? 'day' : c.imputation;
+  if (imputation === 'month' && !can(u, 'expenses.monthly')) throw new Error('Les catégories « du mois » (salaires, loyer, JIRAMA…) sont réservées à l’administration : choisissez « du jour » ou « de la semaine ».');
+  const list = all<Category>('expenseCategories');
+  const same = list.find((x) => x.flow === c.flow && normCat(x.name) === normCat(name));
+  if (same) {
+    const into = same.mergedInto ? get<Category>('expenseCategories', same.mergedInto) : undefined;
+    throw new Error(same.active ? `La catégorie « ${same.name} » existe déjà : choisissez-la dans la liste.` : into?.active ? `« ${same.name} » a été fusionnée dans « ${into.name} » : choisissez « ${into.name} ».` : `La catégorie « ${same.name} » existe mais est désactivée : demandez à l’Administrateur de la réactiver.`);
+  }
+  const [saved] = await save('expenseCategories', { id: newId(), name, flow: c.flow, imputation, active: true, order: list.length + 1, createdById: u?.id, createdByName: u?.fullName });
+  await audit('expense.category', `Catégorie créée depuis la saisie d’un achat : ${name} (${c.flow === 'income' ? 'Recette' : 'Dépense'}${c.flow === 'expense' ? `, ${IMPUTATIONS.find((i) => i.value === imputation)?.label ?? imputation}` : ''})`, 'low');
+  return saved as Category;
+}
+/** Fusionner une catégorie dans une autre (administration) : elle est désactivée ; les dépenses déjà saisies ne changent pas. */
+export async function mergeCategory(fromId: string, intoId: string) {
+  need(perm('expenses', 'edit'), 'fusionner des catégories');
+  const from = get<Category>('expenseCategories', fromId), into = get<Category>('expenseCategories', intoId);
+  if (!from || !into || from.id === into.id) throw new Error('Choisissez la catégorie qui la remplace.');
+  if (from.flow !== into.flow) throw new Error('On ne peut fusionner qu’entre catégories du même type (dépense ou recette).');
+  if (!into.active) throw new Error(`« ${into.name} » est désactivée.`);
+  await save('expenseCategories', { id: from.id, active: false, mergedInto: into.id } as Partial<Category>);
+  const n = all<Expense>('expenses').filter((e) => e.categoryId === from.id).length;
+  await audit('expense.category', `Catégorie fusionnée : ${from.name} → ${into.name} (${n} saisie${n > 1 ? 's' : ''} déjà faite${n > 1 ? 's' : ''} inchangée${n > 1 ? 's' : ''})`, 'medium');
 }
 
 // ---------- Groupes de plats réutilisables (ex. « Plats au porc ») ----------

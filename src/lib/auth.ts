@@ -2,7 +2,7 @@
 // Aucun mot de passe universel : le Super Administrateur est créé au premier lancement avec SON mot de passe.
 import { all, get, getMeta, newId, nowIso, save, setMeta, setWriter, useMeta, useTable, type BaseRecord } from './db';
 import { hashSecret, verifySecret } from './crypto';
-import { ADMIN_ROLE, ADMIN_SEEDS, DEFAULT_ROLES, GERANTE_DROP, MANAGER_ROLE, PERM_SEEDS, RIGHTS_172, SELLER_ROLE, SUPERADMIN_ROLE, WAITER_ROLE, effectivePermissions, rights172Extra } from './permissions';
+import { MANAGER_SEEDS, ADMIN_ROLE, ADMIN_SEEDS, DEFAULT_ROLES, GERANTE_DROP, MANAGER_ROLE, PERM_SEEDS, RIGHTS_172, SELLER_ROLE, SUPERADMIN_ROLE, WAITER_ROLE, effectivePermissions, rights172Extra } from './permissions';
 import { DEFAULT_COMPANY, saveCompany } from './settings';
 
 export interface User extends BaseRecord {
@@ -56,6 +56,12 @@ export async function seedRoles() {
   if (adm && admTodo.length) {
     const add = admTodo.filter((p) => !adm.permissions.includes(p));
     await save('roles', { id: adm.id, permSeeds: [...(adm.permSeeds ?? []), ...admTodo], ...(add.length ? { permissions: [...adm.permissions, ...add].sort() } : {}) });
+  }
+  const ger = get<Role>('roles', MANAGER_ROLE);
+  const gerTodo = ger ? MANAGER_SEEDS.filter((p) => !ger.permSeeds?.includes(p)) : [];
+  if (ger && gerTodo.length) {
+    const add = gerTodo.filter((p) => !ger.permissions.includes(p));
+    await save('roles', { id: ger.id, permSeeds: [...(ger.permSeeds ?? []), ...gerTodo], ...(add.length ? { permissions: [...ger.permissions, ...add].sort() } : {}) });
   }
 }
 /**
