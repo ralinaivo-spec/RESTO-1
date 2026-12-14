@@ -43,14 +43,14 @@ ok(openingOf('2026-12-10', closings).from === 'none' && openingOf('2026-12-10', 
 const w = weekSummary('2026-12-10', data);
 ok(w.range.from === '2026-12-07' && w.range.to === '2026-12-13', 'semaine du lundi au dimanche');
 ok(w.sales === 300000, 'ventes de la semaine : 300 000 Ar (dimanche inclus, lundi suivant exclu, annulation déduite)');
-ok(w.due === 300000 + 3000 - 100000, 'à verser : ventes + recettes en caisse − dépenses payées par la caisse = 203 000 Ar');
-ok(w.paid === 90000 && w.remaining === 113000, 'versements : 50 000 + 40 000 (annulé exclu) ; reste 113 000 Ar');
+ok(w.due === 300000 + 3000 - 100000 - 1000 && w.handed === 100000 - 30000 - 1000 && w.pending === 203000 - 70000, 'à verser : argent remis à la clôture du lundi (69 000, écart −1 000 compris) + jours pas encore clôturés (133 000) = 202 000 Ar');
+ok(w.paid === 90000 && w.remaining === 112000, 'versements : 50 000 + 40 000 (annulé exclu) ; reste 112 000 Ar');
 ok(w.payouts.length === 3, 'liste des versements (l’annulé reste visible)');
 ok(w.chargesImputed === 30000 + 70000 + 10000 + 265714, 'charges imputées : jour 30 000 + semaine 70 000 + propriétaire 10 000 + loyer 310 000 × ventes de la semaine (300 000) / ventes de décembre (350 000) = 265 714');
 ok(w.result === 300000 + 3000 - 375714, 'résultat de la semaine : 303 000 − 375 714 = −72 714 Ar');
 ok(w.gaps === -1000 && w.closedDays === 1, 'écarts de caisse de la semaine');
 const over = weekSummary('2026-12-10', { ...data, payouts: [...payouts, pay('p4', '2026-12-13', 150000)] });
-ok(over.remaining === -37000, 'trop versé : −37 000 Ar');
+ok(over.remaining === -38000, 'trop versé : −38 000 Ar');
 
 // Contrôles
 ok(checkPayout({ date: '2026-12-10', time: '18:00', amount: 50000, receivedBy: 'Rado', note: '' }) === null, 'versement correct accepté');

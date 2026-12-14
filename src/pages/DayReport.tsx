@@ -7,6 +7,7 @@ import { useCan } from '../lib/auth';
 import { cashViewOf } from '../lib/cash';
 import { buildDayReport, dayReportPdf, dayReportText, fmtWa, waLink, waNumber } from '../lib/dayReport';
 import type { ReportData } from '../lib/reports';
+import { buildWeekReport } from '../lib/weekReport';
 import { useCompany } from '../lib/settings';
 import { Icon } from '../ui/icons';
 import { Notice, Sheet, toast } from '../ui/kit';
@@ -79,6 +80,51 @@ export function SendReportSheet({ date, data, justClosed, onClose }: { date: str
           <button type="button" className="btn btn-ghost" data-testid="wa-pdf" onClick={download}><Icon name="download" /> PDF A4</button>
         </div>
         {!canShare && <p className="small muted">« Partager » (feuille de partage du téléphone) n’est pas disponible sur cet appareil : utilisez « Copier le texte » ou le PDF.</p>}
+        <div className="row-end"><button type="button" className="btn btn-ghost" onClick={onClose}>Fermer</button></div>
+      </div>
+    </Sheet>
+  );
+}
+
+/** Rapport de la semaine au patron (Versements, 1.7.4) : s'ouvre après chaque versement, ou par le bouton de la page. */
+export function WeekReportSheet({ date, data, justPaid, onClose }: { date: string; data: CashData; justPaid?: boolean; onClose: () => void }) {
+  const c = useCompany();
+  const num = waNumber(c.bossWhatsapp);
+  const r = useMemo(() => buildWeekReport(date, data, c.name, c.currency), [date, data, c.name, c.currency]);
+  const text = r.text;
+  const mobile = isMobileDevice();
+  const week = `du ${fr(r.from)} au ${fr(r.to)}`;
+  const note = (how: string) => audit('report.week.whatsapp', `Rapport de la semaine ${week} ${how}`, 'low').catch(() => {});
+  const canShare = typeof navigator.share === 'function';
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(text); }
+    catch { const t = document.createElement('textarea'); t.value = text; document.body.appendChild(t); t.select(); document.execCommand('copy'); t.remove(); }
+    toast('Texte copié : collez-le dans WhatsApp');
+    note('copié (à coller dans WhatsApp)');
+  };
+  const share = async () => {
+    try { await navigator.share({ title: `Rapport de la semaine ${week}`, text }); note('partagé'); }
+    catch (e: any) { if (e?.name !== 'AbortError') toast('Partage impossible sur cet appareil : utilisez « Copier le texte ».', 'error'); }
+  };
+  return (
+    <Sheet title={`Rapport de la semaine ${week}`} onClose={onClose}>
+      <div className="stack send-report" data-testid="week-report">
+        {justPaid && <Notice kind="ok"><span>Versement enregistré. Envoyez maintenant le rapport de la semaine au patron.</span></Notice>}
+        {!num && <Notice kind="error"><span data-testid="wa-no-number">Le numéro WhatsApp du patron n’est pas renseigné.{' '}<a className="link inline" href="#/parametres/societe" onClick={onClose}>Le saisir dans Paramètres › Société</a>. En attendant, vous pouvez copier le texte ou le partager.</span></Notice>}
+        {num ? (
+          <a className="btn btn-primary btn-wa btn-lg" data-testid="wa-send" href={waLink(num, text, mobile)} target={mobile ? undefined : '_blank'} rel="noreferrer" onClick={() => note(`envoyé sur WhatsApp au patron (${fmtWa(num)})`)}>
+            <Icon name="send" /> Envoyer le rapport de la semaine au patron sur WhatsApp
+          </a>
+        ) : null}
+        {num && <div className="small muted wa-alt">Au patron : <strong data-testid="wa-number">{fmtWa(num)}</strong> ·{' '}
+          {mobile ? <a className="link inline" data-testid="wa-web" href={waLink(num, text, false)} target="_blank" rel="noreferrer" onClick={() => note(`envoyé sur WhatsApp Web au patron (${fmtWa(num)})`)}>ouvrir avec WhatsApp Web</a>
+            : <a className="link inline" data-testid="wa-desktop" href={waLink(num, text, true)} onClick={() => note(`envoyé sur WhatsApp Desktop au patron (${fmtWa(num)})`)}>ouvrir avec l’application WhatsApp de l’ordinateur</a>}</div>}
+        <p className="small muted">WhatsApp ne permet pas l’envoi automatique : le message s’ouvre <strong>déjà rédigé</strong>, il suffit d’appuyer sur <strong>Envoyer</strong>.</p>
+        <WaText text={text} />
+        <div className="row-wrap">
+          <button type="button" className="btn btn-ghost" data-testid="wa-copy" onClick={copy}><Icon name="list" /> Copier le texte</button>
+          {canShare && <button type="button" className="btn btn-ghost" data-testid="wa-share" onClick={share}><Icon name="share" /> Partager</button>}
+        </div>
         <div className="row-end"><button type="button" className="btn btn-ghost" onClick={onClose}>Fermer</button></div>
       </div>
     </Sheet>

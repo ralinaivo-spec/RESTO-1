@@ -1,0 +1,72 @@
+// 1.7.4 Versements : les 7 jours de la semaine, le rapprochement « À verser » → « Résultat », le rapport WhatsApp de la semaine.
+declare const process: { exit(code?: number): never };
+import { weekDays, weekReconcile, weekSummary, type Closing, type Payout } from '../src/lib/cash';
+import type { Expense } from '../src/lib/expenses';
+import type { Sale } from '../src/lib/sales';
+import { buildWeekReport } from '../src/lib/weekReport';
+let fail = 0;
+const ok = (c: boolean, m: string) => { console.log((c ? 'OK   ' : 'FAIL ') + m); if (!c) fail++; };
+const N = (s: string) => s.replace(/[  ]/g, ' ');
+
+const b = { createdAt: '', updatedAt: '' };
+const sale = (id: string, date: string, total: number, extra: Partial<Sale> = {}): Sale => ({ ...b, id, kind: 'sale', number: id, date, at: date + 'T10:00:00', lines: [], total, ...extra });
+const exp = (id: string, date: string, total: number, imputation: Expense['imputation'], paidBy: Expense['paidBy'], flow: Expense['flow'] = 'expense'): Expense =>
+  ({ ...b, id, flow, date, time: '08:00', at: '', categoryId: 'c', categoryName: 'c', description: '', qty: 1, unit: '', unitPrice: total, total, imputation, paidBy });
+const pay = (id: string, date: string, amount: number, extra: Partial<Payout> = {}): Payout => ({ ...b, id, date, time: '18:00', at: '', amount, receivedBy: 'M. Rakoto', note: '', ...extra });
+const close = (date: string, counted: number, by = 'Hanta', note = ''): Closing => ({ ...b, id: 'cl-' + date, date, status: 'closed', counted, closedByName: by, closedAt: date + 'T19:30:00', note });
+
+// Semaine du 07/12 au 13/12/2026, comme le retour de test : 11/12 = 104 900 Ar, autres jours = 13 900 Ar → 118 800 Ar.
+// Circuit réel : la Gérante remet l'argent à chaque clôture ; l'Administrateur paie les 40 000 Ar (henakisoa) avec cet argent.
+const sales = [sale('a', '2026-12-10', 8900), sale('b', '2026-12-11', 60000), sale('c', '2026-12-11', 44900), sale('d', '2026-12-12', 5000)];
+const expenses = [exp('e1', '2026-12-11', 25000, 'day', 'cash'), exp('e2', '2026-12-07', 40000, 'day', 'admin')];
+const closings = [close('2026-12-10', 8900), close('2026-12-11', 88800, 'Hanta', 'RAS')];
+const data = { sales, expenses, payouts: [pay('p1', '2026-12-13', 50000, { handedBy: 'Ando Admin', from: 'admin' })], closings };
+const days = weekDays('2026-12-11', data, '2026-12-14');
+ok(days.length === 7 && days[0].date === '2026-12-07' && days[6].date === '2026-12-13', '7 jours du lundi 07/12 au dimanche 13/12');
+ok(days[4].sales === 104900 && days[4].salesCount === 2, 'vendredi 11/12 : 104 900 Ar (comme la Caisse du jour)');
+const w = weekSummary('2026-12-11', data);
+ok(w.sales === 118800 && days.reduce((s, x) => s + x.sales, 0) === w.sales, 'ventes de la semaine 118 800 Ar = somme des 7 jours (écart 13 900 Ar = jeudi 8 900 + samedi 5 000)');
+ok(days[4].status === 'closed' && days[4].closedBy === 'Hanta' && days[4].note === 'RAS' && days[4].cashExpenses === 25000 && days[4].gap === 0, 'clôture du vendredi : par Hanta, remarque, dépenses caisse, caisse juste');
+ok(days[0].cashExpenses === 0 && days[0].theoretical === 0, 'lundi : l’achat payé par l’Administrateur ne touche pas la Caisse du jour');
+ok(days[4].handed === 79900 && days[3].handed === 8900 && days[5].handed === undefined, 'argent remis à l’Administrateur : jeudi 8 900, vendredi 79 900 ; samedi pas encore (non clôturé)');
+ok(days[5].status === 'none' && days[5].activity && !days[5].future, 'samedi : ventes sans clôture → à signaler « non clôturé »');
+ok(days[6].payouts === 0, 'dimanche : le versement de l’Administrateur ne sort pas de la Caisse du jour');
+ok(w.handed === 88800 && w.pending === 5000 && w.adminExpenses === 40000 && w.adminList.length === 1, 'remis 88 800 + pas encore clôturé 5 000 − Administrateur 40 000');
+const r = weekReconcile('2026-12-11', data, w);
+ok(w.due === 53800 && w.result === 53800 && r.ok && r.lines.length === 0, 'à verser 53 800 Ar = résultat 53 800 Ar : ça tombe juste');
+ok(w.paid === 50000 && w.remaining === 3800, 'versé 50 000 ; reste 3 800 Ar');
+// Même semaine, achat marqué « Propriétaire » (ancienne saisie) : différence −40 000 expliquée
+const asOwner = { ...data, expenses: [expenses[0], { ...expenses[1], paidBy: 'owner' as const }] };
+const wo = weekSummary('2026-12-11', asOwner); const ro = weekReconcile('2026-12-11', asOwner, wo);
+ok(wo.due === 93800 && wo.result === 53800 && ro.ok && ro.lines.length === 1 && ro.lines[0].key === 'owner' && ro.lines[0].amount === -40000, 'payé par le Propriétaire : à verser 93 800, résultat 53 800, ligne « Propriétaire hors restaurant » −40 000');
+// Écart de caisse : ligne « Écarts de caisse »
+const withGap = { ...data, closings: [close('2026-12-10', 8900), close('2026-12-11', 87800)] };
+const wg = weekSummary('2026-12-11', withGap); const rg = weekReconcile('2026-12-11', withGap, wg);
+ok(wg.due === 52800 && rg.ok && rg.lines[0].key === 'gaps' && rg.lines[0].amount === 1000, 'manque 1 000 à la clôture : à verser 52 800, ligne écart +1 000 → résultat 53 800');
+
+// Toutes les sortes de charges : la somme tombe toujours juste
+const big = {
+  sales: [...sales, sale('e', '2026-12-02', 200000), sale('f', '2026-12-20', 150000)],
+  expenses: [...expenses, exp('m1', '2026-12-08', 300000, 'month', 'cash'), exp('m2', '2026-12-01', 120000, 'month', 'owner'), exp('w1', '2026-12-09', 70000, 'week', 'cash'),
+    exp('w0', '2026-12-03', 9000, 'week', 'cash'), exp('a1', '2026-12-09', 33000, 'month', 'admin'), exp('a2', '2026-12-10', 12000, 'week', 'admin'), exp('i3', '2026-12-10', 2000, 'day', 'admin', 'income'), exp('i1', '2026-12-09', 3000, 'day', 'cash', 'income'), exp('i2', '2026-12-09', 7000, 'day', 'owner', 'income')],
+  payouts: data.payouts, closings,
+};
+for (const day of ['2026-12-01', '2026-12-09', '2026-12-16', '2026-12-23']) {
+  const wb = weekSummary(day, big); const rb = weekReconcile(day, big, wb);
+  ok(rb.ok && rb.total === wb.result, `semaine du ${wb.range.from} : à verser ${wb.due} + lignes = résultat ${wb.result}`);
+}
+const rb = weekReconcile('2026-12-09', big);
+ok(rb.lines.some((l) => l.key === 'monthPaid' && l.amount === 333000) && rb.lines.some((l) => l.key === 'ownerIncome' && l.amount === 7000), 'loyer (caisse) et charge du mois (Administrateur) ajoutés en entier puis répartis ; recette remise au propriétaire');
+
+// Rapport WhatsApp de la semaine
+const t = N(buildWeekReport('2026-12-11', data, 'Resto Test', 'Ar', '2026-12-14').text);
+ok(t.includes('Semaine du lundi 07/12 au dimanche 13/12/2026') && t.includes('*Ventes encaissées : 118 800 Ar*') && t.includes('Ven 11/12 : 104 900 Ar'), 'rapport : semaine, ventes, jour par jour');
+ok(t.includes('Dépenses payées par la caisse (Gérante) : −25 000 Ar') && t.includes('Écarts de caisse') && t.includes('Jours non clôturés : Sam 12/12'), 'rapport : dépenses caisse, écarts, jour non clôturé');
+ok(t.includes('Dépenses payées par l’Administrateur : −40 000 Ar') && t.includes('· 07/12 c : 40 000 Ar'), 'rapport : dépenses Administrateur avec le détail');
+ok(t.includes('*À verser au grand patron : 53 800 Ar*') && t.includes('Déjà versé : 50 000 Ar') && t.includes('remis par Ando Admin à M. Rakoto') && t.includes('*Reste à verser : 3 800 Ar*'), 'rapport : à verser, versé (remis par), reste');
+ok(t.includes('*Résultat de la semaine : 53 800 Ar (excédent)*') && t.includes('tombent juste'), 'rapport : résultat, tombe juste');
+const to = N(buildWeekReport('2026-12-11', asOwner, 'Resto Test', 'Ar', '2026-12-14').text);
+ok(to.includes('Différence entre à verser et résultat : −40 000 Ar') && to.includes('Dépenses payées par le Propriétaire, hors restaurant (part de cette semaine) : −40 000 Ar'), 'rapport : différence expliquée ligne par ligne');
+
+console.log(fail ? `\n${fail} échec(s)` : '\nSemaine de versement 1.7.4 : tout est OK');
+process.exit(fail ? 1 : 0);

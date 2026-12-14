@@ -4,6 +4,13 @@ export interface Release { version: string; date: string; items: string[] }
 
 export const CHANGELOG: Release[] = [
   {
+    version: '1.7.4', date: '2026-12-14', items: [
+      'Versements refaits : les 7 jours de la semaine avec la clôture de la Gérante (par qui, à quelle heure, ventes, dépenses caisse, solde, argent compté, écart, remarque). Un jour non clôturé est signalé en rouge ; touchez un jour pour ouvrir sa Caisse du jour.',
+      '« Payé par » a trois choix : Caisse (Gérante), Administrateur (argent remis par la Gérante), Propriétaire (hors restaurant). Les achats payés par l’Administrateur ne touchent pas la Caisse du jour. Un ancien achat peut être corrigé (noté au journal).',
+      'À verser au grand patron = argent remis par la Gérante − dépenses payées par l’Administrateur ; puis déjà versé et reste. Le rapprochement avec le Résultat de la semaine montre chaque différence avec sa cause. Rapport de la semaine au patron par WhatsApp après chaque versement.',
+    ],
+  },
+  {
     version: '1.7.3', date: '2026-12-13', items: [
       'iPad : l’aide d’installation reconnaît l’iPad (qui se présente comme un Mac) et montre les étapes Safari : bouton Partager en haut à droite → Sur l’écran d’accueil → Ajouter. Chrome et Edge aussi depuis iPadOS 16.4.',
       'Icônes de l’écran d’accueil pour iPhone et iPad (180, 167 et 152 pixels, sans transparence). Après l’ajout : plein écran, hors connexion, données gardées ; rappel de relier l’appareil au cloud (données séparées de Safari).',

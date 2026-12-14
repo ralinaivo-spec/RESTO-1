@@ -12,14 +12,24 @@ import { ymd } from './format';
 
 export type Flow = 'expense' | 'income';
 export type Imputation = 'day' | 'week' | 'month';
-export type PaidBy = 'cash' | 'owner';
+/**
+ * Qui a payé (1.7.4, circuit réel de l'argent) : cash = caisse tenue par la Gérante (Caisse du jour) ;
+ * admin = l'Administrateur, avec l'argent que la Gérante lui remet à chaque clôture (ne touche pas la Caisse du jour) ;
+ * owner = le propriétaire, avec son propre argent, hors restaurant.
+ */
+export type PaidBy = 'cash' | 'admin' | 'owner';
 export const IMPUTATIONS: { value: Imputation; label: string; hint: string }[] = [
   { value: 'day', label: 'Du jour', hint: 'Achat consommé le jour même (viande, légumes, charbon…).' },
   { value: 'week', label: 'De la semaine', hint: 'Achat pour toute la semaine (du lundi au dimanche de la semaine de l’achat) : réparti entre les jours selon leurs ventes encaissées.' },
   { value: 'month', label: 'Du mois', hint: 'Charge mensuelle (loyer, électricité, salaires…) : répartie entre les jours du mois selon leurs ventes encaissées.' },
 ];
-export const PAID_BY: { value: PaidBy; label: string }[] = [{ value: 'cash', label: 'Payé avec l’argent de la caisse' }, { value: 'owner', label: 'Payé par le propriétaire' }];
-export const RECEIVED_BY: { value: PaidBy; label: string }[] = [{ value: 'cash', label: 'Mis dans la caisse' }, { value: 'owner', label: 'Remis au propriétaire' }];
+export const PAID_BY: { value: PaidBy; label: string }[] = [{ value: 'cash', label: 'Caisse (Gérante)' }, { value: 'admin', label: 'Administrateur (argent remis par la Gérante)' }, { value: 'owner', label: 'Propriétaire (hors restaurant)' }];
+export const RECEIVED_BY: { value: PaidBy; label: string }[] = [{ value: 'cash', label: 'Mis dans la caisse' }, { value: 'admin', label: 'Remis à l’Administrateur' }, { value: 'owner', label: 'Remis au propriétaire' }];
+/** Libellé court du payeur (listes, exports, journal). */
+export const PAID_SHORT: Record<PaidBy, string> = { cash: 'caisse', admin: 'Administrateur', owner: 'propriétaire' };
+export const paidShort = (p: string) => PAID_SHORT[p as PaidBy] ?? p;
+/** Seuls l'Administrateur et le Super Administrateur (droit Versements) paient avec l'argent remis par la Gérante. */
+export const canPayAsAdmin = (u = currentUser()) => can(u, perm('payouts', 'view'));
 
 export interface Category extends BaseRecord { name: string; flow: Flow; imputation: Imputation; active: boolean; order: number }
 export interface Expense extends BaseRecord {
@@ -156,7 +166,7 @@ export const visibleExpenses = <T extends Pick<Expense, 'imputation'>>(list: T[]
 
 export const cancelledIds = (list: Expense[]) => new Set(list.filter((e) => e.cancelOf).map((e) => e.cancelOf!));
 
-export interface ExpenseTotals { expenses: number; byCash: number; byOwner: number; income: number; incomeCash: number; imputed: number; byCategory: { name: string; flow: Flow; total: number; count: number }[] }
+export interface ExpenseTotals { expenses: number; byCash: number; byAdmin: number; byOwner: number; income: number; incomeCash: number; imputed: number; byCategory: { name: string; flow: Flow; total: number; count: number }[] }
 /**
  * Totaux d'une période. `paid` : ce qui a été payé (ou reçu) pendant la période, à la date de l'opération.
  * `imputed` : charges qui reviennent à la période (une charge du mois compte pour sa part de jours).
@@ -173,7 +183,7 @@ export function totals(everything: Expense[], r: Range, imp: Imputer = makeImput
     c.total += e.total; c.count += e.cancelOf ? -1 : 1; cats.set(e.categoryName + e.flow, c);
   }
   return {
-    expenses: sum(out), byCash: sum(out.filter((e) => e.paidBy === 'cash')), byOwner: sum(out.filter((e) => e.paidBy === 'owner')),
+    expenses: sum(out), byCash: sum(out.filter((e) => e.paidBy === 'cash')), byAdmin: sum(out.filter((e) => e.paidBy === 'admin')), byOwner: sum(out.filter((e) => e.paidBy === 'owner')),
     income: sum(inc), incomeCash: sum(inc.filter((e) => e.paidBy === 'cash')),
     imputed: everything.filter((e) => e.flow === 'expense').reduce((s, e) => s + imp.amount(e, r), 0),
     byCategory: [...cats.values()].filter((c) => c.count > 0 || c.total !== 0).sort((a, b) => b.total - a.total),
@@ -207,6 +217,8 @@ export async function addExpense(x: ExpenseInput): Promise<Expense> {
   if (!can(currentUser(), 'expenses.monthly') && (x.imputation === 'month' || cat?.imputation === 'month'))
     throw new Error('Les charges du mois (salaires, loyer, JIRAMA, téléphone…) sont saisies par l’administration.');
   if (x.paidBy === 'cash' && isDayClosed(x.date)) throw new Error(closedMsg(x.date));
+  if (x.paidBy === 'admin' && !canPayAsAdmin()) throw new Error('« Payé par l’Administrateur » est réservé à l’Administrateur : il saisit lui-même les achats qu’il paie.');
+  if (!['cash', 'admin', 'owner'].includes(x.paidBy)) throw new Error('Indiquez qui a payé.');
   const u = currentUser()!;
   if (x.flow === 'expense' && x.destItems && x.destItems.length === 0) throw new Error('Cochez les plats concernés par cet achat.');
   // Plusieurs plats > un plat précis > un type ; sans destination, l'achat est « Général ».
@@ -224,7 +236,7 @@ export async function addExpense(x: ExpenseInput): Promise<Expense> {
     ...(many ? { destItems: many.map((i) => i.id), destItemNames: many.map((i) => i.name), destGroup: x.destGroup?.trim() || undefined } : {}), description: x.description.replace(/\s+/g, ' ').trim(),
     qty: x.qty!, unit: x.unit.trim(), unitPrice: x.unitPrice!, total, imputation: x.imputation, paidBy: x.paidBy, byId: u.id, byName: u.fullName,
   });
-  await audit(x.flow === 'expense' ? 'expense.add' : 'income.add', `${x.flow === 'expense' ? 'Dépense' : 'Recette'} : ${cat!.name}${x.description ? ' · ' + x.description : ''}${x.flow === 'expense' ? ` · pour : ${many ? (x.destGroup?.trim() ? x.destGroup.trim() + ' (' : '') + many.map((i) => i.name).join(', ') + (x.destGroup?.trim() ? ')' : '') : item ? item.name : dest ? dest.name : 'Général'}` : ''} · ${groupDigits(total)} Ar (${x.paidBy === 'cash' ? 'caisse' : 'propriétaire'})`, 'low');
+  await audit(x.flow === 'expense' ? 'expense.add' : 'income.add', `${x.flow === 'expense' ? 'Dépense' : 'Recette'} : ${cat!.name}${x.description ? ' · ' + x.description : ''}${x.flow === 'expense' ? ` · pour : ${many ? (x.destGroup?.trim() ? x.destGroup.trim() + ' (' : '') + many.map((i) => i.name).join(', ') + (x.destGroup?.trim() ? ')' : '') : item ? item.name : dest ? dest.name : 'Général'}` : ''} · ${groupDigits(total)} Ar (${paidShort(x.paidBy)})`, 'low');
   return e as Expense;
 }
 
@@ -240,6 +252,25 @@ export async function cancelExpense(id: string, reason: string) {
   const { id: _i, createdAt: _c, updatedAt: _u, _f, _v, _by, _dev, ...rest } = e as any;
   await save('expenses', { ...rest, id: newId(), at: nowIso(), qty: -e.qty, total: -e.total, cancelOf: id, reason: why, byId: u.id, byName: u.fullName });
   await audit('expense.cancel', `${e.flow === 'expense' ? 'Dépense' : 'Recette'} annulée : ${e.categoryName} · ${groupDigits(e.total)} Ar du ${e.date.split('-').reverse().join('/')} · motif : ${why}`, 'medium');
+}
+
+/**
+ * Corriger « Payé par » d'une opération (1.7.4) : ex. un ancien achat marqué « Propriétaire » que l'Administrateur a payé
+ * lui-même. Réservé à l'Administrateur ; refusé si la Caisse du jour concernée est clôturée et que la caisse est en jeu.
+ * La modification est notée au journal (avant → après).
+ */
+export async function changePaidBy(id: string, to: PaidBy) {
+  if (!canPayAsAdmin()) throw new Error('Seul l’Administrateur peut corriger qui a payé.');
+  const e = get<Expense>('expenses', id);
+  if (!e || e.cancelOf) throw new Error('Opération introuvable.');
+  if (cancelledIds(all<Expense>('expenses')).has(id)) throw new Error('Cette opération est annulée.');
+  if (!['cash', 'admin', 'owner'].includes(to)) throw new Error('Choix inconnu.');
+  if (e.paidBy === to) return;
+  if ((e.paidBy === 'cash' || to === 'cash') && isDayClosed(e.date)) throw new Error(closedMsg(e.date) + ' (la Caisse du jour change).');
+  // L'éventuelle annulation (montant négatif) suit, pour que les totaux restent justes.
+  await save('expenses', { id: e.id, paidBy: to } as any);
+  const lab = (p: string) => (e.flow === 'expense' ? PAID_BY : RECEIVED_BY).find((x) => x.value === p)?.label ?? p;
+  await audit('expense.paidBy', `${e.flow === 'expense' ? 'Dépense' : 'Recette'} du ${e.date.split('-').reverse().join('/')} : ${e.categoryName}${e.description ? ' · ' + e.description : ''} · ${groupDigits(e.total)} Ar · payé par : ${lab(e.paidBy)} → ${lab(to)}`, 'medium');
 }
 
 export async function saveCategory(c: { id?: string; name: string; flow: Flow; imputation: Imputation; active?: boolean }) {

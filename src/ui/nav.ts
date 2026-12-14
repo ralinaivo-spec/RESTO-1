@@ -33,6 +33,13 @@ export function useRoute(): string {
 /** Écran précédent, si on est arrivé ici par un lien depuis un autre écran. */
 export function useBackTarget(): string | undefined { useRoute(); return trail[trail.length - 1]; }
 export function navigate(path: string) { location.hash = path; }
+/** Change l'adresse de l'écran actuel sans changer d'écran (ex. semaine choisie), pour que « Retour » y revienne. */
+export function replaceRoute(path: string) {
+  if (cur() === path) return;
+  history.replaceState(history.state, '', '#' + path);
+  scrollAt.set(path, scrollAt.get(scrollRoute) ?? window.scrollY);
+  scrollRoute = path; lastRoute = path;
+}
 
 /** À chaque changement d'écran : remonte en haut, sauf en revenant à un écran déjà vu (retour arrière). */
 export function restoreScroll(route: string) {

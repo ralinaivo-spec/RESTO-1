@@ -1,24 +1,25 @@
 // Caisse du jour (solde théorique, argent compté, écart, clôture, réouverture) et versements hebdomadaires.
 import { useEffect, useMemo, useState } from 'react';
-import { useCan } from '../lib/auth';
+import { useCan, useCurrentUser } from '../lib/auth';
 import { useTable } from '../lib/db';
 import { frDate, frDateTime, money, ymd } from '../lib/format';
 import { toCsv } from '../lib/csv';
 import { addDays } from '../lib/period';
 import { perm } from '../lib/permissions';
 import { payoutReceiptDoc, summaryDoc } from '../lib/print';
-import { addContribution, addPayout, cancelContribution, cancelPayout, cashDetail, cashLines, cashViewOf, type Contribution, type ContributionInput, closeDay, type CashDetailKind, daySummary, openingOf, reopenDay, setOpening, weekSummary, type Closing, type Payout, type PayoutInput } from '../lib/cash';
+import { addContribution, addPayout, cancelContribution, cancelPayout, cashDetail, cashLines, cashViewOf, type Contribution, type ContributionInput, closeDay, type CashDetailKind, daySummary, openingOf, reopenDay, setOpening, weekDays, weekReconcile, weekSummary, type WeekDay, type Closing, type Payout, type PayoutInput } from '../lib/cash';
 import type { Expense } from '../lib/expenses';
 import { noteLatePayments, type Sale } from '../lib/sales';
 import { useCompany } from '../lib/settings';
 import { Icon } from '../ui/icons';
-import { Badge, Card, Notice, Sheet, TextInput, download, toast, useAction } from '../ui/kit';
+import { Badge, Card, Notice, Select, Sheet, TextInput, download, toast, useAction } from '../ui/kit';
 import { PeriodPicker, usePeriod } from '../ui/period';
 import { PrintDialog } from '../ui/print';
 import { MoneyField } from './Menus';
-import { SendReportSheet } from './DayReport';
+import { SendReportSheet, WeekReportSheet } from './DayReport';
 import { buildReport } from '../lib/reports';
 import { CashDetailSheet } from './CashDetail';
+import { replaceRoute } from '../ui/nav';
 
 function useData() {
   const sales = useTable<Sale>('sales');
@@ -227,13 +228,17 @@ function OpeningSheet({ date, current, onClose }: { date: string; current: numbe
   );
 }
 
-// ---------- Versements hebdomadaires ----------
+// ---------- Versements hebdomadaires (1.7.4 : les 7 clôtures, versement au grand patron, résultat, rapprochement) ----------
+const DAYS = ['Lundi', 'Mardi', 'Mercredi', 'Jeudi', 'Vendredi', 'Samedi', 'Dimanche'];
 export function PayoutsPage() {
   const c = useCompany();
   const can = useCan();
   const d = useData();
-  const p = usePeriod('week');
+  // Semaine choisie dans l'adresse (#/versements?semaine=2026-12-07) : « Retour » depuis la Caisse du jour y revient.
+  const p = usePeriod('week', (() => { const j = new URLSearchParams(location.hash.split('?')[1] ?? '').get('semaine'); return j && /^\d{4}-\d{2}-\d{2}$/.test(j) ? j : undefined; })());
   const w = useMemo(() => weekSummary(p.date, d), [p.date, d.sales, d.expenses, d.payouts, d.closings, d.contributions]);
+  const days = useMemo(() => weekDays(p.date, d, ymd()), [p.date, d.sales, d.expenses, d.payouts, d.closings, d.contributions]);
+  const reco = useMemo(() => weekReconcile(p.date, d, w), [w, d.expenses, d.sales]);
   const [adding, setAdding] = useState(false);
   const [contributing, setContributing] = useState(false);
   const [cancelC, setCancelC] = useState<Contribution | null>(null);
@@ -241,27 +246,39 @@ export function PayoutsPage() {
   const [receipt, setReceipt] = useState<Payout | null>(null);
   const [cancelling, setCancelling] = useState<Payout | null>(null);
   const [print, setPrint] = useState(false);
+  const [report, setReport] = useState<{ just: boolean } | null>(null);
   const cur = c.currency;
   const cancelled = new Set(d.payouts.filter((x) => x.cancelOf).map((x) => x.cancelOf));
-  const flow: [string, number][] = [['Ventes de la semaine', w.sales], ['Recettes diverses mises en caisse', w.incomeCash], ['Dépenses payées par la caisse', -w.cashExpenses]];
+  // Circuit réel : argent remis par la Gérante à chaque clôture → l'Administrateur paie les grosses dépenses → le reste au grand patron.
+  const flow: [string, number, string][] = [[`Argent remis par la Gérante (${w.closedDays} clôture${w.closedDays > 1 ? 's' : ''} de la semaine)`, w.handed, 'pb-handed'],
+    ...(w.pending !== 0 || w.unclosed.length ? [['Jours pas encore clôturés (argent encore dans la caisse, provisoire)', w.pending, 'pb-pending'] as [string, number, string]] : []),
+    ['Dépenses payées par l’Administrateur', -w.adminExpenses, 'pb-admin'], ...(w.adminIncome ? [['Recettes reçues par l’Administrateur', w.adminIncome, 'pb-admin-income'] as [string, number, string]] : [])];
+  const alertDay = (x: WeekDay) => !x.future && x.status !== 'closed' && (x.activity || x.status === 'open');
+  const unclosed = days.filter(alertDay);
+  const tot = days.reduce((t, x) => ({ sales: t.sales + x.sales, exp: t.exp + x.cashExpenses, inc: t.inc + x.incomeCash, con: t.con + x.contributions, pay: t.pay + x.payouts, gap: t.gap + (x.gap ?? 0) }), { sales: 0, exp: 0, inc: 0, con: 0, pay: 0, gap: 0 });
+  const withIncome = tot.inc !== 0;
+  const open = (date: string) => { replaceRoute(`/versements?semaine=${w.range.from}`); location.hash = `/caisse-du-jour?jour=${date}`; };
   const doc = () => summaryDoc(c, 'VERSEMENTS DE LA SEMAINE', p.label, [
-    { title: 'Argent à verser', rows: [...flow.map(([l, v]) => [l, signed(v, cur)] as [string, string]), ['À VERSER', money(w.due, cur)], ['Déjà versé', money(w.paid, cur)], ['Apports du propriétaire', money(w.contributed, cur)], ['Net reçu par le propriétaire', money(w.netPaid, cur)], [w.remaining >= 0 ? 'RESTE À VERSER' : 'TROP VERSÉ', money(Math.abs(w.remaining), cur)]] },
-    { title: 'Versements', rows: w.payouts.filter((x) => !cancelled.has(x.id)).map((x) => [`${x.date.slice(8)}/${x.date.slice(5, 7)} ${x.time} ${x.receivedBy}`, money(x.amount, cur)]) },
+    { title: 'Les 7 jours (clôtures de caisse)', rows: days.map((x, i) => [`${DAYS[i].slice(0, 3)} ${x.date.slice(8)}/${x.date.slice(5, 7)} ${x.status === 'closed' ? 'clôturé' : alertDay(x) ? 'NON CLÔTURÉ' : x.future ? 'à venir' : '—'}${x.gap ? ' · écart ' + signed(x.gap, cur) : ''}`, money(x.sales, cur)] as [string, string]) },
+    { title: 'Versement au grand patron', rows: [...flow.map(([l, v]) => [l, signed(v, cur)] as [string, string]), ['À VERSER AU GRAND PATRON', money(w.due, cur)], ...w.adminList.map((e) => [`  ${e.date.slice(8)}/${e.date.slice(5, 7)} ${e.categoryName}`, money(e.total, cur)] as [string, string]), ['Déjà versé', money(w.paid, cur)], ['Apports du propriétaire', money(w.contributed, cur)], ['Net reçu par le propriétaire', money(w.netPaid, cur)], [w.remaining >= 0 ? 'RESTE À VERSER' : 'TROP VERSÉ', money(Math.abs(w.remaining), cur)]] },
+    { title: 'Versements', rows: w.payouts.filter((x) => !cancelled.has(x.id)).map((x) => [`${x.date.slice(8)}/${x.date.slice(5, 7)} ${x.time} ${x.handedBy || x.byName || ''} → ${x.receivedBy}`, money(x.amount, cur)]) },
     { title: 'Apports du propriétaire', rows: w.contributions.filter((x) => !cancelledC.has(x.id)).map((x) => [`${x.date.slice(8)}/${x.date.slice(5, 7)} ${x.time} ${x.givenBy}`, money(x.amount, cur)]) },
     { title: 'Résultat de la semaine (les apports n’y entrent pas)', rows: [['Ventes + recettes', money(w.sales + w.income, cur)], ['Charges imputées', money(-w.chargesImputed, cur)], [w.result >= 0 ? 'EXCÉDENT' : 'DÉFICIT', money(w.result, cur)]] },
+    { title: 'Rapprochement : de « À verser » au résultat', rows: [['À verser', money(reco.due, cur)], ...reco.lines.map((l) => [l.label, signed(l.amount, cur)] as [string, string]), ['= RÉSULTAT DE LA SEMAINE', money(reco.total, cur)]] },
   ]);
-  const exportCsv = () => download(toCsv([['Type', 'Date', 'Heure', 'Montant', 'Reçu par / apporté par', 'Remarque', 'Saisi par', 'Statut'],
-    ...d.payouts.filter((x) => !x.cancelOf && x.date >= w.range.from && x.date <= w.range.to).map((x) => ['Versement au propriétaire', x.date, x.time, x.amount, x.receivedBy, x.note, x.byName ?? '', cancelled.has(x.id) ? 'Annulé' : 'Valide']),
-    ...(d.contributions ?? []).filter((x) => !x.cancelOf && x.date >= w.range.from && x.date <= w.range.to).map((x) => ['Apport du propriétaire', x.date, x.time, x.amount, x.givenBy, x.note, x.byName ?? '', cancelledC.has(x.id) ? 'Annulé' : 'Valide'])]), `versements-${w.range.from}.csv`);
+  const exportCsv = () => download(toCsv([['Type', 'Date', 'Heure', 'Montant', 'Reçu par / apporté par', 'Remis par', 'Remarque', 'Saisi par', 'Statut'],
+    ...d.payouts.filter((x) => !x.cancelOf && x.date >= w.range.from && x.date <= w.range.to).map((x) => ['Versement au propriétaire', x.date, x.time, x.amount, x.receivedBy, x.handedBy ?? x.byName ?? '', x.note, x.byName ?? '', cancelled.has(x.id) ? 'Annulé' : 'Valide']),
+    ...(d.contributions ?? []).filter((x) => !x.cancelOf && x.date >= w.range.from && x.date <= w.range.to).map((x) => ['Apport du propriétaire', x.date, x.time, x.amount, x.givenBy, '', x.note, x.byName ?? '', cancelledC.has(x.id) ? 'Annulé' : 'Valide'])]), `versements-${w.range.from}.csv`);
+  const canAdd = can(perm('payouts', 'add'));
 
   return (
     <div className="page">
-      <header className="page-head"><h1>Versements</h1><p className="muted">Semaine de versement du lundi au dimanche. Plusieurs versements possibles par semaine. Un versement n’est pas une dépense.</p></header>
+      <header className="page-head"><h1>Versements</h1><p className="muted">Semaine du lundi au dimanche : les clôtures de caisse des 7 jours, puis le versement au grand patron. Un versement n’est pas une dépense.</p></header>
       <div className="row-between">
         <PeriodPicker p={p} kinds={['week']} />
         <div className="row">
           {can('cash.contribution') && <button className="btn btn-ghost" data-testid="add-contribution" onClick={() => setContributing(true)}><Icon name="wallet" /> Apport du propriétaire</button>}
-          {can(perm('payouts', 'add')) && <button className="btn btn-primary" onClick={() => setAdding(true)}><Icon name="wallet" /> Nouveau versement</button>}
+          <button className="btn btn-wa" data-testid="week-report-open" onClick={() => setReport({ just: false })}><Icon name="send" /> Rapport de la semaine (WhatsApp)</button>
         </div>
       </div>
       <div className="kpis">
@@ -272,39 +289,89 @@ export function PayoutsPage() {
         <div className={`kpi ${w.remaining < 0 ? 'kpi-warn' : ''}`}><span>{w.remaining >= 0 ? 'Reste à verser' : 'Trop versé'}</span><strong data-testid="w-remaining">{money(Math.abs(w.remaining), cur)}</strong></div>
         <div className={`kpi ${w.result >= 0 ? 'kpi-ok' : 'kpi-bad'}`}><span>{w.result >= 0 ? 'Excédent de la semaine' : 'Déficit de la semaine'}</span><strong data-testid="w-result">{money(w.result, cur)}</strong></div>
       </div>
+      {unclosed.length > 0 && <Notice kind="warn"><span data-testid="week-unclosed">{unclosed.length === 1 ? 'Un jour n’est pas clôturé' : `${unclosed.length} jours ne sont pas clôturés`} : {unclosed.map((x) => `${DAYS[days.indexOf(x)].toLowerCase()} ${x.date.slice(8)}/${x.date.slice(5, 7)}`).join(', ')}. Les montants de ces jours peuvent encore changer ; demandez à la Gérante de clôturer la caisse.</span></Notice>}
+      <Card title="Les 7 jours de la semaine : clôtures de caisse" icon="cash">
+        <p className="small muted">Touchez un jour pour ouvrir sa Caisse du jour en détail. <span data-testid="week-days-sum">Ventes de la semaine ({money(w.sales, cur)}) = somme des ventes encaissées des 7 jours ci-dessous.</span></p>
+        <div className="table-wrap"><table className="t week-days" data-testid="week-days">
+          <thead><tr><th>Jour</th><th>Clôture</th><th className="r">Ventes encaissées</th><th className="r">Dépenses caisse</th>{withIncome && <th className="r">Recettes caisse</th>}<th className="r">Apports</th><th className="r">Versements</th><th className="r">Solde théorique</th><th className="r">Argent compté</th><th className="r">Écart</th><th className="r">Remis à l’Administrateur</th><th>Remarque</th></tr></thead>
+          <tbody>{days.map((x, i) => {
+            const alert = alertDay(x);
+            return (
+              <tr key={x.date} data-testid={`wd-${x.date}`} className={`wd-row ${alert ? 'wd-alert' : ''} ${x.future ? 'wd-future' : ''}`} tabIndex={0} role="link" aria-label={`Ouvrir la Caisse du jour du ${DAYS[i].toLowerCase()} ${x.date.slice(8)}/${x.date.slice(5, 7)}`} onClick={() => open(x.date)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(x.date); } }}>
+                <td className="wd-day"><strong>{DAYS[i]}</strong> {x.date.slice(8)}/{x.date.slice(5, 7)} <span className="ct-go" aria-hidden>›</span></td>
+                <td className="wd-close">{x.status === 'closed' ? <><Badge kind="ok">Clôturé</Badge><div className="small muted">{x.closedBy ?? '—'}{x.closedAt ? ` à ${hm(x.closedAt)}${x.closedAt.slice(0, 10) !== x.date ? ` le ${frDate(x.closedAt)}` : ''}` : ''}</div></>
+                  : alert ? <Badge kind="err"><Icon name="alert" /> Non clôturé</Badge> : x.future ? <span className="muted small">à venir</span> : <span className="muted small">pas d’activité</span>}</td>
+                <td className="r num" data-label="Ventes encaissées">{money(x.sales, cur)}{x.salesCount > 0 && <div className="small muted">{x.salesCount} vente{x.salesCount > 1 ? 's' : ''}</div>}</td>
+                <td className={`r num${x.cashExpenses ? '' : ' wd-nil'}`} data-label="Dépenses caisse">{x.cashExpenses ? signed(-x.cashExpenses, cur) : '—'}</td>
+                {withIncome && <td className={`r num${x.incomeCash ? '' : ' wd-nil'}`} data-label="Recettes caisse">{x.incomeCash ? signed(x.incomeCash, cur) : '—'}</td>}
+                <td className={`r num${x.contributions ? '' : ' wd-nil'}`} data-label="Apports">{x.contributions ? signed(x.contributions, cur) : '—'}</td>
+                <td className={`r num${x.payouts ? '' : ' wd-nil'}`} data-label="Versements">{x.payouts ? signed(-x.payouts, cur) : '—'}</td>
+                <td className={`r num${x.future && !x.activity ? ' wd-nil' : ''}`} data-label="Solde théorique">{x.future && !x.activity ? '—' : money(x.theoretical, cur)}</td>
+                <td className={`r num${x.counted != null ? '' : ' wd-nil'}`} data-label="Argent compté">{x.counted != null ? money(x.counted, cur) : '—'}</td>
+                <td data-label="Écart" className={`r num ${x.gap == null ? 'wd-nil ' : ''}${x.gap ? (x.gap < 0 ? 'neg' : 'pos') : ''}`}>{x.gap != null ? signed(x.gap, cur) : '—'}</td>
+                <td className={`r num${x.handed != null || alert ? '' : ' wd-nil'}`} data-label="Remis à l’Administrateur">{x.handed != null ? <strong>{money(x.handed, cur)}</strong> : alert ? <span className="small muted">pas encore</span> : '—'}</td>
+                <td className="small wd-note" data-label="Remarque">{x.note || ''}</td>
+              </tr>
+            );
+          })}</tbody>
+          <tfoot><tr data-testid="wd-total"><td><strong>Total semaine</strong></td><td className="small muted">{w.closedDays}/7 clôturé{w.closedDays > 1 ? 's' : ''}</td>
+            <td className="r num" data-label="Ventes encaissées"><strong data-testid="wd-total-sales">{money(tot.sales, cur)}</strong></td><td className="r num" data-label="Dépenses caisse">{signed(-tot.exp, cur)}</td>{withIncome && <td className="r num" data-label="Recettes caisse">{signed(tot.inc, cur)}</td>}
+            <td className="r num" data-label="Apports">{signed(tot.con, cur)}</td><td className="r num" data-label="Versements">{signed(-tot.pay, cur)}</td><td className="wd-empty"></td><td className="wd-empty"></td><td className="r num" data-label="Écarts"><strong data-testid="wd-total-gap">{signed(tot.gap, cur)}</strong></td><td className="r num" data-label="Remis à l’Administrateur"><strong data-testid="wd-total-handed">{money(w.handed, cur)}</strong></td><td className="wd-empty"></td></tr></tfoot>
+        </table></div>
+      </Card>
       <div className="grid2">
-        <Card title="Argent à verser" icon="cash">
+        <Card title="Versement au grand patron" icon="wallet">
           <div className="cash-table">
-            {flow.map(([l, v]) => <div key={l} className="ct-row"><span>{l}</span><strong className={`num ${v < 0 ? 'neg' : ''}`}>{signed(v, cur)}</strong></div>)}
-            <div className="ct-row ct-total"><span>À verser</span><strong className="num">{money(w.due, cur)}</strong></div>
-            <div className="ct-row"><span>Versements de la semaine</span><strong className="num neg">{signed(-w.paid, cur)}</strong></div>
-            <div className="ct-row"><span>Apports du propriétaire (remis dans la caisse)</span><strong className="num">{signed(w.contributed, cur)}</strong></div>
-            <div className="ct-row"><span className="small muted">Net reçu par le propriétaire (versements − apports)</span><strong className="num small">{money(w.netPaid, cur)}</strong></div>
-            <div className="ct-row ct-total"><span>{w.remaining >= 0 ? 'Reste à verser' : 'Trop versé'}</span><strong className="num">{money(Math.abs(w.remaining), cur)}</strong></div>
-            {w.closedDays > 0 && <div className="ct-row"><span className="small muted">Écarts de caisse constatés ({w.closedDays} clôture{w.closedDays > 1 ? 's' : ''})</span><span className="num small">{signed(w.gaps, cur)}</span></div>}
+            {flow.map(([l, v, id]) => <div key={id} className="ct-row" data-testid={id}><span>{l}</span><strong className={`num ${v < 0 ? 'neg' : ''}`}>{signed(v, cur)}</strong></div>)}
+            {w.adminList.length > 0 && <div className="admin-exp" data-testid="admin-expenses">
+              {w.adminList.map((e) => <div key={e.id} className="ct-row small"><span>· {e.date.slice(8)}/{e.date.slice(5, 7)} {e.categoryName}{e.description ? ` · ${e.description}` : ''}</span><span className="num">{money(e.total, cur)}</span></div>)}
+            </div>}
+            <div className="ct-row ct-total"><span>À verser au grand patron</span><strong className="num" data-testid="pb-due">{money(w.due, cur)}</strong></div>
+            <div className="ct-row"><span>Déjà versé</span><strong className="num neg">{signed(-w.paid, cur)}</strong></div>
+            {w.contributed !== 0 && <div className="ct-row"><span>Apports du propriétaire (remis dans la caisse)</span><strong className="num">{signed(w.contributed, cur)}</strong></div>}
+            <div className="ct-row ct-total"><span>{w.remaining >= 0 ? 'Reste à verser' : 'Trop versé'}</span><strong className="num" data-testid="pb-remaining">{money(Math.abs(w.remaining), cur)}</strong></div>
+            {w.closedDays > 0 && <div className="ct-row"><span className="small muted">dont écarts de caisse aux clôtures (déjà dans l’argent remis)</span><span className="num small">{signed(w.gaps, cur)}</span></div>}
+          </div>
+          <h3 className="sub-title">Versements de la semaine</h3>
+          <div className="list wrap-list" data-testid="payout-list">
+            {w.payouts.length === 0 && <div className="empty">Aucun versement cette semaine.</div>}
+            {w.payouts.map((x) => (
+              <div key={x.id} className={`list-item static ${cancelled.has(x.id) ? 'off' : ''}`}>
+                <div className="li-main"><div className="li-title">{money(x.amount, cur)} · remis par {x.handedBy || x.byName || '—'} · reçu par {x.receivedBy} {cancelled.has(x.id) && <Badge kind="err">Annulé</Badge>}</div>
+                  <div className="li-sub">{frDate(x.date + 'T12:00:00')} {x.time} · saisi par {x.byName}{x.note ? ` · ${x.note}` : ''}</div></div>
+                {!cancelled.has(x.id) && can(perm('payouts', 'print')) && <button className="btn btn-ghost btn-sm" data-testid="payout-receipt" onClick={() => setReceipt(x)}><Icon name="printer" /> Reçu</button>}
+                {!cancelled.has(x.id) && can(perm('payouts', 'delete')) && <button className="btn btn-ghost btn-sm" onClick={() => setCancelling(x)}>Annuler</button>}
+              </div>
+            ))}
+          </div>
+          <div className="row-wrap pb-actions">
+            {canAdd && <button className="btn btn-primary" onClick={() => setAdding(true)}><Icon name="wallet" /> Nouveau versement</button>}
+            {w.payouts.length > 0 && <button className="btn btn-wa" data-testid="week-report-after" onClick={() => setReport({ just: false })}><Icon name="send" /> Envoyer le rapport de la semaine au patron sur WhatsApp</button>}
           </div>
         </Card>
         <Card title="Résultat de la semaine" icon="journal">
           <div className="cash-table">
-            <div className="ct-row"><span>Ventes</span><strong className="num">{money(w.sales, cur)}</strong></div>
+            <div className="ct-row"><span>Ventes encaissées</span><strong className="num">{money(w.sales, cur)}</strong></div>
             <div className="ct-row"><span>Recettes diverses</span><strong className="num">{signed(w.income, cur)}</strong></div>
             <div className="ct-row"><span>Charges de la semaine (achats du jour, part des achats de la semaine et des charges du mois, quel que soit le payeur)</span><strong className="num neg">{signed(-w.chargesImputed, cur)}</strong></div>
             <div className={`ct-row ct-total ${w.result >= 0 ? 'ct-ok' : 'ct-bad'}`}><span>{w.result >= 0 ? 'Excédent' : 'Déficit'}</span><strong className="num">{money(w.result, cur)}</strong></div>
           </div>
+          <p className="small muted">C’est le bénéfice de la semaine. Les apports et les versements n’y entrent pas.</p>
         </Card>
       </div>
-      <Card title="Versements de la semaine" icon="wallet">
-        <div className="list" data-testid="payout-list">
-          {w.payouts.length === 0 && <div className="empty">Aucun versement cette semaine.</div>}
-          {w.payouts.map((x) => (
-            <div key={x.id} className={`list-item static ${cancelled.has(x.id) ? 'off' : ''}`}>
-              <div className="li-main"><div className="li-title">{money(x.amount, cur)} · reçu par {x.receivedBy} {cancelled.has(x.id) && <Badge kind="err">Annulé</Badge>}</div>
-                <div className="li-sub">{frDate(x.date + 'T12:00:00')} {x.time} · saisi par {x.byName}{x.note ? ` · ${x.note}` : ''}</div></div>
-              {!cancelled.has(x.id) && can(perm('payouts', 'print')) && <button className="btn btn-ghost btn-sm" data-testid="payout-receipt" onClick={() => setReceipt(x)}><Icon name="printer" /> Reçu</button>}
-              {!cancelled.has(x.id) && can(perm('payouts', 'delete')) && <button className="btn btn-ghost btn-sm" onClick={() => setCancelling(x)}>Annuler</button>}
-            </div>
+      <Card title="Rapprochement : « À verser » et « Résultat de la semaine »" icon="list">
+        <Notice kind={reco.lines.length ? 'info' : 'ok'}><span data-testid="reco-explain"><strong>À verser ({money(w.due, cur)})</strong> = l’argent remis par la Gérante, moins ce que l’Administrateur a payé avec. <strong>Résultat ({money(w.result, cur)})</strong> = le bénéfice de la semaine. {reco.lines.length
+          ? <>Il reste une différence de <strong>{signed(w.result - w.due, cur)}</strong> : elle vient des lignes ci-dessous (dépenses payées par le Propriétaire hors restaurant, part des charges du mois, achat payé une autre semaine, écarts de caisse…).</>
+          : <>Ils tombent juste : tout l’argent de la semaine est passé par la caisse ou par l’Administrateur.</>}</span></Notice>
+        <div className="cash-table reco" data-testid="week-reco">
+          <div className="ct-row ct-total"><span>À verser au grand patron</span><strong className="num">{money(reco.due, cur)}</strong></div>
+          {reco.lines.map((l) => (
+            <div key={l.key} className="ct-row" data-testid={`reco-${l.key}`}><span>{l.label}{l.hint && <div className="small muted">{l.hint}</div>}</span><strong className={`num ${l.amount < 0 ? 'neg' : ''}`} data-testid={`reco-${l.key}-amt`}>{signed(l.amount, cur)}</strong></div>
           ))}
+          {reco.lines.length === 0 && <div className="ct-row"><span className="muted">Aucune différence</span><strong className="num">0 Ar</strong></div>}
+          <div className={`ct-row ct-total ${reco.total >= 0 ? 'ct-ok' : 'ct-bad'}`}><span>= Résultat de la semaine {reco.ok ? <Badge kind="ok">vérifié</Badge> : <Badge kind="err">à vérifier</Badge>}</span><strong className="num" data-testid="reco-total">{money(reco.total, cur)}</strong></div>
         </div>
+        {reco.unpaidCount > 0 && <p className="small muted" data-testid="reco-unpaid">À noter : {reco.unpaidCount} commande{reco.unpaidCount > 1 ? 's' : ''} de la semaine pas encore payée{reco.unpaidCount > 1 ? 's' : ''} ({money(reco.unpaidTotal, cur)}). Elles ne comptent ni dans l’argent à verser ni dans le résultat tant qu’elles ne sont pas encaissées.</p>}
       </Card>
       <Card title="Apports du propriétaire de la semaine" icon="wallet">
         <p className="small muted">Argent mis dans la caisse par le propriétaire pour aider au fonctionnement. Ce n’est ni une recette ni une charge : le résultat de la semaine ne change pas.</p>
@@ -319,22 +386,12 @@ export function PayoutsPage() {
           ))}
         </div>
       </Card>
-      <Card title="Jour par jour">
-        <div className="table-wrap"><table className="t">
-          <thead><tr><th>Jour</th><th className="r">Ventes</th><th className="r">Dépenses caisse</th><th className="r">Versements</th><th>Caisse</th><th className="r">Écart</th></tr></thead>
-          <tbody>{w.days.map((x) => (
-            <tr key={x.date}><td>{['Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam', 'Dim'][w.days.indexOf(x)]} {x.date.slice(8)}/{x.date.slice(5, 7)}</td>
-              <td className="r num">{money(x.sales, cur)}</td><td className="r num">{money(x.cashExpenses, cur)}</td><td className="r num">{money(x.payouts, cur)}</td>
-              <td>{x.status === 'closed' ? <Badge kind="ok">Clôturée</Badge> : x.status === 'open' ? <Badge kind="warn">Ouverte</Badge> : <span className="muted">—</span>}</td>
-              <td className="r num">{x.gap != null ? signed(x.gap, cur) : ''}</td></tr>
-          ))}</tbody>
-        </table></div>
-      </Card>
       <div className="row-end">
         {can(perm('payouts', 'print')) && <button className="btn btn-ghost" onClick={() => setPrint(true)}><Icon name="printer" /> Imprimer</button>}
         {can(perm('payouts', 'export')) && <button className="btn btn-ghost" onClick={exportCsv}><Icon name="download" /> Exporter (CSV)</button>}
       </div>
-      {adding && <PayoutForm remaining={Math.max(0, w.remaining)} names={[...new Set(d.payouts.map((x) => x.receivedBy))]} onClose={() => setAdding(false)} />}
+      {adding && <PayoutForm remaining={Math.max(0, w.remaining)} names={[...new Set(d.payouts.map((x) => x.receivedBy))]} onClose={() => setAdding(false)} onSaved={() => setReport({ just: true })} />}
+      {report && <WeekReportSheet date={p.date} data={d} justPaid={report.just} onClose={() => setReport(null)} />}
       {cancelling && <CancelPayoutSheet payout={cancelling} onClose={() => setCancelling(null)} />}
       {contributing && <ContributionForm names={[...new Set((d.contributions ?? []).map((x) => x.givenBy))]} onClose={() => setContributing(false)} />}
       {cancelC && <CancelContributionSheet c={cancelC} onClose={() => setCancelC(null)} />}
@@ -344,14 +401,15 @@ export function PayoutsPage() {
   );
 }
 
-function PayoutForm({ remaining, names, onClose }: { remaining: number; names: string[]; onClose: () => void }) {
+function PayoutForm({ remaining, names, onClose, onSaved }: { remaining: number; names: string[]; onClose: () => void; onSaved?: () => void }) {
   const c = useCompany();
-  const [x, setX] = useState<PayoutInput>({ date: ymd(), time: nowTime(), amount: null, receivedBy: names[0] ?? '', note: '' });
+  const me = useCurrentUser();
+  const [x, setX] = useState<PayoutInput>({ date: ymd(), time: nowTime(), amount: null, receivedBy: names[0] ?? '', handedBy: me?.fullName ?? '', note: '', from: 'admin' });
   const [k, setK] = useState(0);
   const a = useAction();
   return (
     <Sheet title="Nouveau versement" onClose={onClose}>
-      <form className="stack" onSubmit={(e) => { e.preventDefault(); a.run(async () => { await addPayout(x); toast('Versement enregistré'); onClose(); }); }}>
+      <form className="stack" onSubmit={(e) => { e.preventDefault(); a.run(async () => { await addPayout(x); toast('Versement enregistré'); onClose(); onSaved?.(); }); }}>
         <div className="grid2 tight">
           <TextInput label="Date" type="date" value={x.date} onChange={(e) => setX({ ...x, date: e.target.value })} required />
           <TextInput label="Heure" type="time" value={x.time} onChange={(e) => setX({ ...x, time: e.target.value })} required />
@@ -360,6 +418,8 @@ function PayoutForm({ remaining, names, onClose }: { remaining: number; names: s
         {remaining > 0 && <div className="chips"><button type="button" className="chip" onClick={() => { setX({ ...x, amount: remaining }); setK(k + 1); }}>Tout le reste : {money(remaining, c.currency)}</button></div>}
         <TextInput label="Reçu par" list="payees" value={x.receivedBy} onChange={(e) => setX({ ...x, receivedBy: e.target.value })} required placeholder="Ex. : M. Rakoto (propriétaire)" />
         <datalist id="payees">{names.map((n) => <option key={n} value={n} />)}</datalist>
+        <Select label="Argent versé pris dans" value={x.from ?? 'admin'} onChange={(e) => setX({ ...x, from: e.target.value as 'cash' | 'admin' })} options={[{ value: 'admin', label: 'L’argent remis par la Gérante à l’Administrateur' }, { value: 'cash', label: 'La caisse du jour, directement' }]} />
+        <TextInput label="Remis par" value={x.handedBy ?? ''} onChange={(e) => setX({ ...x, handedBy: e.target.value })} required placeholder="Ex. : Hanta (gérante)" />
         <TextInput label="Remarque (facultatif)" value={x.note} onChange={(e) => setX({ ...x, note: e.target.value })} placeholder="Ex. : versement de mi-semaine" />
         {a.error && <div className="field-error" role="alert">{a.error}</div>}
         <div className="row-end"><button type="button" className="btn btn-ghost" onClick={onClose}>Annuler</button><button className="btn btn-primary" disabled={a.busy}>Enregistrer le versement</button></div>

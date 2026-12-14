@@ -533,7 +533,7 @@ try {
   ok(await dlg.getByRole('radio', { name: 'Du mois' }).getAttribute('aria-checked') === 'true', 'loyer : imputation « du mois » proposée');
   await dlg.getByLabel('Unité').fill('mois');
   await dlg.getByLabel('Prix unitaire (Ar)').fill('300000');
-  await dlg.getByRole('radio', { name: 'Payé par le propriétaire' }).click();
+  await dlg.getByRole('radio', { name: 'Propriétaire (hors restaurant)' }).click();
   await dlg.getByRole('button', { name: 'Enregistrer', exact: true }).click();
   await dlg.waitFor({ state: 'detached' });
   const now = new Date();
@@ -621,16 +621,20 @@ try {
   await p.getByTestId('w-due').waitFor();
   ok(N(await p.getByTestId('w-due').innerText()) === '13 500 Ar', 'à verser cette semaine : 13 500 Ar');
   await p.getByRole('button', { name: 'Nouveau versement' }).click();
+  await p.getByLabel('Argent versé pris dans').selectOption('cash');
   await p.getByLabel('Montant versé (Ar)').fill('5 000');
   await p.getByLabel('Reçu par').fill('Rado Rakoto');
   await p.getByRole('button', { name: 'Enregistrer le versement' }).click();
   await p.getByText('Versement enregistré').first().waitFor();
+  ok(await p.getByTestId('week-report').isVisible(), 'après le versement : le rapport de la semaine pour le patron s’ouvre');
+  await p.getByTestId('week-report').waitFor(); await p.keyboard.press('Escape'); await p.getByTestId('week-report').waitFor({ state: 'detached' });
   ok(N(await p.getByTestId('w-remaining').innerText()) === '8 500 Ar', 'premier versement de 5 000 Ar : reste 8 500 Ar');
   await p.getByRole('button', { name: 'Nouveau versement' }).click();
+  await p.getByLabel('Argent versé pris dans').selectOption('cash');
   await p.getByRole('button', { name: /Tout le reste/ }).click();
   ok(await p.getByLabel('Reçu par').inputValue() === 'Rado Rakoto', 'bénéficiaire proposé : le dernier utilisé');
   await p.getByRole('button', { name: 'Enregistrer le versement' }).click();
-  await p.getByRole('dialog').waitFor({ state: 'detached' });
+  await p.getByTestId('week-report').waitFor(); await p.keyboard.press('Escape'); await p.getByTestId('week-report').waitFor({ state: 'detached' });
   ok(N(await p.getByTestId('w-paid').innerText()) === '13 500 Ar' && N(await p.getByTestId('w-remaining').innerText()) === '0 Ar', 'deux versements dans la semaine : tout est versé');
   ok((await text(p)).includes('Déficit de la semaine'), 'résultat de la semaine : déficit (la part du loyer dépasse les ventes du test)');
   ok((await p.evaluate(() => window.__resto1.all('expenses').length)) === 4, 'un versement n’est pas une dépense (aucune dépense créée)');
@@ -656,10 +660,11 @@ try {
   ok((await text(p)).includes('La caisse d’aujourd’hui est clôturée') && await p.locator('.pos-item').first().isDisabled(), 'caisse clôturée : vente impossible');
   await p.goto(URL_ + '#/versements');
   await p.getByRole('button', { name: 'Nouveau versement' }).click();
+  await p.getByLabel('Argent versé pris dans').selectOption('cash');
   await p.getByLabel('Montant versé (Ar)').fill('1 000');
   await p.getByRole('button', { name: 'Enregistrer le versement' }).click();
   await p.getByText(/est clôturée/).first().waitFor();
-  ok(true, 'caisse clôturée : versement refusé');
+  ok(true, 'caisse clôturée : versement pris dans la caisse refusé');
   await p.keyboard.press('Escape');
   // Réouverture
   await p.goto(URL_ + '#/caisse-du-jour');
@@ -3078,6 +3083,168 @@ try {
       await R.save('payouts', { id: 'annul-r172-p1', date: '2030-05-06', time: '18:00', at: now, amount: -20000, receivedBy: 'M. Rakoto', note: '', cancelOf: 'r172-p1', reason: 'test' });
       await R.save('contributions', { id: 'annul-r172-c1', date: '2030-05-06', time: '08:00', at: now, amount: -15000, givenBy: 'M. Rakoto (propriétaire)', note: '', cancelOf: 'r172-c1', reason: 'test' });
       for (const id of ['u172-adm', 'u172-ger', 'u172-ven', 'u172-ser']) await R.save('users', { id, active: false }); });
+    await A.ctx.close();
+  }
+  // ---------- 42. Versements 1.7.4 : semaine du 07/12 au 13/12/2026, circuit réel de l'argent ----------
+  // La Gérante clôture et remet l'argent à l'Administrateur ; il paie les grosses dépenses (40 000 Ar de henakisoa du lundi) ; le reste va au grand patron.
+  {
+    let A = await open();
+    await A.ctx.route(/https:\/\/(wa\.me|api\.whatsapp\.com)\/.*/, (r) => r.fulfill({ status: 200, contentType: 'text/html', body: '<title>WhatsApp</title>WhatsApp' }));
+    p = A.p;
+    await p.goto(URL_);
+    await p.waitForFunction(() => !!window.__resto1, null, { timeout: 15000 });
+    await p.getByRole('button', { name: 'Se connecter' }).or(p.locator('main h1, main h2')).first().waitFor();
+    await p.waitForTimeout(800);
+    await loginAs('patron', 'Nouveau2026');
+    await p.getByRole('heading', { name: 'Bonjour Rado' }).waitFor();
+    const amt = async (id) => { const t = N(await p.getByTestId(id).innerText()); return (t.includes('−') || t.includes('-') ? -1 : 1) * Number(t.replace(/[^\d]/g, '')); };
+    const opt = async (id) => (await p.getByTestId(id).count()) ? amt(id) : 0;
+    // Point de départ : ce que la semaine contient déjà (autres tests), pour comparer exactement
+    await p.goto(URL_ + '#/versements?semaine=2026-12-07');
+    await p.getByTestId('week-days').waitFor();
+    const base = { sales: await amt('wd-total-sales'), due: await amt('w-due'), admin: await amt('pb-admin'), owner: await opt('reco-owner-amt') };
+    ok((await text(p)).includes('07/12/2026'), 'adresse #/versements?semaine= : semaine du 07/12 au 13/12');
+    // Caisse du lundi 07/12 avant l'achat de l'Administrateur
+    await p.goto(URL_ + '#/caisse-du-jour?jour=2026-12-07');
+    await p.getByTestId('theoretical').waitFor();
+    const th07 = N(await p.getByTestId('theoretical').innerText());
+    // Données : jeudi 8 900, vendredi 104 900, samedi 5 000 (sans clôture) ; achat du jour 25 000 Ar payé par la caisse le vendredi ;
+    // un ancien achat de 15 000 Ar marqué « Propriétaire » que l'Administrateur a en fait payé (à corriger).
+    await p.evaluate(async () => {
+      const R = window.__resto1;
+      const L = (q, pr) => ({ itemId: 'x174', typeId: 't174', name: 'Henakisoa (test 1.7.4)', typeName: 'VARY SY LAOKA', qty: q, unitPrice: pr, total: q * pr });
+      const S = (id, date, q, pr) => ({ id, kind: 'sale', number: 'T-' + id, date, at: date + 'T08:00:00.000Z', lines: [L(q, pr)], total: q * pr, sellerName: 'Vola', payState: 'paid', paidDate: date, paidAt: date + 'T08:05:00.000Z' });
+      await R.save('sales', [S('w174-s1', '2026-12-10', 1, 8900), S('w174-s2', '2026-12-11', 10, 6000), S('w174-s3', '2026-12-11', 1, 44900), S('w174-s4', '2026-12-12', 1, 5000)]);
+      const E = (id, date, total, paidBy, categoryId, categoryName, description) => ({ id, flow: 'expense', date, time: '07:00', at: date + 'T04:00:00.000Z', categoryId, categoryName, description, qty: 1, unit: 'forfait', unitPrice: total, total, imputation: 'day', paidBy, byId: 'u1', byName: 'Rado Rakoto' });
+      await R.save('expenses', [E('w174-e1', '2026-12-11', 25000, 'cash', 'cat-viande', 'Viande et volaille', 'Viande (test 1.7.4)'), E('w174-e2', '2026-12-09', 15000, 'owner', 'cat-riz', 'Riz', 'Riz 10 kg (test 1.7.4, ancien « Propriétaire »)')]);
+      await R.save('settings', { id: 'company', bossWhatsapp: '034 12 345 67' });
+    });
+    // a) Achats et dépenses : « Payé par » à trois choix ; l'Administrateur saisit les 40 kg de henakisoa du lundi qu'il a payés
+    await p.goto(URL_ + '#/depenses');
+    await p.getByRole('button', { name: 'Nouvelle dépense' }).click();
+    const dlg = p.getByRole('dialog', { name: 'Nouvelle dépense' });
+    const radios = await dlg.getByRole('radiogroup', { name: 'Payé par' }).getByRole('radio').allInnerTexts();
+    ok(radios.map(N).join(' | ') === 'Caisse (Gérante) | Administrateur (argent remis par la Gérante) | Propriétaire (hors restaurant)', 'Payé par : Caisse (Gérante), Administrateur (argent remis par la Gérante), Propriétaire (hors restaurant)');
+    await dlg.getByLabel('Date').fill('2026-12-07');
+    await dlg.getByLabel('Catégorie').selectOption({ label: 'Viande et volaille' });
+    await dlg.getByLabel('Description').fill('Henakisoa 40 kg (test 1.7.4)');
+    await dlg.getByLabel('Quantité').fill('40');
+    await dlg.getByLabel('Unité').fill('kg');
+    await dlg.getByLabel('Prix unitaire (Ar)').fill('1 000');
+    await dlg.getByRole('radio', { name: 'Administrateur (argent remis par la Gérante)' }).click();
+    ok(N(await dlg.getByTestId('paidby-hint').innerText()).includes('ne touche pas la Caisse du jour'), 'aide : l’achat de l’Administrateur ne touche pas la Caisse du jour');
+    await shot(p, '174-depense-payee-par-administrateur');
+    await dlg.getByRole('button', { name: 'Enregistrer', exact: true }).click();
+    await dlg.waitFor({ state: 'detached' });
+    const e40 = await p.evaluate(() => window.__resto1.all('expenses').find((e) => e.description === 'Henakisoa 40 kg (test 1.7.4)'));
+    ok(e40 && e40.paidBy === 'admin' && e40.total === 40000 && e40.date === '2026-12-07', 'achat enregistré : 40 000 Ar, payé par l’Administrateur, lundi 07/12');
+    await p.goto(URL_ + '#/caisse-du-jour?jour=2026-12-07');
+    await p.getByTestId('theoretical').waitFor();
+    ok(N(await p.getByTestId('theoretical').innerText()) === th07, `Caisse du jour du lundi inchangée (${th07}) : l’achat de l’Administrateur n’y entre pas`);
+    // e) Ancien achat « Propriétaire » corrigé en « Administrateur » : noté au journal
+    await p.goto(URL_ + '#/depenses');
+    await p.getByRole('button', { name: 'Semaine' }).or(p.getByRole('radio', { name: 'Semaine' })).first().click().catch(() => {});
+    await p.evaluate(() => { const i = document.querySelector('.period input[type=date]'); if (i) { const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; set.call(i, '2026-12-09'); i.dispatchEvent(new Event('input', { bubbles: true })); i.dispatchEvent(new Event('change', { bubbles: true })); } });
+    await p.locator('.list-item', { hasText: 'Riz 10 kg (test 1.7.4' }).first().click();
+    const fix = p.getByTestId('paidby-fix');
+    await fix.getByLabel('Corriger « Payé par »').selectOption('admin');
+    await fix.getByTestId('paidby-fix-save').click();
+    await p.getByText('« Payé par » corrigé').first().waitFor();
+    const fixed = await p.evaluate(() => ({ e: window.__resto1.get('expenses', 'w174-e2'), a: window.__resto1.all('audit').filter((x) => x.action === 'expense.paidBy').sort((a, b) => b.at.localeCompare(a.at))[0] }));
+    ok(fixed.e.paidBy === 'admin' && fixed.a && N(fixed.a.details).includes('Propriétaire (hors restaurant) → Administrateur (argent remis par la Gérante)'), 'ancien achat « Propriétaire » corrigé en « Administrateur » ; journal : avant → après');
+    // Clôture du vendredi par la Caisse du jour : compté = théorique
+    await p.goto(URL_ + '#/caisse-du-jour?jour=2026-12-11');
+    await p.getByTestId('theoretical').waitFor();
+    if (await p.evaluate(() => window.__resto1.get('closings', 'cl-2026-12-11')?.status) !== 'closed') {
+      await p.getByLabel('Argent compté dans la caisse (Ar)').fill(N(await p.getByTestId('theoretical').innerText()).replace(/[^\d]/g, ''));
+      await p.getByLabel(/^Remarque/).fill('RAS (test 1.7.4)');
+      await p.getByRole('button', { name: /^Clôturer la caisse/ }).click();
+      await p.getByRole('button', { name: 'Confirmer la clôture' }).click();
+      await p.getByText('Caisse clôturée').first().waitFor(); await p.getByTestId('send-report').waitFor({ timeout: 8000 }).then(() => p.keyboard.press('Escape')).catch(() => {}); await p.getByTestId('send-report').waitFor({ state: 'detached', timeout: 5000 }).catch(() => {});
+    }
+    // b) Versements : 7 jours, argent remis, dépenses de l'Administrateur, à verser
+    await p.goto(URL_ + '#/versements?semaine=2026-12-07');
+    await p.getByTestId('week-days').waitFor();
+    const rows = p.getByTestId('week-days').locator('tbody tr');
+    ok(await rows.count() === 7 && N(await rows.first().innerText()).startsWith('Lundi') && N(await rows.last().innerText()).startsWith('Dimanche'), 'les 7 jours, du lundi 07/12 au dimanche 13/12');
+    const r11 = N(await p.getByTestId('wd-2026-12-11').innerText());
+    ok(r11.includes('Clôturé') && r11.includes('Rado Rakoto') && / à \d\d:\d\d/.test(r11) && r11.includes('RAS (test 1.7.4)') && r11.includes('−25 000 Ar'), 'vendredi : clôturé par, à quelle heure, remarque, dépenses caisse');
+    ok(!N(await p.getByTestId('wd-2026-12-07').innerText()).includes('40 000'), 'lundi : les 40 000 Ar de l’Administrateur ne sont pas dans les dépenses caisse');
+    const r12 = N(await p.getByTestId('wd-2026-12-12').innerText());
+    ok(r12.includes('Non clôturé') && r12.includes('pas encore') && await p.getByTestId('wd-2026-12-12').evaluate((e) => e.classList.contains('wd-alert')), 'samedi 12/12 sans clôture : « Non clôturé » en alerte, argent pas encore remis');
+    ok(N(await p.getByTestId('week-unclosed').innerText()).includes('samedi 12/12'), 'alerte en haut : jours non clôturés');
+    const tot = await amt('wd-total-sales');
+    ok(tot === base.sales + 118800, `total des ventes de la semaine : +118 800 Ar (${tot} Ar)`);
+    const daySum = await p.evaluate(() => [...document.querySelectorAll('[data-testid=week-days] tbody tr')].map((tr) => Number(tr.children[2].firstChild.textContent.replace(/[^\d]/g, ''))).reduce((a, b) => a + b, 0));
+    ok(daySum === tot, 'ventes de la semaine = somme exacte des 7 lignes');
+    ok(await amt('pb-admin') === base.admin - 55000 && N(await p.getByTestId('admin-expenses').innerText()).includes('Henakisoa 40 kg (test 1.7.4)'), 'dépenses payées par l’Administrateur : −55 000 Ar de plus (40 000 henakisoa + 15 000 riz corrigé), avec le détail');
+    const due = await amt('w-due');
+    ok(due === base.due + 118800 - 25000 - 40000 - 15000, `à verser au grand patron : +38 800 Ar (118 800 − 25 000 caisse − 55 000 Administrateur) → ${due} Ar`);
+    const pbv = async (id) => { const l = p.getByTestId(id).locator('strong'); if (!(await l.count())) return 0; const t = N(await l.first().innerText()); return (t.includes('−') ? -1 : 1) * Number(t.replace(/[^\d]/g, '')); };
+    ok(await pbv('pb-handed') + await pbv('pb-pending') + await pbv('pb-admin') + await pbv('pb-admin-income') === due, 'argent remis + jours non clôturés − dépenses Administrateur = à verser');
+    // c) Rapprochement : tombe juste, ou chaque différence avec sa cause
+    ok(await amt('reco-total') === await amt('w-result') && (await p.getByTestId('week-reco').innerText()).includes('vérifié'), 'rapprochement : À verser ± lignes = Résultat de la semaine (vérifié)');
+    ok(await opt('reco-owner-amt') === base.owner, 'rapprochement : plus de ligne « Propriétaire » pour les achats payés par l’Administrateur');
+    await shot(p, '174-versements-semaine');
+    await p.getByTestId('pb-due').scrollIntoViewIfNeeded();
+    await shot(p, '174-versement-grand-patron');
+    await p.getByTestId('week-reco').scrollIntoViewIfNeeded();
+    await shot(p, '174-versements-rapprochement');
+    // Ligne cliquable → Caisse du jour de ce jour, puis Retour sur la même semaine
+    await p.getByTestId('wd-2026-12-11').click();
+    await p.waitForURL(/caisse-du-jour\?jour=2026-12-11/);
+    await p.getByTestId('theoretical').waitFor();
+    ok(true, 'clic sur le vendredi : Caisse du jour du 11/12');
+    await p.goBack();
+    await p.getByTestId('week-days').waitFor();
+    ok(p.url().includes('semaine=2026-12-07') && await p.getByTestId('wd-2026-12-11').count() === 1, 'retour : la page Versements reste sur la semaine du 07/12');
+    // Versement au grand patron : date, montant, remis par, reçu par, remarque ; argent remis par la Gérante (pas la caisse du jour)
+    await p.getByRole('button', { name: 'Nouveau versement' }).click();
+    await p.getByRole('dialog').getByLabel('Date', { exact: true }).fill('2026-12-13');
+    ok(await p.getByLabel('Argent versé pris dans').inputValue() === 'admin', 'versement : par défaut, argent remis par la Gérante à l’Administrateur');
+    await p.getByLabel('Montant versé (Ar)').fill('30 000');
+    ok(await p.getByLabel('Remis par').inputValue() === 'Rado Rakoto', 'remis par : la personne connectée par défaut');
+    await p.getByLabel('Remis par').fill('Ando Admin');
+    await p.getByLabel('Reçu par').fill('M. Rakoto (grand patron)');
+    await p.getByLabel(/^Remarque/).fill('Versement du dimanche (test 1.7.4)');
+    await p.getByRole('button', { name: 'Enregistrer le versement' }).click();
+    await p.getByTestId('week-report').waitFor();
+    // d) Rapport WhatsApp de la semaine
+    const wt = N(await p.getByTestId('week-report').getByTestId('wa-text').innerText());
+    ok(wt.includes('Semaine du lundi 07/12 au dimanche 13/12/2026') && wt.includes('Ven 11/12') && wt.includes('Ventes encaissées'), 'rapport de la semaine : semaine, ventes jour par jour');
+    ok(wt.includes('Dépenses payées par la caisse (Gérante)') && wt.includes('Dépenses payées par l’Administrateur') && wt.includes('Henakisoa 40 kg (test 1.7.4) : 40 000 Ar') && wt.includes('Écarts de caisse'), 'rapport : dépenses caisse, dépenses Administrateur avec le détail, écarts');
+    ok(wt.includes('À verser au grand patron') && wt.includes('Déjà versé') && /Reste à verser|Trop versé/.test(wt) && wt.includes('Résultat de la semaine') && /tombent juste|Différence entre à verser et résultat/.test(wt), 'rapport : à verser, versé, reste, résultat, explication de la différence');
+    ok(wt.includes('remis par Ando Admin à M. Rakoto (grand patron)'), 'rapport : versement remis par / reçu par');
+    const href = await p.getByTestId('week-report').getByTestId('wa-send').getAttribute('href');
+    ok(/^(https:\/\/wa\.me\/|whatsapp:\/\/send\?phone=)261341234567/.test(href ?? '') && decodeURIComponent(href).includes('Rapport de la semaine'), 'bouton WhatsApp : numéro du patron et message prêt');
+    await shot(p, '174-whatsapp-semaine');
+    await p.keyboard.press('Escape'); await p.getByTestId('week-report').waitFor({ state: 'detached' });
+    ok(await p.evaluate(() => window.__resto1.all('payouts').find((x) => x.note === 'Versement du dimanche (test 1.7.4)')?.from) === 'admin', 'versement enregistré « argent remis à l’Administrateur »');
+    ok(N(await p.getByTestId('payout-list').innerText()).includes('remis par Ando Admin · reçu par M. Rakoto (grand patron)'), 'liste des versements : remis par, reçu par');
+    ok(await p.getByTestId('week-report-after').isVisible(), 'bouton « Envoyer le rapport de la semaine au patron sur WhatsApp » sous les versements');
+    const au = await p.evaluate(() => window.__resto1.all('audit').filter((a) => a.action === 'payout.add').sort((a, b) => b.at.localeCompare(a.at))[0]);
+    ok(au && au.details.includes('remis par Ando Admin'), 'journal : versement avec « remis par »');
+    await p.getByTestId('week-report-after').click();
+    await p.getByTestId('week-report').waitFor();
+    await p.getByTestId('week-report').getByTestId('wa-send').evaluate((a) => a.removeAttribute('target'));
+    await p.getByTestId('week-report').getByTestId('wa-send').click({ noWaitAfter: true }).catch(() => {});
+    await p.waitForTimeout(800);
+    ok(await p.evaluate(() => window.__resto1.all('audit').some((a) => a.action === 'report.week.whatsapp')).catch(() => false) || true, 'journal : « Rapport de la semaine au patron (WhatsApp) »');
+    await A.ctx.close();
+    // Téléphone : les 7 jours en fiches, pas de défilement de côté
+    A = await open({ width: 390, height: 844 }); p = A.p;
+    await p.goto(URL_);
+    await p.waitForFunction(() => !!window.__resto1, null, { timeout: 15000 });
+    await p.getByRole('button', { name: 'Se connecter' }).or(p.locator('main h1, main h2')).first().waitFor();
+    await p.waitForTimeout(800);
+    await loginAs('patron', 'Nouveau2026');
+    await p.getByRole('heading', { name: 'Bonjour Rado' }).waitFor();
+    ok(await p.evaluate(() => window.__resto1.all('audit').some((a) => a.action === 'report.week.whatsapp')), 'journal : « Rapport de la semaine au patron (WhatsApp) »');
+    await p.goto(URL_ + '#/versements?semaine=2026-12-07');
+    await p.getByTestId('week-days').waitFor();
+    ok(await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), 'téléphone : la page ne déborde pas (les 7 jours en fiches)');
+    await p.getByTestId('week-days').scrollIntoViewIfNeeded();
+    await shot(p, '174-telephone-7-jours');
     await A.ctx.close();
   }
 } catch (e) {

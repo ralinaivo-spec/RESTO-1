@@ -64,7 +64,7 @@ export function reportDoc(c: Company, rep: Report, label: string) {
   return summaryDoc(c, 'RAPPORT', label, [
     { title: 'Ventes', rows: [['Ventes commandées', money(rep.ordered, cur)], ['Encaissé', money(rep.cashed, cur)], ['Reste à encaisser', money(rep.toCollect, cur)]] },
     { title: 'Résultat', rows: [[REVENUE_LABEL, money(rep.revenue, cur)], ['Recettes diverses', money(rep.expenses.income, cur)], ['Charges imputées', money(-rep.expenses.imputed, cur)], [rep.result >= 0 ? 'BÉNÉFICE' : 'PERTE', money(rep.result, cur)]] },
-    { title: 'Caisse', rows: [['Dépenses payées par la caisse', money(rep.expenses.byCash, cur)], ['Versements', money(rep.payouts, cur)], ['Apports du propriétaire', money(rep.contributions, cur)], ['Net reçu par le propriétaire', money(rep.netToOwner, cur)], ['Écarts de caisse', money(rep.gaps, cur)]] },
+    { title: 'Caisse', rows: [['Dépenses payées par la caisse', money(rep.expenses.byCash, cur)], ['Dépenses payées par l’Administrateur', money(rep.expenses.byAdmin, cur)], ['Versements', money(rep.payouts, cur)], ['Apports du propriétaire', money(rep.contributions, cur)], ['Net reçu par le propriétaire', money(rep.netToOwner, cur)], ['Écarts de caisse', money(rep.gaps, cur)]] },
     { title: 'Charges par catégorie', rows: rep.chargesByCategory.map((x) => [x.name, money(x.total, cur)]) },
     { title: 'Menus les plus vendus', rows: rep.recap.byItem.slice(0, 10).map((i) => [`${i.qty} x ${i.name}`, money(i.total, cur)]) },
   ]);
@@ -109,6 +109,7 @@ export function ReportBody({ rep, cur, compact }: { rep: Report; cur: string; co
               <div className="ct-row"><span>Ventes encaissées</span><strong className="num">{signed(rep.cashed, cur)}</strong></div>
               <div className="ct-row"><span>Recettes mises en caisse</span><strong className="num">{signed(rep.expenses.incomeCash, cur)}</strong></div>
               <div className="ct-row"><span>Dépenses payées par la caisse</span><strong className="num neg">{signed(-rep.expenses.byCash, cur)}</strong></div>
+              {rep.expenses.byAdmin !== 0 && <div className="ct-row"><span>Dépenses payées par l’Administrateur (argent remis par la Gérante)</span><strong className="num neg">{signed(-rep.expenses.byAdmin, cur)}</strong></div>}
               <div className="ct-row"><span>Versements au propriétaire</span><strong className="num neg">{signed(-rep.payouts, cur)}</strong></div>
               <div className="ct-row"><span>Apports du propriétaire</span><strong className="num" data-testid="r-contributions">{signed(rep.contributions, cur)}</strong></div>
               <div className="ct-row ct-total"><span>Reste dans la caisse sur la période</span><strong className="num">{signed(rep.cashFlow, cur)}</strong></div>

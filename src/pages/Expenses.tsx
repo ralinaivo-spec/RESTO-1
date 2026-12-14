@@ -7,7 +7,7 @@ import { toCsv } from '../lib/csv';
 import { perm } from '../lib/permissions';
 import { summaryDoc } from '../lib/print';
 import {
-  addExpense, cancelExpense, visibleExpenses, cancelledIds, IMPUTATIONS, PAID_BY, RECEIVED_BY, saveCategory, saveDishGroup, totals, makeImputer,
+  addExpense, cancelExpense, changePaidBy, canPayAsAdmin, paidShort, visibleExpenses, cancelledIds, IMPUTATIONS, PAID_BY, RECEIVED_BY, saveCategory, saveDishGroup, totals, makeImputer,
   type Category, type DishGroup, type Expense, type ExpenseInput, type Flow, type Imputation, type PaidBy,
 } from '../lib/expenses';
 import type { MenuItem, MenuType } from '../lib/menus';
@@ -66,11 +66,11 @@ function Operations() {
   const exportCsv = () => {
     const head = ['Date', 'Heure', 'Type', 'Catégorie', 'Destination', 'Description', 'Quantité', 'Unité', 'Prix unitaire', 'Montant', 'Imputation', 'Payé par', 'Saisi par', 'Statut', 'Motif annulation'];
     const rows = inPeriod.filter((e) => !e.cancelOf).map((e) => [e.date, e.time, e.flow === 'expense' ? 'Dépense' : 'Recette', e.categoryName, e.flow === 'expense' ? destLabel(e) : '', e.description, String(e.qty).replace('.', ','), e.unit, e.unitPrice, e.total,
-      IMP_LABEL[e.imputation], e.paidBy === 'cash' ? 'Caisse' : 'Propriétaire', e.byName ?? '', cancelled.has(e.id) ? 'Annulée' : 'Valide', all.find((x) => x.cancelOf === e.id)?.reason ?? '']);
+      IMP_LABEL[e.imputation], paidShort(e.paidBy), e.byName ?? '', cancelled.has(e.id) ? 'Annulée' : 'Valide', all.find((x) => x.cancelOf === e.id)?.reason ?? '']);
     download(toCsv([head, ...rows]), `depenses-${p.range.from}_${p.range.to}.csv`);
   };
   const doc = () => summaryDoc(c, 'ACHATS ET DÉPENSES', p.label, [
-    { title: 'Totaux', rows: [['Dépenses', money(t.expenses, c.currency)], ['  dont caisse', money(t.byCash, c.currency)], ['  dont propriétaire', money(t.byOwner, c.currency)], ['Recettes diverses', money(t.income, c.currency)]] },
+    { title: 'Totaux', rows: [['Dépenses', money(t.expenses, c.currency)], ['  dont caisse', money(t.byCash, c.currency)], ['  dont Administrateur', money(t.byAdmin, c.currency)], ['  dont propriétaire', money(t.byOwner, c.currency)], ['Recettes diverses', money(t.income, c.currency)]] },
     { title: 'Par catégorie', rows: t.byCategory.map((x) => [`${x.name}${x.flow === 'income' ? ' (recette)' : ''}`, money(x.total, c.currency)]) },
     { title: 'Détail', rows: list.filter((e) => !cancelled.has(e.id)).map((e) => [`${e.date.slice(8)}/${e.date.slice(5, 7)} ${e.categoryName}${e.description ? ' - ' + e.description : ''}`, money(e.total, c.currency)]) },
   ]);
@@ -90,6 +90,7 @@ function Operations() {
       <div className="kpis">
         <div className="kpi"><span>Dépenses payées</span><strong data-testid="kpi-expenses">{money(t.expenses, c.currency)}</strong></div>
         <div className="kpi"><span>dont par la caisse</span><strong data-testid="kpi-cash">{money(t.byCash, c.currency)}</strong></div>
+        {(t.byAdmin !== 0 || canPayAsAdmin()) && <div className="kpi"><span>dont par l’Administrateur</span><strong data-testid="kpi-admin">{money(t.byAdmin, c.currency)}</strong></div>}
         <div className="kpi"><span>dont par le propriétaire</span><strong>{money(t.byOwner, c.currency)}</strong></div>
         <div className="kpi"><span>Charges imputées à la période</span><strong data-testid="kpi-imputed">{money(t.imputed, c.currency)}</strong><small className="muted">{monthly ? 'avec la part des achats de la semaine et des charges du mois' : 'avec la part des achats de la semaine'}</small></div>
         <div className="kpi"><span>Recettes diverses</span><strong>{money(t.income, c.currency)}</strong></div>
@@ -97,7 +98,7 @@ function Operations() {
       <div className="filters">
         <Select label="Type" value={flow} onChange={(e) => setFlow(e.target.value as any)} options={[{ value: '', label: 'Tout' }, { value: 'expense', label: 'Dépenses' }, { value: 'income', label: 'Recettes diverses' }]} />
         <Select label="Catégorie" value={cat} onChange={(e) => setCat(e.target.value)} options={[{ value: '', label: 'Toutes' }, ...cats.slice().sort((a, b) => a.name.localeCompare(b.name, 'fr')).map((x) => ({ value: x.id, label: x.name }))]} />
-        <Select label="Payé par" value={paid} onChange={(e) => setPaid(e.target.value as any)} options={[{ value: '', label: 'Tous' }, { value: 'cash', label: 'Caisse' }, { value: 'owner', label: 'Propriétaire' }]} />
+        <Select label="Payé par" value={paid} onChange={(e) => setPaid(e.target.value as any)} options={[{ value: '', label: 'Tous' }, { value: 'cash', label: 'Caisse (Gérante)' }, { value: 'admin', label: 'Administrateur' }, { value: 'owner', label: 'Propriétaire' }]} />
         <TextInput label="Rechercher" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Description, catégorie…" />
       </div>
       <Card>
@@ -109,7 +110,7 @@ function Operations() {
               <button key={e.id} className={`list-item ${off ? 'off' : ''}`} onClick={() => setOpen(e)}>
                 <div className="li-main">
                   <div className="li-title">{e.categoryName}{e.description ? ` · ${e.description}` : ''} {e.flow === 'income' && <Badge kind="ok">Recette</Badge>} {off && <Badge kind="err">Annulée</Badge>}</div>
-                  <div className="li-sub">{frDate(e.date + 'T12:00:00')} {e.time} · {String(e.qty).replace('.', ',')} {e.unit} × {money(e.unitPrice, c.currency)} · {IMP_LABEL[e.imputation]} · {e.paidBy === 'cash' ? 'caisse' : 'propriétaire'}{e.destinationName ? ` · ${e.destinationName}` : ''}</div>
+                  <div className="li-sub">{frDate(e.date + 'T12:00:00')} {e.time} · {String(e.qty).replace('.', ',')} {e.unit} × {money(e.unitPrice, c.currency)} · {IMP_LABEL[e.imputation]} · {paidShort(e.paidBy)}{e.destinationName ? ` · ${e.destinationName}` : ''}</div>
                 </div>
                 <strong className="num">{e.flow === 'income' ? '+' : ''}{money(e.total, c.currency)}</strong>
               </button>
@@ -192,7 +193,9 @@ function ExpenseForm({ flow: initialFlow, defaultDate, onClose }: { flow: Flow; 
             <p className="small muted" data-testid="imputation-example"><strong>Exemple :</strong> lundi, 40 kg de henakisoa × 18 000 Ar = 720 000 Ar, et vendredi 10 kg de plus (180 000 Ar), tous deux « De la semaine », destination « Plats au porc ». Les 900 000 Ar sont répartis entre les 7 jours (lundi → dimanche) selon les ventes encaissées de chaque jour, et entre les plats au porc selon leurs ventes. La caisse sort l’argent en entier le jour de l’achat. Tant que la semaine n’est pas finie, la part d’un jour est « provisoire ». Un achat compte toujours dans la semaine de sa date : <strong>faites les achats de la semaine à partir du lundi</strong>.</p>
           </div>
         )}
-        <Segmented label={x.flow === 'expense' ? 'Payé par' : 'Argent reçu'} value={x.paidBy} onChange={(v) => set({ paidBy: v })} options={(x.flow === 'expense' ? PAID_BY : RECEIVED_BY).map((o) => ({ value: o.value, label: o.label }))} />
+        <strong>{x.flow === 'expense' ? 'Payé par' : 'Argent reçu'}</strong>
+        <Segmented label={x.flow === 'expense' ? 'Payé par' : 'Argent reçu'} value={x.paidBy} onChange={(v) => set({ paidBy: v })} options={(x.flow === 'expense' ? PAID_BY : RECEIVED_BY).filter((o) => o.value !== 'admin' || canPayAsAdmin()).map((o) => ({ value: o.value, label: o.label }))} />
+        <span className="field-hint" data-testid="paidby-hint">{x.paidBy === 'cash' ? 'L’argent sort de la caisse tenue par la Gérante : il compte dans la Caisse du jour.' : x.paidBy === 'admin' ? 'Payé par l’Administrateur avec l’argent que la Gérante lui remet à chaque clôture : ne touche pas la Caisse du jour, se déduit de l’argent à verser au grand patron (page Versements).' : 'Payé par le propriétaire avec son propre argent, hors restaurant : ne touche ni la caisse ni l’argent à verser, mais compte bien dans les charges.'}</span>
         {a.error && <div className="field-error" role="alert">{a.error}</div>}
         <div className="row-end">
           <button type="button" className="btn btn-ghost" disabled={a.busy} onClick={() => submit(true)}>Enregistrer et saisir une autre</button>
@@ -254,12 +257,13 @@ function ExpenseSheet({ e, cancel, onClose }: { e: Expense; cancel?: Expense; on
   const rows: [string, string][] = [
     ['Date', `${frDate(e.date + 'T12:00:00')} à ${e.time}`], ['Catégorie', e.categoryName], ['Destination', destLabel(e)], ['Description', e.description || '—'],
     ['Quantité', `${String(e.qty).replace('.', ',')} ${e.unit}`], ['Prix unitaire', money(e.unitPrice, c.currency)], ['Montant', money(e.total, c.currency)],
-    ['Concerne', e.flow === 'expense' ? IMPUTATIONS.find((i) => i.value === e.imputation)!.label.toLowerCase() : '—'], [e.flow === 'expense' ? 'Payé par' : 'Argent', e.paidBy === 'cash' ? 'la caisse' : 'le propriétaire'], ['Saisi par', e.byName ?? '—'],
+    ['Concerne', e.flow === 'expense' ? IMPUTATIONS.find((i) => i.value === e.imputation)!.label.toLowerCase() : '—'], [e.flow === 'expense' ? 'Payé par' : 'Argent', ((e.flow === 'expense' ? PAID_BY : RECEIVED_BY).find((o) => o.value === e.paidBy)?.label ?? e.paidBy)], ['Saisi par', e.byName ?? '—'],
   ];
   return (
     <Sheet title={e.flow === 'expense' ? 'Dépense' : 'Recette diverse'} onClose={onClose}>
       {cancel && <Notice kind="error">Opération annulée par {cancel.byName} · motif : {cancel.reason}</Notice>}
       <dl className="dl">{rows.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
+      {!cancel && canPayAsAdmin() && <PaidByFix e={e} onDone={onClose} />}
       {!cancel && can(perm('expenses', 'delete')) && (asking ? (
         <form className="stack" onSubmit={(ev) => { ev.preventDefault(); a.run(async () => { await cancelExpense(e.id, reason); toast('Opération annulée'); onClose(); }); }}>
           <TextInput label="Motif de l’annulation" value={reason} onChange={(ev) => setReason(ev.target.value)} required autoFocus placeholder="Ex. : erreur de prix, saisie en double" />
@@ -329,3 +333,17 @@ function CategoryForm({ cat, monthly, onClose }: { cat?: Category; monthly: bool
 
 /** Une « recette » qui ressemble à un apport du propriétaire ou au fonds de caisse (à saisir ailleurs). */
 export const looksLikeContribution = (t: string) => /\b(apport|propri[ée]taire|patron|boss|fonds de caisse|fond de caisse|renflou|d[ée]pannage|avance du|pr[êe]t du|mis(e)? dans la caisse|remis en caisse|monnaie de d[ée]part)/i.test(t.normalize('NFC'));
+
+/** Corriger « Payé par » (Administrateur) : ex. un ancien achat « Propriétaire » qu'il a payé lui-même. Noté au journal. */
+function PaidByFix({ e, onDone }: { e: Expense; onDone: () => void }) {
+  const [to, setTo] = useState<PaidBy>(e.paidBy);
+  const a = useAction();
+  const opts = e.flow === 'expense' ? PAID_BY : RECEIVED_BY;
+  return (
+    <form className="stack-s paidby-fix" data-testid="paidby-fix" onSubmit={(ev) => { ev.preventDefault(); a.run(async () => { await changePaidBy(e.id, to); toast('« Payé par » corrigé (noté au journal)'); onDone(); }); }}>
+      <Select label={e.flow === 'expense' ? 'Corriger « Payé par »' : 'Corriger « Argent reçu »'} value={to} onChange={(ev) => setTo(ev.target.value as PaidBy)} options={opts.map((o) => ({ value: o.value, label: o.label }))} />
+      {a.error && <div className="field-error" role="alert">{a.error}</div>}
+      <div className="row-end"><button className="btn btn-ghost" data-testid="paidby-fix-save" disabled={a.busy || to === e.paidBy}>Enregistrer la correction</button></div>
+    </form>
+  );
+}

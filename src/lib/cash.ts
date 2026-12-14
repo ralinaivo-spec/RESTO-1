@@ -17,6 +17,11 @@ export interface Closing extends BaseRecord {
 }
 export interface Payout extends BaseRecord {
   date: string; time: string; at: string; amount: number; receivedBy: string; note: string; byId?: string; byName?: string;
+  /** Personne qui a remis l'argent au patron (1.7.4 ; avant : la personne qui a saisi). */
+  handedBy?: string;
+  /** D'où vient l'argent versé (1.7.4) : 'admin' = argent remis par la Gérante à l'Administrateur (ne touche pas la Caisse du jour) ;
+   *  'cash' ou absent (anciens versements) = pris directement dans la caisse du jour. */
+  from?: 'cash' | 'admin';
   cancelOf?: string; reason?: string;
 }
 
@@ -39,6 +44,8 @@ const sum = (l: { total?: number; amount?: number }[]) => l.reduce((s, x) => s +
 /** Ventes ENCAISSÉES dans la période (jour du paiement) : une commande non payée n'entre pas dans la caisse. */
 export const salesTotal = (sales: Sale[], r: Range) => cashedIn(sales, r.from, r.to).total;
 export const payoutsIn = (payouts: Payout[], r: Range) => payouts.filter((p) => p.date >= r.from && p.date <= r.to);
+/** Versements sortis de la Caisse du jour (les anciens, ou « pris dans la caisse ») : seuls ceux-là changent le solde du jour. */
+export const fromCash = (p: Payout) => (p.from ?? 'cash') === 'cash';
 
 /** Fonds de caisse au début du jour : celui saisi, sinon l'argent compté à la dernière clôture de la veille. */
 export function openingOf(date: string, closings: Closing[]): { amount: number; from: 'set' | 'previous' | 'none'; prevDate?: string; prevClosed?: boolean } {
@@ -74,7 +81,7 @@ export function daySummary(date: string, d: CashData): DaySummary {
   const incomeCash = sum(cashOps.filter((e) => e.flow === 'income'));
   const dailyPurchases = sum(cashOps.filter((e) => e.flow === 'expense' && e.imputation === 'day'));
   const otherCharges = sum(cashOps.filter((e) => e.flow === 'expense' && e.imputation !== 'day'));
-  const payouts = sum(payoutsIn(d.payouts, day));
+  const payouts = sum(payoutsIn(d.payouts, day).filter(fromCash));
   const contributions = sum(contributionsIn(d.contributions, day));
   const theoretical = opening + salesNet + incomeCash + contributions - dailyPurchases - otherCharges - payouts;
   const c = d.closings.find((x) => x.date === date);
@@ -94,11 +101,17 @@ export interface WeekSummary {
   contributed: number; netPaid: number; contributions: Contribution[];
   payouts: Payout[]; gaps: number; closedDays: number;
   chargesImputed: number; income: number; result: number;
+  /** Circuit réel (1.7.4) : argent remis par la Gérante aux clôtures (ventes + recettes − dépenses caisse + écart, jours clôturés),
+   *  argent des jours pas encore clôturés (provisoire), achats et recettes passés par l'Administrateur. */
+  handed: number; pending: number; unclosed: string[]; adminExpenses: number; adminIncome: number; adminList: Expense[];
   days: { date: string; sales: number; cashExpenses: number; payouts: number; status: 'open' | 'closed' | 'none'; gap?: number }[];
 }
 /**
  * Semaine de versement (lundi → dimanche).
- *  - À verser = ventes + recettes mises en caisse − dépenses payées par la caisse.
+ *  - Circuit réel (1.7.4) : chaque soir la Gérante clôture et remet l'argent à l'Administrateur ; il paie les grosses dépenses
+ *    avec cet argent et verse le reste au grand patron.
+ *  - À verser = argent remis aux clôtures (ventes + recettes en caisse − dépenses caisse + écart) + jours pas encore clôturés
+ *    − dépenses payées par l'Administrateur + recettes reçues par l'Administrateur.
  *  - Net reçu par le propriétaire = versements − apports du propriétaire (mouvements de trésorerie, hors bénéfice).
  *  - Reste à verser = à verser − net reçu (négatif : trop versé).
  *  - Résultat = ventes + recettes − charges imputées à la semaine (achats du jour, part des achats de la semaine,
@@ -116,19 +129,28 @@ export function weekSummary(anyDate: string, d: CashData): WeekSummary {
   const paid = sum(pays);
   const contribs = contributionsIn(d.contributions, range);
   const contributed = sum(contribs);
-  const due = sales + incomeCash - cashExpenses;
+  const adminExpenses = sum(ex.filter((e) => e.flow === 'expense' && e.paidBy === 'admin'));
+  const adminIncome = sum(ex.filter((e) => e.flow === 'income' && e.paidBy === 'admin'));
   const imp = makeImputer(d.sales);
   const chargesImputed = d.expenses.filter((e) => e.flow === 'expense').reduce((s, e) => s + imp.amount(e, range), 0);
   const days: WeekSummary['days'] = [];
-  let gaps = 0, closedDays = 0;
+  let gaps = 0, closedDays = 0, handed = 0, pending = 0;
+  const unclosed: string[] = [];
   for (let i = 0; i < 7; i++) {
     const date = addDays(range.from, i);
     const ds = daySummary(date, d);
     const c = d.closings.find((x) => x.date === date);
-    if (ds.gap != null) { gaps += ds.gap; closedDays++; }
+    const net = ds.sales + ds.incomeCash - ds.dailyPurchases - ds.otherCharges;
+    if (ds.gap != null) { gaps += ds.gap; closedDays++; handed += net + ds.gap; }
+    else { pending += net; if (net || ds.unpaid.length || ds.payouts || ds.contributions || c) unclosed.push(date); }
     days.push({ date, sales: ds.sales, cashExpenses: ds.dailyPurchases + ds.otherCharges - ds.incomeCash, payouts: ds.payouts, status: c ? c.status : 'none', gap: ds.gap });
   }
+  // À verser au grand patron = argent remis par la Gérante (+ jours pas encore clôturés) − achats payés par l'Administrateur.
+  const due = handed + pending - adminExpenses + adminIncome;
+  const cancelledEx = new Set(d.expenses.filter((e) => e.cancelOf).map((e) => e.cancelOf));
+  const adminList = ex.filter((e) => e.flow === 'expense' && e.paidBy === 'admin' && !e.cancelOf && !cancelledEx.has(e.id)).sort((a, b) => b.total - a.total);
   return {
+    handed, pending, unclosed, adminExpenses, adminIncome, adminList,
     range, sales, incomeCash, cashExpenses, due, paid, remaining: due - (paid - contributed),
     contributed, netPaid: paid - contributed, contributions: contribs.filter((p) => !p.cancelOf),
     payouts: pays.filter((p) => !p.cancelOf),
@@ -182,7 +204,7 @@ export async function reopenDay(date: string, reason: string) {
   await audit('cash.reopen', `Réouverture de la caisse du ${fr(date)} · motif : ${why}`, 'high');
 }
 
-export interface PayoutInput { date: string; time: string; amount: number | null; receivedBy: string; note: string }
+export interface PayoutInput { date: string; time: string; amount: number | null; receivedBy: string; handedBy?: string; note: string; from?: 'cash' | 'admin' }
 export function checkPayout(x: PayoutInput): string | null {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(x.date)) return 'Indiquez la date.';
   if (!/^\d{2}:\d{2}$/.test(x.time)) return 'Indiquez l’heure.';
@@ -193,10 +215,11 @@ export function checkPayout(x: PayoutInput): string | null {
 export async function addPayout(x: PayoutInput) {
   need(perm('payouts', 'add'), 'enregistrer des versements');
   const err = checkPayout(x); if (err) throw new Error(err);
-  if (get<Closing>('closings', closingId(x.date))?.status === 'closed') throw new Error(`La caisse du ${fr(x.date)} est clôturée : un responsable doit d’abord la rouvrir.`);
+  const from = x.from ?? 'admin';
+  if (from === 'cash' && get<Closing>('closings', closingId(x.date))?.status === 'closed') throw new Error(`La caisse du ${fr(x.date)} est clôturée : un responsable doit d’abord la rouvrir.`);
   const u = currentUser()!;
-  const [p] = await save('payouts', { id: newId(), date: x.date, time: x.time, at: nowIso(), amount: x.amount!, receivedBy: x.receivedBy.trim(), note: x.note.trim(), byId: u.id, byName: u.fullName });
-  await audit('payout.add', `Versement de ${ar(x.amount!)} le ${fr(x.date)} à ${x.receivedBy.trim()}`, 'medium');
+  const [p] = await save('payouts', { id: newId(), from, date: x.date, time: x.time, at: nowIso(), amount: x.amount!, receivedBy: x.receivedBy.trim(), handedBy: (x.handedBy ?? '').trim() || u.fullName, note: x.note.trim(), byId: u.id, byName: u.fullName });
+  await audit('payout.add', `Versement de ${ar(x.amount!)} le ${fr(x.date)} remis par ${(x.handedBy ?? '').trim() || u.fullName} à ${x.receivedBy.trim()}`, 'medium');
   return p as Payout;
 }
 export async function cancelPayout(id: string, reason: string) {
@@ -206,9 +229,9 @@ export async function cancelPayout(id: string, reason: string) {
   if (all<Payout>('payouts').some((x) => x.cancelOf === id)) throw new Error('Ce versement est déjà annulé.');
   const why = reason.replace(/\s+/g, ' ').trim();
   if (why.length < 3) throw new Error('Indiquez le motif de l’annulation.');
-  if (get<Closing>('closings', closingId(p.date))?.status === 'closed') throw new Error(`La caisse du ${fr(p.date)} est clôturée : un responsable doit d’abord la rouvrir.`);
+  if (fromCash(p) && get<Closing>('closings', closingId(p.date))?.status === 'closed') throw new Error(`La caisse du ${fr(p.date)} est clôturée : un responsable doit d’abord la rouvrir.`);
   const u = currentUser()!;
-  await save('payouts', { id: newId(), date: p.date, time: p.time, at: nowIso(), amount: -p.amount, receivedBy: p.receivedBy, note: p.note, byId: u.id, byName: u.fullName, cancelOf: id, reason: why });
+  await save('payouts', { id: newId(), from: p.from ?? 'cash', date: p.date, time: p.time, at: nowIso(), amount: -p.amount, receivedBy: p.receivedBy, handedBy: p.handedBy, note: p.note, byId: u.id, byName: u.fullName, cancelOf: id, reason: why });
   await audit('payout.cancel', `Versement de ${ar(p.amount)} du ${fr(p.date)} annulé · motif : ${why}`, 'high');
 }
 
@@ -264,7 +287,72 @@ export function pendingDays(today: string, sales: Sale[], closings: Closing[], d
 }
 const addDaysIso = (d: string, n: number) => { const x = new Date(d + 'T12:00:00'); x.setDate(x.getDate() + n); return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`; };
 
-// ---------- Détail d'une ligne de la Caisse du jour (lecture seule) ----------
+// ---------- Semaine de versement : les 7 jours et le rapprochement « À verser » → « Résultat » (1.7.4) ----------
+export interface WeekDay {
+  date: string; status: 'closed' | 'open' | 'none'; future: boolean; activity: boolean;
+  closedBy?: string; closedAt?: string; note?: string;
+  sales: number; salesCount: number; cashExpenses: number; incomeCash: number; contributions: number; payouts: number;
+  theoretical: number; counted?: number; gap?: number;
+  /** Argent du jour : ventes + recettes en caisse − dépenses caisse ; remis à l'Administrateur à la clôture (+ écart). */
+  net: number; handed?: number;
+}
+/** Les 7 jours (lundi → dimanche) : clôture de la Gérante et chiffres de la Caisse du jour de chaque jour. */
+export function weekDays(anyDate: string, d: CashData, today = ymdLocal()): WeekDay[] {
+  const range = rangeOf('week', mondayOf(anyDate));
+  return Array.from({ length: 7 }, (_, i) => {
+    const date = addDays(range.from, i);
+    const s = daySummary(date, d);
+    const c = d.closings.find((x) => x.date === date);
+    const cashExpenses = s.dailyPurchases + s.otherCharges;
+    const net = s.sales + s.incomeCash - cashExpenses;
+    return {
+      date, status: c?.status === 'closed' ? 'closed' : c ? 'open' : 'none', future: date > today,
+      activity: !!(s.sales || s.salesCount || cashExpenses || s.incomeCash || s.contributions || s.payouts || s.unpaid.length),
+      closedBy: c?.status === 'closed' ? c.closedByName : undefined, closedAt: c?.status === 'closed' ? c.closedAt : undefined, note: c?.status === 'closed' ? c.note : undefined,
+      sales: s.sales, salesCount: s.salesCount, cashExpenses, incomeCash: s.incomeCash, contributions: s.contributions, payouts: s.payouts,
+      theoretical: s.theoretical, counted: s.counted, gap: s.gap, net, handed: s.gap != null ? net + s.gap : undefined,
+    };
+  });
+}
+const ymdLocal = () => { const n = new Date(); return `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, '0')}-${String(n.getDate()).padStart(2, '0')}`; };
+
+export interface RecoLine { key: string; label: string; amount: number; hint?: string }
+/**
+ * Rapprochement « À verser au grand patron » → « Résultat de la semaine », ligne par ligne avec la cause.
+ * Avec le circuit réel (achats payés par la caisse ou par l'Administrateur), les deux tombent juste ; ce qui reste vient de :
+ * écarts de caisse, recettes remises au propriétaire, dépenses payées par le propriétaire hors restaurant, et le décalage entre
+ * l'argent sorti cette semaine et la part de la semaine (charges du mois, achats de la semaine payés une autre semaine).
+ * La somme est exacte (contrôle `ok`). Info hors calcul : commandes de la semaine pas encore payées.
+ */
+export function weekReconcile(anyDate: string, d: CashData, w = weekSummary(anyDate, d)) {
+  const r = w.range;
+  const inW = (x: { date: string }) => x.date >= r.from && x.date <= r.to;
+  const imp = makeImputer(d.sales);
+  let monthPaid = 0, monthShare = 0, owner = 0, weekDiff = 0, dayDiff = 0;
+  for (const e of d.expenses) {
+    if (e.flow !== 'expense') continue;
+    const share = imp.amount(e, r);
+    const out = e.paidBy !== 'owner' && inW(e) ? e.total : 0;
+    if (e.paidBy === 'owner') owner -= share;
+    else if (e.imputation === 'month') { monthPaid += out; monthShare -= share; }
+    else if (e.imputation === 'week') weekDiff += out - share;
+    else dayDiff += out - share;
+  }
+  const ownerIncome = sum(d.expenses.filter((e) => inW(e) && e.flow === 'income' && e.paidBy === 'owner'));
+  const lines: RecoLine[] = [
+    { key: 'gaps', label: 'Écarts de caisse à la clôture', amount: -w.gaps, hint: w.gaps < 0 ? 'il manquait de l’argent à la clôture : l’argent remis est plus petit, mais le bénéfice ne change pas' : 'il y avait trop d’argent à la clôture : l’argent remis est plus grand, mais le bénéfice ne change pas' },
+    { key: 'ownerIncome', label: 'Recettes diverses remises directement au propriétaire', amount: ownerIncome, hint: 'comptent dans le résultat, mais ne sont passées ni par la caisse ni par l’Administrateur' },
+    { key: 'owner', label: 'Dépenses payées par le Propriétaire, hors restaurant (part de cette semaine)', amount: owner, hint: 'jamais sorties de l’argent du restaurant, mais ce sont bien des charges' },
+    { key: 'monthPaid', label: 'Charges du mois payées cette semaine (sorties en entier)', amount: monthPaid, hint: 'salaires, loyer, JIRAMA… payés en entier cette semaine, mais répartis sur tout le mois dans le résultat' },
+    { key: 'monthShare', label: 'Part de cette semaine des charges du mois', amount: monthShare, hint: 'part qui revient à cette semaine, au prorata des ventes, même si la charge est payée une autre semaine' },
+    { key: 'weekDiff', label: 'Achats de la semaine : argent sorti cette semaine − part de cette semaine', amount: weekDiff, hint: 'un achat « de la semaine » payé une autre semaine, ou pas encore réparti' },
+    { key: 'dayDiff', label: 'Achats du jour : argent sorti cette semaine − part de cette semaine', amount: dayDiff },
+  ].filter((l) => l.amount !== 0);
+  const total = w.due + lines.reduce((a, l) => a + l.amount, 0);
+  const unpaid = unpaidSales(d.sales.filter(inW), cancelMap(d.sales.filter(inW)));
+  return { due: w.due, lines, result: w.result, total, ok: total === w.result, unpaidCount: unpaid.length, unpaidTotal: unpaid.reduce((a, x) => a + x.total, 0) };
+}
+
 // ---------- Ce que chaque rôle voit de la caisse (1.7.2) ----------
 /**
  * monthly : charges du mois en détail ; payouts : versements au propriétaire ; contributions : apports du propriétaire.
@@ -299,6 +387,7 @@ export function cashLines(date: string, d: CashData, v: CashView = FULL_VIEW, s 
   return out;
 }
 
+// ---------- Détail d'une ligne de la Caisse du jour (lecture seule) ----------
 export type CashDetailKind = 'opening' | 'sales' | 'income' | 'contributions' | 'purchases' | 'charges' | 'payouts' | 'theoretical' | 'paidLater' | 'unpaid' | 'otherDays';
 export interface CashDetailItem { key: string; title: string; sub: string; amount: number; saleId?: string; lines?: string }
 export interface CashDetail {
@@ -360,7 +449,7 @@ export function cashDetail(kind: CashDetailKind, date: string, d: CashData, s = 
     case 'purchases': return mk('Achats du jour payés par la caisse', cashOps.filter((e) => e.flow === 'expense' && e.imputation === 'day').map(opItem), -s.dailyPurchases);
     case 'charges': { const l = cashOps.filter((e) => e.flow === 'expense' && e.imputation !== 'day'); return mk(v.monthly ? 'Autres charges payées par la caisse' : 'Achats de la semaine payés par la caisse', l.map(opItem), -sum(l), 'Total', { intro: v.monthly ? 'Charges de la semaine ou du mois payées ce jour avec l’argent de la caisse.' : 'Achats de la semaine payés ce jour avec l’argent de la caisse.' }); }
     case 'payouts': {
-      const list = payoutsIn(d.payouts, { from: date, to: date }).sort((a, b) => (a.at ?? '').localeCompare(b.at ?? ''));
+      const list = payoutsIn(d.payouts, { from: date, to: date }).filter(fromCash).sort((a, b) => (a.at ?? '').localeCompare(b.at ?? ''));
       return mk('Versements au propriétaire', list.map((p) => ({ key: p.id, amount: -p.amount, title: `${p.cancelOf ? 'Annulation du versement' : 'Versement'} à ${p.receivedBy}`, sub: [`${fr(p.date)} ${p.time}`, p.byName ? `saisi par ${p.byName}` : '', p.note, p.reason ? `motif : ${p.reason}` : ''].filter(Boolean).join(' · ') })), -s.payouts);
     }
     case 'theoretical': {
