@@ -809,3 +809,32 @@ table.week-mini th, table.week-mini td { padding: 6px 8px; font-size: .88rem; }
 }
 .wrap-list .list-item { flex-wrap: wrap; row-gap: 6px; }
 .wrap-list .li-main { flex: 1 1 220px; min-width: 0; }
+
+/* ---------- 1.8.0 : revue de l'affichage — rien ne se chevauche, ne déborde ni n'est coupé ---------- */
+/* Une liste qui défile (max-height) ne doit jamais écraser ses lignes les unes sur les autres. */
+.list > * { flex-shrink: 0; }
+/* Titres et sous-titres des lignes : sur plusieurs lignes si besoin, jamais coupés ni par-dessus le montant. */
+.li-main, .li-title, .li-sub { display: block; }
+.li-title, .li-sub { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; }
+.li-sub { line-height: 1.35; margin-top: 2px; }
+.list-item > strong.num, .list-item > .price, .list-item > .li-side, .list-item > .num { flex: none; white-space: nowrap; }
+/* Détail d'une ligne de la Caisse du jour : nom en gras, une ligne grise courte, montant à droite. */
+.cd-item { align-items: flex-start; gap: 10px; }
+.cd-item .li-title { line-height: 1.3; }
+.cd-item > strong.num { padding-top: 1px; }
+/* Barres des rapports : le libellé passe à la ligne au lieu d'être coupé. */
+.hb-label { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; line-height: 1.25; }
+/* Une ligne cliquable (ventes) garde toujours assez de place pour son texte. */
+.sale-row .li-open { flex: 1 1 220px; }
+@media (max-width: 767px) {
+  /* Téléphone : les boutons d'une ligne passent sous le texte au lieu de l'écraser. */
+  .list-item { flex-wrap: wrap; row-gap: 8px; }
+  .list-item > .li-main { flex: 1 1 160px; }
+  .list-item > .btn, .list-item > .icon-btn { flex: none; }
+  .hbar { grid-template-columns: 1fr auto; }
+  .hbar > :nth-child(2) { grid-column: 1 / -1; grid-row: 2; }
+}
+/* Notifications : le texte garde sa place, les boutons passent dessous s'il en manque. */
+.notif { flex-wrap: wrap; }
+.notif-main { flex: 1 1 200px; }
+.notif-actions { flex: 0 1 auto; margin-left: auto; }

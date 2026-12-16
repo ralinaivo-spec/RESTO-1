@@ -1,6 +1,6 @@
 {
   "name": "resto-1",
-  "version": "1.7.9",
+  "version": "1.8.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -9,7 +9,8 @@
     "typecheck": "tsc --noEmit",
     "test:unit": "node scripts/unit.mjs",
     "test:e2e": "node scripts/e2e.mjs",
-    "test": "npm run typecheck && npm run test:unit && npm run build && npm run test:e2e",
+    "test:layout": "node scripts/layout.mjs",
+    "test": "npm run typecheck && npm run test:unit && npm run build && npm run test:e2e && npm run test:layout",
     "icons": "node scripts/icons.mjs"
   },
   "dependencies": {

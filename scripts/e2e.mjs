@@ -2442,7 +2442,7 @@ try {
     ok(true, 'fermeture par la croix');
     // Achats du jour
     const dpu = await openDet('purchases');
-    ok(dpu.includes('Poulet du marché') && dpu.includes('Viande et volaille') && dpu.includes('08:15') && dpu.includes('saisi par Soa Caissière') && dpu.includes('−25 000 Ar') && dpu.includes('justificatif : aucun'), 'Achats du jour : libellé, catégorie, heure, auteur, montant, justificatif');
+    ok(dpu.includes('Poulet du marché') && dpu.includes('Viande et volaille') && dpu.includes('08:15') && dpu.includes('saisi par Soa Caissière') && dpu.includes('−25 000 Ar') && !dpu.includes('justificatif'), 'Achats du jour : libellé, catégorie, heure, auteur, montant ; « justificatif : aucun » masqué');
     await close('outside');
     ok(true, 'fermeture en touchant à côté');
     const din = await openDet('income');

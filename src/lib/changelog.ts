@@ -4,6 +4,13 @@ export interface Release { version: string; date: string; items: string[] }
 
 export const CHANGELOG: Release[] = [
   {
+    version: '1.8.0', date: '2026-12-16', items: [
+      'Affichage revu partout : plus aucun texte qui se chevauche, déborde ou est coupé, sur téléphone, tablette et ordinateur. Les noms longs passent à la ligne ; sur téléphone, les boutons d’une ligne passent sous le texte.',
+      'Fenêtres de détail de la Caisse du jour : le nom en gras, en dessous une ligne courte (catégorie · heure · saisi par · quantité × prix), le montant à droite. L’explication des charges réparties est donnée une seule fois en haut ; « justificatif : aucun » n’est plus affiché.',
+      'Nouveau contrôle automatique de l’affichage dans les tests (6 tailles d’écran, tous les écrans, onglets et fenêtres principales) pour que ces problèmes ne reviennent pas.',
+    ],
+  },
+  {
     version: '1.7.9', date: '2026-12-16', items: [
       'Caisse du jour : chaque soir, après la clôture, tout l’argent compté est remis à l’Administrateur. La caisse repart donc de 0 Ar le lendemain : le fonds de caisse n’est plus repris de la clôture de la veille.',
       'Le solde théorique d’un jour ne compte que les mouvements de ce jour : quand le compte est juste, aucun motif d’écart n’est demandé. Option facultative « Monnaie laissée en caisse ce matin » (notée au journal).',

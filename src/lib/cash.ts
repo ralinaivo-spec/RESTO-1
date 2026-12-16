@@ -503,11 +503,18 @@ const saleItem = (s: Sale, mode: 'paid' | 'unpaid' | 'other'): CashDetailItem =>
     s.sellerName ? `serveur : ${s.sellerName}` : '',
   ].filter(Boolean).join(' · '),
 });
+/** Ligne d'achat dans le détail : nom en gras, puis une ligne courte (catégorie · heure · saisi par · quantité × prix). */
 const opItem = (e: Expense): CashDetailItem => ({
   key: e.id, amount: e.flow === 'expense' ? -e.total : e.total,
   title: `${e.cancelOf ? 'Annulation : ' : ''}${e.description || e.categoryName}`,
-  sub: [e.categoryName, `${e.time || hhmmOf(e.at)}`, e.byName ? `saisi par ${e.byName}` : '', e.qty > 1 ? `${e.qty} ${e.unit || ''} × ${groupDigits(e.unitPrice)} Ar`.replace(/\s+/g, ' ') : '', e.reason ? `motif : ${e.reason}` : '', e.flow === 'expense' && e.imputation === 'week' ? 'charge répartie sur la semaine (entre les jours du lundi au dimanche, selon leurs ventes ; l’argent est sorti en entier ce jour)' : e.flow === 'expense' && e.imputation === 'month' ? 'charge répartie sur le mois (entre les jours, selon leurs ventes ; l’argent est sorti en entier ce jour)' : '', 'justificatif : aucun'].filter(Boolean).join(' · '),
+  sub: [e.categoryName, `${e.time || hhmmOf(e.at)}`, e.byName ? `saisi par ${e.byName}` : '', e.qty > 1 ? `${groupDigits(e.qty)} ${e.unit || ''} × ${groupDigits(e.unitPrice)} Ar`.replace(/\s+/g, ' ') : '', e.reason ? `motif : ${e.reason}` : ''].filter(Boolean).join(' · '),
 });
+/** Explication des charges réparties, une seule fois en haut de la fenêtre (et non sur chaque ligne). */
+const spreadIntro = (l: Expense[]) => {
+  const w = l.some((e) => e.flow === 'expense' && e.imputation === 'week'), m = l.some((e) => e.flow === 'expense' && e.imputation === 'month');
+  if (!w && !m) return '';
+  return ` L’argent est sorti en entier ce jour ; ${w ? 'charge répartie sur la semaine (du lundi au dimanche)' : 'charge répartie sur le mois'}${w && m ? ' ou sur le mois' : ''}, entre les jours selon leurs ventes.`;
+};
 
 /** Ce qui compose une ligne de la Caisse du jour : liste, total par plat, calcul du solde. Rien n'est modifié. */
 export function cashDetail(kind: CashDetailKind, date: string, d: CashData, s = daySummary(date, d), v: CashView = FULL_VIEW): CashDetail {
@@ -541,7 +548,7 @@ export function cashDetail(kind: CashDetailKind, date: string, d: CashData, s = 
         { intro: 'Argent mis dans la caisse par le propriétaire : ni recette, ni charge (le bénéfice ne change pas).' });
     }
     case 'purchases': return mk('Achats du jour payés par la caisse', cashOps.filter((e) => e.flow === 'expense' && e.imputation === 'day').map(opItem), -s.dailyPurchases);
-    case 'charges': { const l = cashOps.filter((e) => e.flow === 'expense' && e.imputation !== 'day'); return mk(v.monthly ? 'Autres charges payées par la caisse' : 'Achats de la semaine payés par la caisse', l.map(opItem), -sum(l), 'Total', { intro: v.monthly ? 'Charges de la semaine ou du mois payées ce jour avec l’argent de la caisse.' : 'Achats de la semaine payés ce jour avec l’argent de la caisse.' }); }
+    case 'charges': { const l = cashOps.filter((e) => e.flow === 'expense' && e.imputation !== 'day'); return mk(v.monthly ? 'Autres charges payées par la caisse' : 'Achats de la semaine payés par la caisse', l.map(opItem), -sum(l), 'Total', { intro: (v.monthly ? 'Charges de la semaine ou du mois payées ce jour avec l’argent de la caisse.' : 'Achats de la semaine payés ce jour avec l’argent de la caisse.') + spreadIntro(l) }); }
     case 'payouts': {
       const list = payoutsIn(d.payouts, { from: date, to: date }).filter(fromCash).sort((a, b) => (a.at ?? '').localeCompare(b.at ?? ''));
       return mk('Versements au propriétaire', list.map((p) => ({ key: p.id, amount: -p.amount, title: `${p.cancelOf ? 'Annulation du versement' : 'Versement'} ${p.receivedBy && p.receivedBy !== 'Grand patron' ? `à ${p.receivedBy}` : 'au grand patron'}`, sub: [`${fr(p.date)} ${p.time}`, p.byName ? `saisi par ${p.byName}` : '', p.note, p.reason ? `motif : ${p.reason}` : ''].filter(Boolean).join(' · ') })), -s.payouts);
