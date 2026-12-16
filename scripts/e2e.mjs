@@ -3272,17 +3272,17 @@ try {
     // b) Versements : 7 jours, argent remis, dépenses de l'Administrateur, à verser
     await p.goto(URL_ + '#/versements?semaine=2026-12-07');
     await p.getByTestId('week-days').waitFor();
-    const rows = p.getByTestId('week-days').locator('tbody tr');
+    const rows = p.getByTestId('week-days').locator('tbody tr.wd-row');
     ok(await rows.count() === 7 && N(await rows.first().innerText()).startsWith('Lundi') && N(await rows.last().innerText()).startsWith('Dimanche'), 'les 7 jours, du lundi 07/12 au dimanche 13/12');
     const r11 = N(await p.getByTestId('wd-2026-12-11').innerText());
-    ok(r11.includes('Clôturé') && r11.includes('Rado Rakoto') && / à \d\d:\d\d/.test(r11) && r11.includes('RAS (test 1.7.4)') && r11.includes('−25 000 Ar'), 'vendredi : clôturé par, à quelle heure, remarque, dépenses caisse');
+    ok(r11.includes('Clôturé') && r11.includes('Rado Rakoto') && / à \d\d:\d\d/.test(r11) && N(await p.getByTestId('wd-note-2026-12-11').innerText()).includes('RAS (test 1.7.4)') && r11.includes('−25 000 Ar'), 'vendredi : clôturé par, à quelle heure, remarque (sur sa ligne), dépenses caisse');
     ok(!N(await p.getByTestId('wd-2026-12-07').innerText()).includes('40 000'), 'lundi : les 40 000 Ar de l’Administrateur ne sont pas dans les dépenses caisse');
     const r12 = N(await p.getByTestId('wd-2026-12-12').innerText());
     ok(r12.includes('Non clôturé') && r12.includes('pas encore') && await p.getByTestId('wd-2026-12-12').evaluate((e) => e.classList.contains('wd-alert')), 'samedi 12/12 sans clôture : « Non clôturé » en alerte, argent pas encore remis');
     ok(N(await p.getByTestId('week-unclosed').innerText()).includes('samedi 12/12'), 'alerte en haut : jours non clôturés');
     const tot = await amt('wd-total-sales');
     ok(tot === base.sales + 118800, `total des ventes de la semaine : +118 800 Ar (${tot} Ar)`);
-    const daySum = await p.evaluate(() => [...document.querySelectorAll('[data-testid=week-days] tbody tr')].map((tr) => Number(tr.children[2].firstChild.textContent.replace(/[^\d]/g, ''))).reduce((a, b) => a + b, 0));
+    const daySum = await p.evaluate(() => [...document.querySelectorAll('[data-testid=week-days] tbody tr.wd-row')].map((tr) => Number(tr.children[2].firstChild.textContent.replace(/[^\d]/g, ''))).reduce((a, b) => a + b, 0));
     ok(daySum === tot, 'ventes de la semaine = somme exacte des 7 lignes');
     ok(await amt('pb-admin') === base.admin - 55000 && N(await p.getByTestId('admin-expenses').innerText()).includes('Henakisoa 40 kg (test 1.7.4)'), 'dépenses payées par l’Administrateur : −55 000 Ar de plus (40 000 henakisoa + 15 000 riz corrigé), avec le détail');
     const due = await amt('w-due');
@@ -3637,6 +3637,54 @@ try {
     ok(N(await p.getByTestId('wd-total-handed').innerText()) === '225 800 Ar' && N(await p.getByTestId('pb-handed').innerText()).includes('225 800 Ar'), 'Versements : argent remis par la Gérante = 170 800 + 55 000 = 225 800 Ar (argent compté à chaque clôture, sans double comptage)');
     await p.getByTestId('week-days').scrollIntoViewIfNeeded();
     await shot(p, '179-versements-argent-remis');
+    await A.ctx.close();
+  }
+  // ---------- 46. Clôture faite avant la 1.7.9 avec le fonds de caisse de la veille : correction (1.8.3) ----------
+  {
+    let A = await open(); p = A.p;
+    await p.goto(URL_);
+    await p.waitForFunction(() => !!window.__resto1, null, { timeout: 15000 });
+    await p.getByRole('button', { name: 'Se connecter' }).or(p.locator('main h1, main h2')).first().waitFor();
+    await p.waitForTimeout(800);
+    await loginAs('patron', 'Nouveau2026');
+    await p.getByRole('heading', { name: 'Bonjour Rado' }).waitFor();
+    await p.evaluate(async () => {
+      const R = window.__resto1;
+      const S = (id, date, total) => ({ id, kind: 'sale', number: 'T-' + id, date, at: date + 'T08:00:00.000Z', lines: [{ itemId: 'x183', typeId: 't183', name: 'Henakisoa ritra (test 1.8.3)', typeName: 'VARY SY LAOKA', qty: 1, unitPrice: total, total }], total, sellerName: 'Rojo', payState: 'paid', paidDate: date, paidAt: date + 'T08:05:00.000Z' });
+      const E = (id, date, total) => ({ id, flow: 'expense', date, time: '07:00', at: date + 'T04:00:00.000Z', categoryId: 'cat-viande', categoryName: 'Viande et volaille', description: 'Achats (test 1.8.3)', qty: 1, unit: 'forfait', unitPrice: total, total, imputation: 'day', paidBy: 'cash', byId: 'u-ger-183', byName: 'Rojo Caroline' });
+      await R.save('sales', [S('f183-a', '2025-12-15', 454200), S('f183-b', '2025-12-16', 376900), S('f183-c', '2025-12-17', 292900)]);
+      await R.save('expenses', [E('f183-e1', '2025-12-15', 126300), E('f183-e2', '2025-12-16', 206100)]);
+      // Clôtures telles qu'enregistrées avant la 1.7.9 : le 16/12 a repris 327 900 Ar comme fonds de caisse
+      await R.save('closings', [
+        { id: 'cl-2025-12-15', date: '2025-12-15', status: 'closed', opening: 0, counted: 327900, theoretical: 327900, gap: 0, note: '', closedAt: '2025-12-15T19:12:00.000Z', closedByName: 'Rojo Caroline', history: [{ at: '2025-12-15T19:12:00.000Z', byName: 'Rojo Caroline', action: 'close', detail: 'Compté 327 900 Ar' }] },
+        { id: 'cl-2025-12-16', date: '2025-12-16', status: 'closed', opening: 327900, counted: 170800, theoretical: 498700, gap: -327900, note: 'Écart t@ vente le 14/12/26 (remarque de la Gérante, test 1.8.3)', closedAt: '2025-12-16T17:18:00.000Z', closedByName: 'Rojo Caroline', history: [{ at: '2025-12-16T17:18:00.000Z', byName: 'Rojo Caroline', action: 'close', detail: 'Compté 170 800 Ar · théorique 498 700 Ar · écart −327 900 Ar' }] },
+      ]);
+    });
+    await p.setViewportSize({ width: 1366, height: 900 });
+    await p.goto(URL_ + '#/versements?semaine=2025-12-15');
+    await p.getByTestId('week-days').waitFor();
+    await p.waitForFunction(() => window.__resto1.get('closings', 'cl-2025-12-16')?.opening === 0, null, { timeout: 10000 });
+    await p.waitForTimeout(500);
+    const c16 = await p.evaluate(() => window.__resto1.get('closings', 'cl-2025-12-16'));
+    ok(c16.status === 'closed' && c16.counted === 170800 && c16.theoretical === 170800 && c16.gap === 0 && c16.note.startsWith('Écart t@ vente le 14/12/26'), 'clôture du mardi corrigée : fonds 0, solde théorique 170 800, écart 0 ; clôture, argent compté et remarque gardés');
+    const h = c16.history.find((x) => x.action === 'fix');
+    const hd = N(h?.detail ?? '').replace(/-/g, '−');
+    ok(hd.includes('fonds de caisse 327 900 Ar') && hd.includes('solde théorique 498 700 Ar') && hd.includes('écart −327 900 Ar') && hd.includes('remis à l’Administrateur 170 800 Ar'), 'historique de la journée : anciennes valeurs gardées (fonds 327 900, théorique 498 700, écart −327 900)');
+    const au = await p.evaluate(() => window.__resto1.all('audit').filter((a) => a.action === 'cash.fix').map((a) => a.details));
+    ok(au.length === 1 && au[0].includes('Caisse du 16/12/2025 corrigée (1.8.3)') && au[0].includes('Argent compté et remarque inchangés'), 'correction notée au journal, une seule fois');
+    const row = N(await p.getByTestId('wd-2025-12-16').innerText());
+    ok(row.includes('170 800 Ar') && !row.includes('157 100') && !row.includes('498 700') && !row.includes('327 900'), `Versements, mardi : solde 170 800, compté 170 800, écart 0, remis 170 800 Ar (${row.replace(/\n/g, ' ')})`);
+    ok(N(await p.getByTestId('wd-total-handed').innerText()) === '498 700 Ar' && N(await p.getByTestId('wd-total-gap').innerText()) === '0 Ar' && N(await p.getByTestId('pb-handed').innerText()).includes('498 700 Ar'), 'total semaine : remis 327 900 + 170 800 = 498 700 Ar, écart 0');
+    const note = p.getByTestId('wd-note-2025-12-16');
+    const vis = await note.evaluate((el) => { const td = el.querySelector('td'); const wrap = el.closest('.table-wrap').getBoundingClientRect(); const r = td.getBoundingClientRect(); const range = document.createRange(); range.selectNodeContents(td); const t = range.getBoundingClientRect(); return { inside: t.right <= wrap.right + 1 && t.left >= wrap.left - 1, full: td.scrollWidth <= td.clientWidth + 1 }; });
+    ok(vis.inside && vis.full && N(await note.innerText()).includes('Écart t@ vente le 14/12/26 (remarque de la Gérante, test 1.8.3)'), 'remarque de la clôture entièrement visible (sur sa propre ligne, rien de coupé à droite)');
+    await p.getByTestId('week-days').scrollIntoViewIfNeeded();
+    await shot(p, '183-versements-semaine-corrigee');
+    // Rien d'autre n'est touché au rechargement
+    await p.reload(); await p.getByTestId('week-days').waitFor(); await p.waitForTimeout(800);
+    ok((await p.evaluate(() => window.__resto1.all('audit').filter((a) => a.action === 'cash.fix').length)) === 1, 'rechargement : pas de deuxième correction');
+    await p.goto(URL_ + '#/caisse-du-jour?jour=2025-12-16'); await p.getByTestId('theoretical').waitFor();
+    ok(N(await p.getByTestId('theoretical').innerText()) === '170 800 Ar' && (await text(p)).includes('Correction automatique'), 'Caisse du jour du mardi : solde théorique 170 800 Ar ; historique « Correction automatique »');
     await A.ctx.close();
   }
 } catch (e) {

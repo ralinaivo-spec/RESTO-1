@@ -851,3 +851,8 @@ table.week-mini th, table.week-mini td { padding: 6px 8px; font-size: .88rem; }
 .exp-group-items .list-item .li-title { font-weight: 500; }
 @media (max-width: 767px) { .exp-group-items .list-item { padding-left: 22px; } }
 [data-testid=exp-grand-total] strong { overflow-wrap: anywhere; }
+/* 1.8.3 : remarque de clôture sur sa propre ligne, entièrement visible */
+table.week-days tr.wd-note-row td { white-space: normal; overflow-wrap: anywhere; font-size: .86rem; color: var(--text); background: var(--surface-2); padding: 6px 10px 8px 16px; border-top: 0; }
+table.week-days tr.wd-note-row .wd-note-label { font-weight: 700; color: var(--muted); margin-right: 4px; }
+table.week-days tr.wd-row:has(+ tr.wd-note-row) td { border-bottom: 0; }
+@media (max-width: 720px) { table.week-days tr.wd-note-row { display: block; padding: 0 8px 10px; } table.week-days tr.wd-note-row td { display: block; } }

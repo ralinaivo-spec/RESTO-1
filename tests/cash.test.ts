@@ -49,14 +49,14 @@ ok(openingOf('2026-12-10', closings).from === 'none' && openingOf('2026-12-10', 
   ok(ww.handed === 70000 + 53000 && ww.gaps === 0, 'Versements : argent remis par la Gérante = 70 000 + 53 000 (argent compté à chaque clôture, sans double comptage)');
   const cl3: Closing[] = [...cl2.slice(0, 1), { ...b, id: 'cl-2026-12-08', date: '2026-12-08', status: 'closed', opening: 10000, counted: 63000, history: [{ at: '', action: 'opening', detail: '' }] }];
   const ww3 = weekSummary('2026-12-07', { ...d2, closings: cl3 });
-  ok(daySummary('2026-12-08', { ...d2, closings: cl3 }).theoretical === 63000 && ww3.handed === 70000 + 53000, 'monnaie laissée le matin (10 000) : comptée dans le solde, pas dans l’argent remis (63 000 − 10 000)');
+  ok(daySummary('2026-12-08', { ...d2, closings: cl3 }).theoretical === 63000 && ww3.handed === 70000 + 63000 && ww3.handedAdjust === 10000 && ww3.due === ww.due, 'monnaie laissée le matin (10 000) : remis = argent compté (63 000), la monnaie du matin est déduite à part ; « À verser » inchangé');
 }
 
 // Semaine
 const w = weekSummary('2026-12-10', data);
 ok(w.range.from === '2026-12-07' && w.range.to === '2026-12-13', 'semaine du lundi au dimanche');
 ok(w.sales === 300000, 'ventes de la semaine : 300 000 Ar (dimanche inclus, lundi suivant exclu, annulation déduite)');
-ok(w.due === 300000 + 3000 - 100000 - 1000 && w.handed === 100000 - 30000 - 1000 && w.pending === 203000 - 70000, 'à verser : argent remis à la clôture du lundi (69 000, écart −1 000 compris) + jours pas encore clôturés (133 000) = 202 000 Ar');
+ok(w.due === 300000 + 3000 - 100000 - 1000 && w.handed === 89000 && w.handedAdjust === 20000 && w.pending === 203000 - 70000, 'à verser : argent compté à la clôture du lundi (89 000) − monnaie du matin (20 000), écart −1 000 compris + jours pas encore clôturés (133 000) = 202 000 Ar');
 ok(w.paid === 90000 && w.remaining === 112000, 'versements : 50 000 + 40 000 (annulé exclu) ; reste 112 000 Ar');
 ok(w.payouts.length === 3, 'liste des versements (l’annulé reste visible)');
 ok(w.chargesImputed === 30000 + 70000 + 10000 + 265714, 'charges imputées : jour 30 000 + semaine 70 000 + propriétaire 10 000 + loyer 310 000 × ventes de la semaine (300 000) / ventes de décembre (350 000) = 265 714');

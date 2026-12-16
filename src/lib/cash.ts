@@ -14,7 +14,7 @@ export interface Closing extends BaseRecord {
   date: string; status: 'open' | 'closed'; opening?: number; counted?: number; theoretical?: number; gap?: number; note?: string;
   closedAt?: string; closedByName?: string;
   unpaidAtClose?: { id: string; number: string; total: number }[];   // commandes non payées au moment de la clôture
-  history?: { at: string; byName?: string; action: 'close' | 'reopen' | 'opening'; detail: string }[];
+  history?: { at: string; byName?: string; action: 'close' | 'reopen' | 'opening' | 'fix'; detail: string }[];
 }
 export interface Payout extends BaseRecord {
   date: string; time: string; at: string; amount: number; receivedBy: string; note: string; byId?: string; byName?: string;
@@ -115,7 +115,10 @@ export interface WeekSummary {
   chargesImputed: number; income: number; result: number;
   /** Circuit réel (1.7.4) : argent remis par la Gérante aux clôtures (ventes + recettes − dépenses caisse + écart, jours clôturés),
    *  argent des jours pas encore clôturés (provisoire), achats et recettes passés par l'Administrateur. */
-  handed: number; pending: number; unclosed: string[]; adminExpenses: number; adminIncome: number; adminList: Expense[];
+  handed: number;
+  /** Dans l'argent remis mais pas gagné par le restaurant cette semaine : monnaie laissée le matin + apports − versements pris dans la caisse. */
+  handedAdjust: number;
+  pending: number; unclosed: string[]; adminExpenses: number; adminIncome: number; adminList: Expense[];
   days: { date: string; sales: number; cashExpenses: number; payouts: number; status: 'open' | 'closed' | 'none'; gap?: number }[];
 }
 /**
@@ -146,23 +149,24 @@ export function weekSummary(anyDate: string, d: CashData): WeekSummary {
   const imp = makeImputer(d.sales);
   const chargesImputed = d.expenses.filter((e) => e.flow === 'expense').reduce((s, e) => s + imp.amount(e, range), 0);
   const days: WeekSummary['days'] = [];
-  let gaps = 0, closedDays = 0, handed = 0, pending = 0;
+  let gaps = 0, closedDays = 0, handed = 0, handedAdjust = 0, pending = 0;
   const unclosed: string[] = [];
   for (let i = 0; i < 7; i++) {
     const date = addDays(range.from, i);
     const ds = daySummary(date, d);
     const c = d.closings.find((x) => x.date === date);
     const net = ds.sales + ds.incomeCash - ds.dailyPurchases - ds.otherCharges;
-    if (ds.gap != null) { gaps += ds.gap; closedDays++; handed += net + ds.gap; }
+    // 1.8.3 : argent remis à l'Administrateur = l'argent compté à la clôture (jamais diminué d'un fonds de caisse).
+    if (ds.gap != null) { gaps += ds.gap; closedDays++; handed += ds.counted ?? 0; handedAdjust += ds.opening + ds.contributions - ds.payouts; }
     else { pending += net; if (net || ds.unpaid.length || ds.payouts || ds.contributions || c) unclosed.push(date); }
     days.push({ date, sales: ds.sales, cashExpenses: ds.dailyPurchases + ds.otherCharges - ds.incomeCash, payouts: ds.payouts, status: c ? c.status : 'none', gap: ds.gap });
   }
   // À verser au grand patron = argent remis par la Gérante (+ jours pas encore clôturés) − achats payés par l'Administrateur.
-  const due = handed + pending - adminExpenses + adminIncome;
+  const due = handed - handedAdjust + pending - adminExpenses + adminIncome;
   const cancelledEx = new Set(d.expenses.filter((e) => e.cancelOf).map((e) => e.cancelOf));
   const adminList = ex.filter((e) => e.flow === 'expense' && e.paidBy === 'admin' && !e.cancelOf && !cancelledEx.has(e.id)).sort((a, b) => b.total - a.total);
   return {
-    handed, pending, unclosed, adminExpenses, adminIncome, adminList,
+    handed, handedAdjust, pending, unclosed, adminExpenses, adminIncome, adminList,
     range, sales, incomeCash, cashExpenses, due, paid, remaining: due - (paid - contributed),
     contributed, netPaid: paid - contributed, contributions: contribs.filter((p) => !p.cancelOf),
     payouts: pays.filter((p) => !p.cancelOf),
@@ -174,7 +178,7 @@ export function weekSummary(anyDate: string, d: CashData): WeekSummary {
 const need = (p: string, what: string) => { if (!can(currentUser(), p)) throw new Error(`Vous n'avez pas le droit de ${what}.`); };
 const fr = (d: string) => d.split('-').reverse().join('/');
 const ar = (n: number) => `${groupDigits(n)} Ar`;
-const hist = (c: Closing | undefined, action: 'close' | 'reopen' | 'opening', detail: string) =>
+const hist = (c: Closing | undefined, action: 'close' | 'reopen' | 'opening' | 'fix', detail: string) =>
   [...(c?.history ?? []), { at: nowIso(), byName: currentUser()?.fullName, action, detail }];
 
 export async function setOpening(date: string, amount: number) {
@@ -320,7 +324,7 @@ export interface WeekDay {
   closedBy?: string; closedAt?: string; note?: string;
   sales: number; salesCount: number; cashExpenses: number; incomeCash: number; contributions: number; payouts: number;
   theoretical: number; counted?: number; gap?: number;
-  /** Argent du jour : ventes + recettes en caisse − dépenses caisse ; remis à l'Administrateur à la clôture (+ écart). */
+  /** Argent du jour : ventes + recettes en caisse − dépenses caisse. Remis à l'Administrateur = l'argent compté à la clôture (1.8.3). */
   net: number; handed?: number;
 }
 /** Les 7 jours (lundi → dimanche) : clôture de la Gérante et chiffres de la Caisse du jour de chaque jour. */
@@ -337,7 +341,7 @@ export function weekDays(anyDate: string, d: CashData, today = ymdLocal()): Week
       activity: !!(s.sales || s.salesCount || cashExpenses || s.incomeCash || s.contributions || s.payouts || s.unpaid.length),
       closedBy: c?.status === 'closed' ? c.closedByName : undefined, closedAt: c?.status === 'closed' ? c.closedAt : undefined, note: c?.status === 'closed' ? c.note : undefined,
       sales: s.sales, salesCount: s.salesCount, cashExpenses, incomeCash: s.incomeCash, contributions: s.contributions, payouts: s.payouts,
-      theoretical: s.theoretical, counted: s.counted, gap: s.gap, net, handed: s.gap != null ? net + s.gap : undefined,
+      theoretical: s.theoretical, counted: s.counted, gap: s.gap, net, handed: s.gap != null ? s.counted ?? 0 : undefined,
     };
   });
 }
@@ -640,6 +644,42 @@ export async function noteOpeningReset(today = ymdLocal()) {
     if (get('settings', mark)) continue;
     await save('settings', { id: mark, kind: 'openingReset', date, previous: prev.counted, at: nowIso() } as any);
     await audit('cash.opening', `Caisse du ${fr(date)} : le fonds de caisse n’est plus repris de la clôture du ${fr(prev.date)} (${ar(prev.counted)}, remis à l’Administrateur). La caisse repart de 0 Ar (correction 1.7.9).`, 'medium');
+    n++;
+  }
+  return n;
+}
+
+// ---------- 1.8.3 : clôtures faites avec le fonds de caisse repris de la veille (avant 1.7.9) ----------
+/**
+ * Journées dont le fonds de caisse a été repris automatiquement de l'argent compté la veille (règle d'avant la 1.7.9) :
+ * fonds > 0 égal à l'argent compté de la veille clôturée, et jamais saisi à la main (pas d'historique « fonds »).
+ */
+export function carriedOpenings(closings: Closing[]): { closing: Closing; prev: Closing }[] {
+  const out: { closing: Closing; prev: Closing }[] = [];
+  for (const c of closings) {
+    if (!c.opening || c.opening <= 0 || c.history?.some((h) => h.action === 'opening')) continue;
+    const prev = closings.find((x) => x.date === addDays(c.date, -1));
+    if (prev?.status === 'closed' && prev.counted === c.opening) out.push({ closing: c, prev });
+  }
+  return out.sort((a, b) => a.closing.date.localeCompare(b.closing.date));
+}
+/**
+ * Corrige ces journées : fonds remis à 0, solde théorique et écart recalculés. L'argent compté, la remarque et la clôture
+ * restent ; les anciennes valeurs sont gardées dans l'historique de la journée et notées au journal.
+ */
+export async function fixCarriedOpenings(d: CashData = allData()): Promise<number> {
+  const u = currentUser();
+  if (!can(u, perm('cash', 'view')) && !can(u, perm('payouts', 'view'))) return 0;
+  let n = 0;
+  for (const { closing: c, prev } of carriedOpenings(d.closings)) {
+    const fixed = { ...c, opening: 0 };
+    const s = daySummary(c.date, { ...d, closings: d.closings.map((x) => (x.id === c.id ? fixed : x)) });
+    const closed = c.status === 'closed';
+    const gap = closed && c.counted != null ? c.counted - s.theoretical : undefined;
+    const before = `fonds de caisse ${ar(c.opening!)} (repris de la clôture du ${fr(prev.date)})${closed ? `, solde théorique ${ar(c.theoretical ?? 0)}, écart ${ar(c.gap ?? 0)}, remis ${ar((c.counted ?? 0) - c.opening!)}` : ''}`;
+    const after = `fonds 0 Ar${closed ? `, solde théorique ${ar(s.theoretical)}, écart ${ar(gap ?? 0)}, remis à l’Administrateur ${ar(c.counted ?? 0)} (argent compté)` : ''}`;
+    await save('closings', { id: c.id, opening: 0, ...(closed ? { theoretical: s.theoretical, gap } : {}), history: hist(c, 'fix', `Correction 1.8.3 : ${before} → ${after}`) } as Partial<Closing>);
+    await audit('cash.fix', `Caisse du ${fr(c.date)} corrigée (1.8.3) : le fonds de caisse de ${ar(c.opening!)} avait été repris de la clôture du ${fr(prev.date)} (argent déjà remis à l’Administrateur). Avant : ${before}. Après : ${after}. Argent compté et remarque inchangés.`, 'medium');
     n++;
   }
   return n;

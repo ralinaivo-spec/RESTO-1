@@ -54,6 +54,7 @@ export function buildWeekReport(anyDate: string, d: CashData, name: string, cur 
   out.push(`Écarts de caisse : ${w.closedDays ? sg(w.gaps, cur) : '0 Ar'} (${w.closedDays} clôture${w.closedDays > 1 ? 's' : ''})`);
   if (unclosed.length) out.push(`⚠ Jours non clôturés : ${unclosed.map((x) => `${DAY_SHORT[days.findIndex((y) => y.date === x)]} ${dm(x)}`).join(', ')}`);
   out.push('', `Argent remis par la Gérante : ${ar(w.handed, cur)}`);
+  if (w.handedAdjust) out.push(`Monnaie du matin, apports et versements déjà passés par la caisse : ${sg(-w.handedAdjust, cur)}`);
   if (w.pending || unclosed.length) out.push(`Jours pas encore clôturés (provisoire) : ${sg(w.pending, cur)}`);
   out.push(`Dépenses payées par l’Administrateur (déduites) : ${ar(-w.adminExpenses, cur)}`);
   if (w.adminIncome) out.push(`Recettes reçues par l’Administrateur : ${sg(w.adminIncome, cur)}`);

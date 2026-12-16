@@ -4,6 +4,13 @@ export interface Release { version: string; date: string; items: string[] }
 
 export const CHANGELOG: Release[] = [
   {
+    version: '1.8.3', date: '2026-12-16', items: [
+      'Versements : « Remis à l’Administrateur » est toujours l’argent compté à la clôture ; le total de la semaine est la somme des jours.',
+      'Les clôtures faites avant la 1.7.9 avec le fonds de caisse repris de la veille sont corrigées automatiquement (fonds 0, solde théorique et écart recalculés). L’argent compté et la remarque restent ; les anciennes valeurs sont gardées dans l’historique et notées au journal.',
+      'La remarque de chaque clôture s’affiche en entier, sur sa propre ligne, dans le tableau des 7 jours.',
+    ],
+  },
+  {
     version: '1.8.2', date: '2026-12-16', items: [
       'Rapport journalier WhatsApp : nombre de tickets (clients), nombre de plats et boissons vendus, montant moyen par ticket, les 10 plats les plus vendus, et la liste des achats et dépenses saisis par la Gérante ce jour-là avec leur total.',
       'Rapport journalier : la caisse se résume à « Argent remis à l’Administrateur » (l’argent compté), avec l’écart et sa remarque seulement s’il y en a un. Plus de solde théorique, de fonds de caisse ni de bénéfice du jour.',

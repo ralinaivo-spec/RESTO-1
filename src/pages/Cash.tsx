@@ -1,5 +1,5 @@
 // Caisse du jour (solde théorique, argent compté, écart, clôture, réouverture) et versements hebdomadaires.
-import { useEffect, useMemo, useState } from 'react';
+import { Fragment, useEffect, useMemo, useState } from 'react';
 import { useCan, useCurrentUser } from '../lib/auth';
 import { useTable } from '../lib/db';
 import { frDate, frDateTime, money, ymd } from '../lib/format';
@@ -7,7 +7,7 @@ import { toCsv } from '../lib/csv';
 import { addDays, mondayOf } from '../lib/period';
 import { perm } from '../lib/permissions';
 import { payoutReceiptDoc, summaryDoc } from '../lib/print';
-import { addContribution, addPayout, cancelContribution, cancelPayout, cashDetail, cashLines, cashViewOf, type Contribution, type ContributionInput, closeDay, type CashDetailKind, daySummary, openingOf, reopenDay, noteOpeningReset, setOpening, weekDays, weekReconcile, weekSummary, type WeekDay, lockBlocker, movePayoutWeek, payWeek, relockWeek, reopenWeek, weekPayState, type Closing, type Payout, type PayoutInput, defaultPayWeek, fixLegacyPayoutWeeks, unpaidWeeks, weekFinished, type CashData } from '../lib/cash';
+import { addContribution, addPayout, cancelContribution, cancelPayout, cashDetail, cashLines, cashViewOf, type Contribution, type ContributionInput, closeDay, type CashDetailKind, daySummary, openingOf, reopenDay, noteOpeningReset, fixCarriedOpenings, setOpening, weekDays, weekReconcile, weekSummary, type WeekDay, lockBlocker, movePayoutWeek, payWeek, relockWeek, reopenWeek, weekPayState, type Closing, type Payout, type PayoutInput, defaultPayWeek, fixLegacyPayoutWeeks, unpaidWeeks, weekFinished, type CashData } from '../lib/cash';
 import { scopeExpenses, type Expense } from '../lib/expenses';
 import { noteLatePayments, weekLockOf, weekLockedMsg, weekLockRecord, type Sale } from '../lib/sales';
 import { SUPERADMIN_ROLE } from '../lib/permissions';
@@ -43,7 +43,7 @@ export function DayCashPage() {
   const route = useRoute();
   useEffect(() => { const j = new URLSearchParams(route.split('?')[1] ?? '').get('jour'); if (j && /^\d{4}-\d{2}-\d{2}$/.test(j)) setDate(j); }, [route]);
   useEffect(() => { noteLatePayments().catch(() => {}); }, [d.sales.length]);
-  useEffect(() => { noteOpeningReset().catch(() => {}); }, [d.closings.length]);
+  useEffect(() => { noteOpeningReset().catch(() => {}); fixCarriedOpenings().then((n) => { if (n) toast(n > 1 ? `${n} clôtures corrigées : fonds de caisse de la veille retiré` : 'Clôture corrigée : fonds de caisse de la veille retiré'); }).catch(() => {}); }, [d.closings.length]);
   const s = useMemo(() => daySummary(date, d), [date, d.sales, d.expenses, d.payouts, d.closings, d.contributions]);
   const cl = d.closings.find((x) => x.date === date);
   const op = openingOf(date, d.closings);
@@ -131,7 +131,7 @@ export function DayCashPage() {
       </div>
       {cl?.history?.length ? (
         <Card title="Historique de cette caisse">
-          <div className="list">{cl.history.slice().reverse().map((h, i) => <div key={i} className="list-item static"><div className="li-main"><div className="li-title">{{ close: 'Clôture', reopen: 'Réouverture', opening: 'Monnaie laissée en caisse' }[h.action]}</div><div className="li-sub">{frDateTime(h.at)} · {h.byName} · {h.detail}</div></div>{h.action === 'close' && !open && i === cl.history!.length - 1 - cl.history!.map((x) => x.action).lastIndexOf('close') && <button type="button" className="btn btn-ghost btn-sm" data-testid="wa-resend-history" onClick={() => setSendFor({ date, just: false })}><Icon name="send" /> Renvoyer sur WhatsApp</button>}</div>)}</div>
+          <div className="list">{cl.history.slice().reverse().map((h, i) => <div key={i} className="list-item static"><div className="li-main"><div className="li-title">{{ close: 'Clôture', reopen: 'Réouverture', opening: 'Monnaie laissée en caisse', fix: 'Correction automatique' }[h.action]}</div><div className="li-sub">{frDateTime(h.at)} · {h.byName} · {h.detail}</div></div>{h.action === 'close' && !open && i === cl.history!.length - 1 - cl.history!.map((x) => x.action).lastIndexOf('close') && <button type="button" className="btn btn-ghost btn-sm" data-testid="wa-resend-history" onClick={() => setSendFor({ date, just: false })}><Icon name="send" /> Renvoyer sur WhatsApp</button>}</div>)}</div>
         </Card>
       ) : null}
       {contributing && <ContributionForm date={date} names={[...new Set((d.contributions ?? []).map((x) => x.givenBy))]} onClose={() => setContributing(false)} />}
@@ -245,7 +245,7 @@ function weekDoc(c: ReturnType<typeof useCompany>, monday: string, d: ReturnType
   const lock = weekLockRecord(monday);
   return summaryDoc(c, 'VERSEMENTS DE LA SEMAINE', `du ${frDate(w.range.from + 'T12:00:00')} au ${frDate(w.range.to + 'T12:00:00')}${lock?.status === 'locked' ? ' - VERSÉE ET VERROUILLÉE' : ''}`, [
     { title: 'Les 7 jours (clôtures de caisse)', rows: days.map((x, i) => [`${DAYS[i].slice(0, 3)} ${x.date.slice(8)}/${x.date.slice(5, 7)} ${x.status === 'closed' ? 'clôturé' : alertDay(x) ? 'NON CLÔTURÉ' : x.future ? 'à venir' : '—'}${x.gap ? ' · écart ' + signed(x.gap, cur) : ''}`, money(x.sales, cur)] as [string, string]) },
-    { title: 'Versement au grand patron', rows: [['Argent remis par la Gérante', money(w.handed, cur)], ...(w.pending ? [['Jours pas encore clôturés', signed(w.pending, cur)] as [string, string]] : []), ['Dépenses payées par l’Administrateur', signed(-w.adminExpenses, cur)], ...w.adminList.map((e) => [`  ${e.date.slice(8)}/${e.date.slice(5, 7)} ${e.categoryName}${e.description ? ' · ' + e.description : ''}`, money(e.total, cur)] as [string, string]), ['À VERSER AU GRAND PATRON', money(w.due, cur)], ['Déjà versé', money(w.paid, cur)], ...(w.contributed ? [['Apports du propriétaire', money(w.contributed, cur)] as [string, string]] : []), [w.remaining >= 0 ? 'RESTE À VERSER' : 'TROP VERSÉ', money(Math.abs(w.remaining), cur)]] },
+    { title: 'Versement au grand patron', rows: [['Argent remis par la Gérante', money(w.handed, cur)], ...(w.handedAdjust ? [['Monnaie du matin, apports, versements pris en caisse', signed(-w.handedAdjust, cur)] as [string, string]] : []), ...(w.pending ? [['Jours pas encore clôturés', signed(w.pending, cur)] as [string, string]] : []), ['Dépenses payées par l’Administrateur', signed(-w.adminExpenses, cur)], ...w.adminList.map((e) => [`  ${e.date.slice(8)}/${e.date.slice(5, 7)} ${e.categoryName}${e.description ? ' · ' + e.description : ''}`, money(e.total, cur)] as [string, string]), ['À VERSER AU GRAND PATRON', money(w.due, cur)], ['Déjà versé', money(w.paid, cur)], ...(w.contributed ? [['Apports du propriétaire', money(w.contributed, cur)] as [string, string]] : []), [w.remaining >= 0 ? 'RESTE À VERSER' : 'TROP VERSÉ', money(Math.abs(w.remaining), cur)]] },
     { title: 'Versements', rows: w.payouts.filter((x) => !x.cancelOf && !cancelled.has(x.id)).map((x) => [`${x.date.slice(8)}/${x.date.slice(5, 7)} ${x.time} versé au grand patron`, money(x.amount, cur)]) },
     { title: 'Apports du propriétaire', rows: w.contributions.filter((x) => !cancelledC.has(x.id)).map((x) => [`${x.date.slice(8)}/${x.date.slice(5, 7)} ${x.time} ${x.givenBy}`, money(x.amount, cur)]) },
     { title: 'Bénéfice de la semaine', rows: [['Ventes + recettes', money(w.sales + w.income, cur)], ['Charges imputées', money(-w.chargesImputed, cur)], [w.result >= 0 ? 'BÉNÉFICE (EXCÉDENT)' : 'DÉFICIT', money(w.result, cur)]] },
@@ -291,6 +291,7 @@ export function PayoutsPage() {
   const cancelled = new Set(d.payouts.filter((x) => x.cancelOf).map((x) => x.cancelOf));
   // Circuit réel : argent remis par la Gérante à chaque clôture → l'Administrateur paie les grosses dépenses → le reste au grand patron.
   const flow: [string, number, string][] = [[`Argent remis par la Gérante (${w.closedDays} clôture${w.closedDays > 1 ? 's' : ''} de la semaine)`, w.handed, 'pb-handed'],
+    ...(w.handedAdjust ? [['Dont monnaie du matin, apports et versements déjà passés par la caisse (pas gagnés cette semaine)', -w.handedAdjust, 'pb-adjust'] as [string, number, string]] : []),
     ...(w.pending !== 0 || w.unclosed.length ? [['Jours pas encore clôturés (argent encore dans la caisse, provisoire)', w.pending, 'pb-pending'] as [string, number, string]] : []),
     ['Dépenses payées par l’Administrateur', -w.adminExpenses, 'pb-admin'], ...(w.adminIncome ? [['Recettes reçues par l’Administrateur', w.adminIncome, 'pb-admin-income'] as [string, number, string]] : [])];
   const alertDay = (x: WeekDay) => !x.future && x.status !== 'closed' && (x.activity || x.status === 'open');
@@ -306,6 +307,7 @@ export function PayoutsPage() {
   const finished = weekFinished(w.range.from);
   const todo = useMemo(() => unpaidWeeks(d), [d.sales, d.expenses, d.payouts, d.closings, d.contributions]);
   // Versements 1.7.4 saisis le lundi (ou après) : rattachés à la semaine passée, une fois, noté au journal.
+  useEffect(() => { fixCarriedOpenings().then((n) => { if (n) toast(n > 1 ? `${n} clôtures corrigées : fonds de caisse de la veille retiré` : 'Clôture corrigée : fonds de caisse de la veille retiré'); }).catch(() => {}); }, [d.closings.length]);
   useEffect(() => { if (!can(perm('payouts', 'add'))) return; fixLegacyPayoutWeeks().then((n) => { if (n) toast(n > 1 ? `${n} versements rattachés à la semaine de leurs opérations` : 'Versement rattaché à la semaine de ses opérations (semaine passée)'); }).catch(() => {}); }, [d.payouts.length]);
 
   return (
@@ -337,11 +339,12 @@ export function PayoutsPage() {
       <Card title="Les 7 jours de la semaine : clôtures de caisse" icon="cash">
         <p className="small muted">Touchez un jour pour ouvrir sa Caisse du jour en détail. <span data-testid="week-days-sum">Ventes de la semaine ({money(w.sales, cur)}) = somme des ventes encaissées des 7 jours ci-dessous.</span></p>
         <div className="table-wrap"><table className="t week-days" data-testid="week-days">
-          <thead><tr><th>Jour</th><th>Clôture</th><th className="r">Ventes encaissées</th><th className="r">Dépenses caisse</th>{withIncome && <th className="r">Recettes caisse</th>}<th className="r">Apports</th><th className="r">Versements</th><th className="r">Solde théorique</th><th className="r">Argent compté</th><th className="r">Écart</th><th className="r">Remis à l’Administrateur</th><th>Remarque</th></tr></thead>
+          <thead><tr><th>Jour</th><th>Clôture</th><th className="r">Ventes encaissées</th><th className="r">Dépenses caisse</th>{withIncome && <th className="r">Recettes caisse</th>}<th className="r">Apports</th><th className="r">Versements</th><th className="r">Solde théorique</th><th className="r">Argent compté</th><th className="r">Écart</th><th className="r">Remis à l’Administrateur</th></tr></thead>
           <tbody>{days.map((x, i) => {
             const alert = alertDay(x);
             return (
-              <tr key={x.date} data-testid={`wd-${x.date}`} className={`wd-row ${alert ? 'wd-alert' : ''} ${x.future ? 'wd-future' : ''}`} tabIndex={0} role="link" aria-label={`Ouvrir la Caisse du jour du ${DAYS[i].toLowerCase()} ${x.date.slice(8)}/${x.date.slice(5, 7)}`} onClick={() => open(x.date)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(x.date); } }}>
+              <Fragment key={x.date}>
+              <tr data-testid={`wd-${x.date}`} className={`wd-row ${alert ? 'wd-alert' : ''} ${x.future ? 'wd-future' : ''}`} tabIndex={0} role="link" aria-label={`Ouvrir la Caisse du jour du ${DAYS[i].toLowerCase()} ${x.date.slice(8)}/${x.date.slice(5, 7)}`} onClick={() => open(x.date)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(x.date); } }}>
                 <td className="wd-day"><strong>{DAYS[i]}</strong> {x.date.slice(8)}/{x.date.slice(5, 7)} <span className="ct-go" aria-hidden>›</span></td>
                 <td className="wd-close">{x.status === 'closed' ? <><Badge kind="ok">Clôturé</Badge><div className="small muted">{x.closedBy ?? '—'}{x.closedAt ? ` à ${hm(x.closedAt)}${x.closedAt.slice(0, 10) !== x.date ? ` le ${frDate(x.closedAt)}` : ''}` : ''}</div></>
                   : alert ? <Badge kind="err"><Icon name="alert" /> Non clôturé</Badge> : x.future ? <span className="muted small">à venir</span> : <span className="muted small">pas d’activité</span>}</td>
@@ -354,13 +357,14 @@ export function PayoutsPage() {
                 <td className={`r num${x.counted != null ? '' : ' wd-nil'}`} data-label="Argent compté">{x.counted != null ? money(x.counted, cur) : '—'}</td>
                 <td data-label="Écart" className={`r num ${x.gap == null ? 'wd-nil ' : ''}${x.gap ? (x.gap < 0 ? 'neg' : 'pos') : ''}`}>{x.gap != null ? signed(x.gap, cur) : '—'}</td>
                 <td className={`r num${x.handed != null || alert ? '' : ' wd-nil'}`} data-label="Remis à l’Administrateur">{x.handed != null ? <strong>{money(x.handed, cur)}</strong> : alert ? <span className="small muted">pas encore</span> : '—'}</td>
-                <td className="small wd-note" data-label="Remarque">{x.note || ''}</td>
               </tr>
+              {x.note ? <tr className={`wd-note-row ${alert ? 'wd-alert' : ''}`} data-testid={`wd-note-${x.date}`}><td colSpan={withIncome ? 11 : 10}><span className="wd-note-label">Remarque de la clôture :</span> {x.note}</td></tr> : null}
+              </Fragment>
             );
           })}</tbody>
           <tfoot><tr data-testid="wd-total"><td><strong>Total semaine</strong></td><td className="small muted">{w.closedDays}/7 clôturé{w.closedDays > 1 ? 's' : ''}</td>
             <td className="r num" data-label="Ventes encaissées"><strong data-testid="wd-total-sales">{money(tot.sales, cur)}</strong></td><td className="r num" data-label="Dépenses caisse">{signed(-tot.exp, cur)}</td>{withIncome && <td className="r num" data-label="Recettes caisse">{signed(tot.inc, cur)}</td>}
-            <td className="r num" data-label="Apports">{signed(tot.con, cur)}</td><td className="r num" data-label="Versements">{signed(-tot.pay, cur)}</td><td className="wd-empty"></td><td className="wd-empty"></td><td className="r num" data-label="Écarts"><strong data-testid="wd-total-gap">{signed(tot.gap, cur)}</strong></td><td className="r num" data-label="Remis à l’Administrateur"><strong data-testid="wd-total-handed">{money(w.handed, cur)}</strong></td><td className="wd-empty"></td></tr></tfoot>
+            <td className="r num" data-label="Apports">{signed(tot.con, cur)}</td><td className="r num" data-label="Versements">{signed(-tot.pay, cur)}</td><td className="wd-empty"></td><td className="wd-empty"></td><td className="r num" data-label="Écarts"><strong data-testid="wd-total-gap">{signed(tot.gap, cur)}</strong></td><td className="r num" data-label="Remis à l’Administrateur"><strong data-testid="wd-total-handed">{money(w.handed, cur)}</strong></td></tr></tfoot>
         </table></div>
       </Card>
       <div className="grid2">
@@ -492,6 +496,7 @@ function PayoutForm({ shown, d, names, onClose, onSaved }: { shown: string; d: C
           <h3 className="sub-title">1. Argent remis par la Gérante ({w.closedDays} clôture{w.closedDays > 1 ? 's' : ''})</h3>
           <div className="cash-table">
             <div className="ct-row"><span>Argent remis à l’Administrateur aux clôtures</span><strong className="num">{money(w.handed, cur)}</strong></div>
+            {w.handedAdjust !== 0 && <div className="ct-row"><span>Monnaie du matin, apports et versements déjà passés par la caisse</span><strong className="num">{signed(-w.handedAdjust, cur)}</strong></div>}
             {(w.pending !== 0 || w.unclosed.length > 0) && <div className="ct-row"><span>Jours pas encore clôturés (provisoire)</span><strong className="num">{signed(w.pending, cur)}</strong></div>}
           </div>
           <h3 className="sub-title">2. Dépenses payées par l’Administrateur, déduites</h3>
@@ -646,6 +651,7 @@ function WeekDetailSheet({ monday, d, onClose, onShow, onReport }: { monday: str
         </table></div>
         <div className="cash-table">
           <div className="ct-row"><span>Argent remis par la Gérante</span><strong className="num">{money(w.handed, cur)}</strong></div>
+          {w.handedAdjust !== 0 && <div className="ct-row"><span>Monnaie du matin, apports et versements déjà passés par la caisse</span><strong className="num">{signed(-w.handedAdjust, cur)}</strong></div>}
           {w.pending !== 0 && <div className="ct-row"><span>Jours pas encore clôturés</span><strong className="num">{signed(w.pending, cur)}</strong></div>}
           <div className="ct-row"><span>Dépenses payées par l’Administrateur</span><strong className="num neg">{signed(-w.adminExpenses, cur)}</strong></div>
           {w.adminList.map((e) => <div key={e.id} className="ct-row small"><span>· {dm(e.date)} {e.categoryName}{e.description ? ` · ${e.description}` : ''}</span><span className="num">{money(e.total, cur)}</span></div>)}
