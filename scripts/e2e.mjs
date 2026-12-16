@@ -2878,11 +2878,11 @@ try {
     const msg = decodeURIComponent(href.split('text=')[1]);
     console.log(msg.split('\n').map((l) => '      | ' + l).join('\n'));
     ok(href.startsWith('https://wa.me/261341234567?text='), 'ordinateur : lien WhatsApp (Web / Desktop) vers le patron, message déjà rédigé');
-    ok(msg.includes('*Chez Fara · Rapport du lundi 01/04/2030*') && msg.includes('Ventes commandées : 56 000 Ar') && msg.includes('Encaissé : 48 000 Ar') && msg.includes('Reste à encaisser (1 ticket non payé) : 8 000 Ar') && msg.includes('Nombre de ventes : 3') && msg.includes('Montant moyen par vente : 18 667 Ar'), 'message : restaurant, date, ventes commandées, encaissé, reste à encaisser, nombre et moyenne');
-    ok(msg.includes('1. 4 × Vorona sy henakisoa : 32 000 Ar') && msg.includes('2. 2 × Tilapia sauce : 20 000 Ar') && msg.includes('3. 2 × Jus (exemple) : 4 000 Ar'), 'message : 3 plats les plus vendus');
-    ok(msg.includes('Achats et dépenses payés par la caisse : −15 000 Ar') && msg.includes('Apports du propriétaire : +20 000 Ar') && msg.includes('Versements au propriétaire : −10 000 Ar') && msg.includes('Recettes diverses : 0 Ar'), 'message : dépenses, recettes, apports, versements');
-    ok(msg.includes(`Solde théorique : ${theo}`) && theo === '43 000 Ar' && msg.includes('Argent compté : 58 000 Ar') && msg.includes('Écart : +15 000 Ar (excédent)') && msg.includes('Remarque : pièces manquantes'), `message : solde théorique identique à la Caisse du jour (${theo}), compté, écart, remarque`);
-    ok(/Caisse clôturée par Rado Rakoto à \d\d:\d\d/.test(msg) && msg.includes('Bénéfice du jour (provisoire) : '), 'message : bénéfice provisoire, qui a clôturé et à quelle heure');
+    ok(msg.includes('*Chez Fara · Rapport du lundi 01/04/2030*') && msg.includes('Ventes commandées : 56 000 Ar') && msg.includes('Encaissé : 48 000 Ar') && msg.includes('Reste à encaisser (1 ticket non payé) : 8 000 Ar') && msg.includes('Nombre de tickets (clients) : 3') && msg.includes('Nombre de plats et boissons vendus : 8') && msg.includes('Montant moyen par ticket : 18 667 Ar'), 'message : restaurant, date, ventes commandées, encaissé, reste à encaisser, tickets (clients), plats et boissons vendus, moyenne par ticket');
+    ok(msg.includes('*Les 3 plats les plus vendus*') && msg.includes('1. 4 × Vorona sy henakisoa : 32 000 Ar') && msg.includes('2. 2 × Tilapia sauce : 20 000 Ar') && msg.includes('3. 2 × Jus (exemple) : 4 000 Ar'), 'message : plats les plus vendus (jusqu’à 10)');
+    ok(msg.includes('*Achats et dépenses de la Gérante*') && msg.includes('viande (Viande et volaille) · 1 kg × 15 000 Ar : 15 000 Ar') && msg.includes('*Total (1 achat) : 15 000 Ar*') && !msg.includes('Apports') && !msg.includes('Versements'), 'message : achats et dépenses de la Gérante en détail avec leur total ; ni apports ni versements');
+    ok(theo === '43 000 Ar' && !msg.includes('Solde théorique') && !msg.includes('Fonds') && msg.includes('*Argent remis à l’Administrateur : 58 000 Ar*') && msg.includes('Écart : +15 000 Ar (excédent) · remarque : pièces manquantes'), `message : argent remis à l’Administrateur (compté), écart et remarque sur une ligne ; sans solde théorique (${theo} dans la Caisse du jour)`);
+    ok(/Caisse clôturée par Rado Rakoto à \d\d:\d\d/.test(msg) && !/Bénéfice/.test(msg), 'message : sans bénéfice du jour ; qui a clôturé et à quelle heure');
     await shot(p, '141-rapport-whatsapp-ordinateur');
     const [pop] = await Promise.all([p.waitForEvent('popup'), p.getByTestId('wa-send').click()]);
     ok(pop.url().startsWith('https://wa.me/261341234567?text='), 'clic : WhatsApp s’ouvre avec le message');
@@ -2903,7 +2903,7 @@ try {
     await p.getByLabel('Date', { exact: true }).fill(R0);
     await p.getByTestId('r-result').waitFor();
     const benef = N(await p.getByTestId('r-result').innerText());
-    ok(msg.includes(`Bénéfice du jour (provisoire) : ${benef}`), `bénéfice du message = Rapports du jour (${benef})`);
+    ok(!msg.includes(benef) && !/Bénéfice/.test(msg), `rapport journalier (1.8.2) : le bénéfice (${benef} dans Rapports) n’est plus dans le message`);
     await A.ctx.close();
     // Téléphone et tablette (même appareil, données locales) : l'application WhatsApp s'ouvre directement, même hors connexion
     for (const [name, vp, ua, shotName] of [
@@ -3144,8 +3144,8 @@ try {
         // Rapport WhatsApp
         await p.getByTestId('wa-resend').click();
         const msg = N(await p.getByTestId('wa-text').innerText());
-        if (isAdmin) ok(msg.includes('Versements au propriétaire : −20 000 Ar') && msg.includes('Apports du propriétaire : +15 000 Ar') && msg.includes('Bénéfice du jour (provisoire)'), `${key} : rapport WhatsApp complet`);
-        else { ok(!msg.includes('Versements') && !msg.includes('Apports') && !msg.includes('Salaire') && msg.includes('Sorties administration : −59 000 Ar') && !/Sachets|Charbon|Bouteilles/.test(msg) && msg.includes('Bénéfice du jour (provisoire)'), 'Gérante : rapport WhatsApp sans versements ni apports, avec le bénéfice du jour'); await shot(p, '172-whatsapp-gerante'); }
+        if (isAdmin) ok(msg.includes('Viande (test droits)') && msg.includes('Sachets (test droits)') && !/Charbon|Salaire|Gaz admin|Bouteilles|Bénéfice|Versements|Apports/.test(msg) && msg.includes('Argent remis à l’Administrateur : 25 000 Ar'), `${key} : rapport journalier avec les achats de l’équipe seulement (pas ceux de l’Administrateur), sans bénéfice`);
+        else { ok(msg.includes('Viande (test droits) (Viande et volaille) · 1 forfait × 12 000 Ar : 12 000 Ar') && msg.includes('Total (1 achat) : 12 000 Ar') && !/Sachets|Charbon|Salaire|Gaz admin|Bouteilles|Poulet patron|Bénéfice|Versements|Apports|administration|Solde théorique/.test(msg) && msg.includes('Argent remis à l’Administrateur : 25 000 Ar'), 'Gérante : rapport journalier avec seulement ses achats en détail, l’argent remis, sans bénéfice ni solde théorique'); await shot(p, '182-whatsapp-gerante'); }
         await p.keyboard.press('Escape');
       } else {
         await p.goto(URL_ + '#/caisse-du-jour?jour=' + D);
@@ -3318,7 +3318,7 @@ try {
     // d) Rapport WhatsApp de la semaine
     const wt = N(await p.getByTestId('week-report').getByTestId('wa-text').innerText());
     ok(wt.includes('Semaine du lundi 07/12 au dimanche 13/12/2026') && wt.includes('Ven 11/12') && wt.includes('Ventes encaissées'), 'rapport de la semaine : semaine, ventes jour par jour');
-    ok(wt.includes('Dépenses payées par la caisse (Gérante)') && wt.includes('Dépenses payées par l’Administrateur') && wt.includes('Henakisoa 40 kg (test 1.7.4) : 40 000 Ar') && wt.includes('Écarts de caisse'), 'rapport : dépenses caisse, dépenses Administrateur avec le détail, écarts');
+    ok(wt.includes('a) Achats et dépenses de la Gérante') && wt.includes('le détail est dans les rapports journaliers') && wt.includes('b) Achats et dépenses de l’Administrateur') && /Henakisoa 40 kg \(test 1\.7\.4\) \(.+\) : 40 000 Ar/.test(wt) && wt.includes('Total des achats de l’Administrateur') && wt.includes('Écarts de caisse'), 'rapport (1.8.2) : achats de la Gérante en total, achats de l’Administrateur en détail avec leur total, écarts');
     ok(wt.includes('À verser au grand patron') && wt.includes('Déjà versé') && /Reste à verser|Trop versé/.test(wt) && wt.includes('BÉNÉFICE DE LA SEMAINE') && /À verser \(.*\) (=|≠) Bénéfice/.test(wt), 'rapport : à verser, versé, reste, résultat, explication de la différence');
     ok(!wt.includes('remis par Ando') && !wt.includes('M. Rakoto') && wt.includes('(Versement du dimanche (test 1.7.4))'), 'rapport : versement sans « remis par » ni « reçu par »');
     const href = await p.getByTestId('week-report').getByTestId('wa-send').getAttribute('href');

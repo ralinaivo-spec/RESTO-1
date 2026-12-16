@@ -48,8 +48,8 @@ const det = (k: any) => cashDetail(k, D, data, s, vg);
 const txt = JSON.stringify([det('purchases'), det('charges'), det('income'), det('theoretical')]);
 ok(!/Desc (a|s|v)\d|Cat (a|s|v)\d/.test(txt) && txt.includes('Desc g1'), 'détails de la Caisse du jour : aucune ligne d’autrui (seulement les siennes)');
 ok(det('purchases').total === -13000 && det('charges').total === -4000, 'détails : totaux identiques aux lignes de la caisse');
-const msg = dayReportText(buildDayReport(D, data, 'Chez Fara', 'Ar', { view: vg, profit: false }));
-ok(msg.includes('Achats et dépenses payés par la caisse : −17 000 Ar') && msg.includes('Sorties administration : −48 000 Ar') && !/Desc|Cat a/.test(msg), 'rapport WhatsApp de la Gérante : ses dépenses + une ligne « Sorties administration »');
+const msg = dayReportText(buildDayReport(D, data, 'Chez Fara', 'Ar', { view: vg }));
+ok(msg.includes('*Total (3 achats) : 17 000 Ar*') && msg.includes('Desc g1') && !/Desc (a|s|v)\d/.test(msg) && !msg.includes('administration'), 'rapport WhatsApp de la Gérante : seulement ses propres achats, en détail, avec leur total');
 // Droits
 ok(SPECIAL.some((x) => x.key === 'expenses.all'), 'droit « Voir les dépenses de tous les utilisateurs » attribuable dans Rôles');
 const role = (id: string) => DEFAULT_ROLES.find((r) => r.id === id)!.permissions;

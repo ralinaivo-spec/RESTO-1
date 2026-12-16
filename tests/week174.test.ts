@@ -60,10 +60,12 @@ const rb = weekReconcile('2026-12-09', big);
 ok(rb.lines.some((l) => l.key === 'monthPaid' && l.amount === 333000) && rb.lines.some((l) => l.key === 'ownerIncome' && l.amount === 7000), 'loyer (caisse) et charge du mois (Administrateur) ajoutés en entier puis répartis ; recette remise au propriétaire');
 
 // Rapport WhatsApp de la semaine
-const t = N(buildWeekReport('2026-12-11', data, 'Resto Test', 'Ar', '2026-12-14').text);
+const isAdm = (e: { byId?: string }) => e.byId === 'u-adm';
+const dataA = { ...data, expenses: [{ ...expenses[0], byId: 'u-ger' }, { ...expenses[1], byId: 'u-adm', description: 'Henakisoa 40 kg' }] };
+const t = N(buildWeekReport('2026-12-11', dataA, 'Resto Test', 'Ar', '2026-12-14', isAdm).text);
 ok(t.includes('Semaine du lundi 07/12 au dimanche 13/12/2026') && t.includes('*Ventes encaissées : 118 800 Ar*') && t.includes('Ven 11/12 : 104 900 Ar'), 'rapport : semaine, ventes, jour par jour');
-ok(t.includes('Dépenses payées par la caisse (Gérante) : −25 000 Ar') && t.includes('Écarts de caisse') && t.includes('Jours non clôturés : Sam 12/12'), 'rapport : dépenses caisse, écarts, jour non clôturé');
-ok(t.includes('Dépenses payées par l’Administrateur : −40 000 Ar') && t.includes('· 07/12 c : 40 000 Ar'), 'rapport : dépenses Administrateur avec le détail');
+ok(t.includes('*a) Achats et dépenses de la Gérante : −25 000 Ar*') && t.includes('le détail est dans les rapports journaliers') && !t.includes('· 11/12') && t.includes('Écarts de caisse') && t.includes('Jours non clôturés : Sam 12/12'), 'rapport (1.8.2) : achats de la Gérante en total seulement, écarts, jour non clôturé');
+ok(t.includes('*b) Achats et dépenses de l’Administrateur : −40 000 Ar*') && t.includes('· 07/12 Henakisoa 40 kg (c) : 40 000 Ar') && t.includes('Total des achats de l’Administrateur : 40 000 Ar') && t.includes('Dépenses payées par l’Administrateur (déduites) : −40 000 Ar'), 'rapport (1.8.2) : achats de l’Administrateur en détail (date, libellé, catégorie, montant) avec leur total');
 ok(t.includes('*À verser au grand patron : 53 800 Ar*') && t.includes('Déjà versé : 50 000 Ar') && !t.includes('remis par Ando') && !t.includes('M. Rakoto') && t.includes('*Reste à verser : 3 800 Ar*'), 'rapport : à verser, versé, reste (sans « remis par » ni « reçu par »)');
 ok(t.includes('*BÉNÉFICE DE LA SEMAINE (excédent) : 53 800 Ar*') && t.includes('*À verser (53 800 Ar) = Bénéfice (53 800 Ar)*'), 'rapport : BÉNÉFICE DE LA SEMAINE et égalité À verser = Bénéfice');
 const to = N(buildWeekReport('2026-12-11', asOwner, 'Resto Test', 'Ar', '2026-12-14').text);

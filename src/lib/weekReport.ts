@@ -2,6 +2,7 @@
 // Mêmes calculs que la page : weekSummary (à verser, versé, reste, résultat), weekDays (les 7 clôtures), weekReconcile.
 import { weekDays, weekReconcile, weekSummary, type CashData } from './cash';
 import { weekLockRecord } from './sales';
+import { splitByAuthor, type Expense } from './expenses';
 import { groupDigits } from './format';
 
 const sp = (s: string) => s.replace(/[  ]/g, ' ');
@@ -15,8 +16,18 @@ export interface WeekReport {
   unclosed: string[]; due: number; paid: number; contributed: number; remaining: number; result: number; text: string;
 }
 
-export function buildWeekReport(anyDate: string, d: CashData, name: string, cur = 'Ar', today?: string): WeekReport {
+const PAID: Record<string, string> = { cash: 'caisse', admin: 'Administrateur', owner: 'propriétaire' };
+/**
+ * Rapport de la semaine (1.8.2) : achats de la Gérante en TOTAL seulement (le détail est dans ses rapports journaliers),
+ * achats de l'Administrateur en détail. `isAdminEntry` : saisie faite par l'administration.
+ */
+export function buildWeekReport(anyDate: string, d: CashData, name: string, cur = 'Ar', today?: string, isAdminEntry: (e: Pick<Expense, 'byId' | 'byName'>) => boolean = (e) => false): WeekReport {
   const w = weekSummary(anyDate, d);
+  const inWeek = d.expenses.filter((e) => e.date >= w.range.from && e.date <= w.range.to);
+  const { staff, admin } = splitByAuthor(inWeek, isAdminEntry);
+  const tot = (l: Expense[]) => l.reduce((t, e) => t + e.total, 0);
+  const gOut = staff.filter((e) => e.flow === 'expense'), gIn = staff.filter((e) => e.flow === 'income');
+  const aOut = admin.filter((e) => e.flow === 'expense').sort((a, b) => (a.date + (a.time ?? '')).localeCompare(b.date + (b.time ?? ''))), aIn = admin.filter((e) => e.flow === 'income');
   const days = weekDays(anyDate, d, today);
   const reco = weekReconcile(anyDate, d, w);
   let lock: ReturnType<typeof weekLockRecord>; try { lock = weekLockRecord(w.range.from); } catch { lock = undefined; }
@@ -32,14 +43,19 @@ export function buildWeekReport(anyDate: string, d: CashData, name: string, cur 
     const state = x.status === 'closed' ? (x.gap ? `écart ${sg(x.gap, cur)}` : 'caisse juste') : x.activity || x.status === 'open' ? '⚠ non clôturé' : 'pas d’activité';
     out.push(`${DAY_SHORT[i]} ${dm(x.date)} : ${ar(x.sales, cur)} · ${state}`);
   });
-  out.push('', `Dépenses payées par la caisse (Gérante) : ${ar(-w.cashExpenses, cur)}`);
-  if (w.incomeCash) out.push(`Recettes diverses mises en caisse : ${sg(w.incomeCash, cur)}`);
+  out.push('', `*a) Achats et dépenses de la Gérante : ${ar(-tot(gOut), cur)}*`, `_${gOut.length} achat${gOut.length > 1 ? 's' : ''} sur la semaine ; le détail est dans les rapports journaliers._`);
+  if (gIn.length) out.push(`Recettes diverses de la Gérante : ${sg(tot(gIn), cur)}`);
+  out.push('', `*b) Achats et dépenses de l’Administrateur : ${ar(-tot(aOut), cur)}*`);
+  if (!aOut.length) out.push('Aucun achat saisi par l’Administrateur cette semaine.');
+  for (const e of aOut) out.push(`  · ${dm(e.date)} ${e.description?.trim() || e.categoryName}${e.description?.trim() && e.description.trim() !== e.categoryName ? ` (${e.categoryName})` : ''} : ${ar(e.total, cur)}${e.paidBy !== 'admin' ? ` · payé par ${PAID[e.paidBy] ?? e.paidBy}` : ''}`);
+  if (aOut.length) out.push(`Total des achats de l’Administrateur : ${ar(tot(aOut), cur)}`);
+  if (aIn.length) out.push(`Recettes saisies par l’Administrateur : ${sg(tot(aIn), cur)}`);
+  out.push('');
   out.push(`Écarts de caisse : ${w.closedDays ? sg(w.gaps, cur) : '0 Ar'} (${w.closedDays} clôture${w.closedDays > 1 ? 's' : ''})`);
   if (unclosed.length) out.push(`⚠ Jours non clôturés : ${unclosed.map((x) => `${DAY_SHORT[days.findIndex((y) => y.date === x)]} ${dm(x)}`).join(', ')}`);
   out.push('', `Argent remis par la Gérante : ${ar(w.handed, cur)}`);
   if (w.pending || unclosed.length) out.push(`Jours pas encore clôturés (provisoire) : ${sg(w.pending, cur)}`);
-  out.push(`Dépenses payées par l’Administrateur : ${ar(-w.adminExpenses, cur)}`);
-  for (const e of w.adminList) out.push(`  · ${dm(e.date)} ${e.categoryName}${e.description ? ' · ' + e.description : ''} : ${ar(e.total, cur)}`);
+  out.push(`Dépenses payées par l’Administrateur (déduites) : ${ar(-w.adminExpenses, cur)}`);
   if (w.adminIncome) out.push(`Recettes reçues par l’Administrateur : ${sg(w.adminIncome, cur)}`);
   out.push(`*À verser au grand patron : ${ar(w.due, cur)}*`, `Déjà versé : ${ar(w.paid, cur)}`);
   for (const p of w.payouts) out.push(`  · ${dm(p.date)} ${p.time} : ${ar(p.amount, cur)}${p.note ? ` (${p.note})` : ''}`);

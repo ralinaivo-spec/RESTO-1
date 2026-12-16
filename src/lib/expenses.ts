@@ -183,6 +183,12 @@ export function ownsExpense<T extends Owned>(e: T, s: ExpenseScope, byId: Map<st
   if (o.byId) return !!s.meId && o.byId === s.meId;
   return !!s.meName && o.byName === s.meName; // très anciennes saisies sans identifiant
 }
+/** Opérations valides (ni annulées, ni annulations) saisies par l'équipe (Gérante, Vendeurs) ou par l'administration (1.8.2). */
+export function splitByAuthor<T extends Owned & { flow: Flow }>(list: T[], isAdminEntry: (e: Pick<Expense, 'byId' | 'byName'>) => boolean): { staff: T[]; admin: T[] } {
+  const cancelled = new Set(list.filter((e) => e.cancelOf).map((e) => e.cancelOf!));
+  const ok = list.filter((e) => !e.cancelOf && !cancelled.has(e.id));
+  return { staff: ok.filter((e) => !isAdminEntry(e)), admin: ok.filter((e) => isAdminEntry(e)) };
+}
 export function scopeExpenses<T extends Owned>(list: T[], s: ExpenseScope): T[] {
   const byId = new Map(list.map((e) => [e.id, e]));
   return list.filter((e) => (s.monthly || e.imputation !== 'month') && (s.all !== false || ownsExpense(e, s, byId)));

@@ -4,6 +4,13 @@ export interface Release { version: string; date: string; items: string[] }
 
 export const CHANGELOG: Release[] = [
   {
+    version: '1.8.2', date: '2026-12-16', items: [
+      'Rapport journalier WhatsApp : nombre de tickets (clients), nombre de plats et boissons vendus, montant moyen par ticket, les 10 plats les plus vendus, et la liste des achats et dépenses saisis par la Gérante ce jour-là avec leur total.',
+      'Rapport journalier : la caisse se résume à « Argent remis à l’Administrateur » (l’argent compté), avec l’écart et sa remarque seulement s’il y en a un. Plus de solde théorique, de fonds de caisse ni de bénéfice du jour.',
+      'Rapport de la semaine : achats de la Gérante en total (le détail est dans les rapports journaliers), achats de l’Administrateur en détail (date, libellé, catégorie, montant) avec leur total.',
+    ],
+  },
+  {
     version: '1.8.1', date: '2026-12-16', items: [
       'Achats et dépenses : avec « Toutes » les catégories, la liste est groupée par catégorie (nombre de lignes et sous-total, repliable), les catégories les plus chères en premier, avec le total général en bas. La vue « Chronologique » reste disponible.',
       'Droits renforcés : la Gérante et les Vendeurs ne voient que les achats et dépenses qu’ils ont saisis eux-mêmes (liste, filtres, recherche, totaux, export, impression, détails). Dans la Caisse du jour, une sortie de caisse saisie par quelqu’un d’autre est comptée dans « Sorties administration », sans détail.',

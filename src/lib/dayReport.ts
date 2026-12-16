@@ -1,7 +1,8 @@
 // Rapport du jour envoyé au patron après la clôture de caisse (comme le « Récapitulatif du soir » de TSENA-1).
 // Les montants viennent des mêmes calculs que la Caisse du jour (daySummary) et les Rapports (buildReport).
 // WhatsApp n'autorise pas l'envoi automatique : on ouvre WhatsApp avec le message déjà rédigé, il reste à appuyer sur Envoyer.
-import { cashLines, daySummary, FULL_VIEW, type CashData, type CashView, type Closing } from './cash';
+import { daySummary, FULL_VIEW, type CashData, type CashView, type Closing } from './cash';
+import { scopeExpenses, splitByAuthor, type Expense } from './expenses';
 import { groupDigits } from './format';
 import { buildReport, type ReportData } from './reports';
 
@@ -25,62 +26,79 @@ export function waNumber(p?: string): string | null {
 }
 export const fmtWa = (n: string) => (n.startsWith('261') && n.length === 12 ? `+261 ${n.slice(3, 5)} ${n.slice(5, 7)} ${n.slice(7, 10)} ${n.slice(10)}` : '+' + n);
 
-export interface DayReportLine { label: string; value: string }
+export interface DayReportLine { label: string; value: string; bold?: boolean }
 export interface DayReport {
   date: string; title: string; closed: boolean; closedBy?: string; closedAt?: string;
   sections: { title: string; lines: DayReportLine[] }[];
-  /** Absent : l'expéditeur n'a pas le droit de voir le bénéfice (Vendeur, Serveur). */
-  profit?: number;
 }
+export interface DayReportOptions {
+  /** Droits de la personne qui envoie (Gérante : seulement ses propres saisies). */
+  view?: CashView;
+  /** Saisie faite par l'administration (Administrateur, Super Administrateur) : jamais dans le rapport journalier. */
+  isAdminEntry?: (e: Pick<Expense, 'byId' | 'byName'>) => boolean;
+}
+const num = (n: number) => sp(groupDigits(n));
+/** Ligne d'achat : libellé (catégorie) · quantité × prix. */
+export const expenseLabel = (e: Expense, cur = 'Ar') => {
+  const name = e.description?.trim() || e.categoryName;
+  const cat = e.description?.trim() && e.description.trim() !== e.categoryName ? ` (${e.categoryName})` : '';
+  const q = `${String(e.qty).replace('.', ',')}${e.unit ? ' ' + e.unit : ''} × ${ar(e.unitPrice, cur)}`;
+  return `${name}${cat} · ${q}`;
+};
 
-/** Contenu du rapport d'un jour de caisse (même chiffres que la Caisse du jour et les Rapports). */
-export function buildDayReport(date: string, d: ReportData & CashData, companyName: string, cur = 'Ar', o: { view?: CashView; profit?: boolean } = {}): DayReport {
+/**
+ * Rapport journalier (1.8.2) envoyé par la Gérante après la clôture : ventes (tickets, plats vendus, 10 plats),
+ * ses propres achats et dépenses en détail, et l'argent remis à l'Administrateur. Ni bénéfice, ni solde théorique.
+ */
+export function buildDayReport(date: string, d: ReportData & CashData, companyName: string, cur = 'Ar', o: DayReportOptions = {}): DayReport {
   const s = daySummary(date, d);
   const v = o.view ?? FULL_VIEW;
-  // Sans le droit de voir versements, apports et charges du mois : regroupés en « Entrées / Sorties administration ».
-  const L = cashLines(date, d, v, s);
-  const val = (k: string) => L.find((l) => l.kind === k)?.value ?? 0;
-  const moves = [
-    { label: 'Achats et dépenses payés par la caisse', value: sg(val('purchases') + val('charges'), cur) },
-    { label: 'Recettes diverses', value: sg(val('income'), cur) },
-    ...(v.contributions ? [{ label: 'Apports du propriétaire', value: sg(s.contributions, cur) }] : []),
-    ...(v.payouts ? [{ label: 'Versements au propriétaire', value: sg(-s.payouts, cur) }] : []),
-    ...(val('adminIn') ? [{ label: 'Entrées administration', value: sg(val('adminIn'), cur) }] : []),
-    ...(val('adminOut') ? [{ label: 'Sorties administration', value: sg(val('adminOut'), cur) }] : []),
-  ];
   const rep = buildReport({ from: date, to: date }, d);
   const cl = d.closings.find((x: Closing) => x.date === date);
   const closed = cl?.status === 'closed';
   const day = JOURS[new Date(date + 'T12:00:00').getDay()];
-  const top = rep.recap.byItem.slice(0, 3);
+  const items = rep.recap.byItem;
+  const qty = items.reduce((t, i) => t + i.qty, 0);
+  const top = items.slice(0, 10);
+  // Seulement les mouvements de la Gérante (et de l'équipe), jamais ceux de l'administration ; la Gérante ne voit que les siens.
+  const mine = splitByAuthor(scopeExpenses(d.expenses, v).filter((e) => e.date === date), o.isAdminEntry ?? (() => false)).staff
+    .sort((a, b) => (a.at ?? a.time).localeCompare(b.at ?? b.time));
+  const out = mine.filter((e) => e.flow === 'expense'), inc = mine.filter((e) => e.flow === 'income');
+  const total = (l: Expense[]) => l.reduce((t, e) => t + e.total, 0);
+  const gap = s.counted != null ? s.gap ?? 0 : 0;
   const sections: DayReport['sections'] = [
     { title: 'Ventes', lines: [
       { label: 'Ventes commandées', value: ar(rep.ordered, cur) },
       { label: 'Encaissé', value: ar(rep.cashed, cur) },
       { label: `Reste à encaisser (${rep.toCollectCount} ticket${rep.toCollectCount > 1 ? 's' : ''} non payé${rep.toCollectCount > 1 ? 's' : ''})`, value: ar(rep.toCollect, cur) },
-      { label: `Nombre de ventes`, value: String(rep.recap.count) },
-      { label: 'Montant moyen par vente', value: ar(rep.recap.average, cur) },
+      { label: 'Nombre de tickets (clients)', value: num(rep.recap.count) },
+      { label: 'Nombre de plats et boissons vendus', value: num(qty) },
+      { label: 'Montant moyen par ticket', value: ar(rep.recap.average, cur) },
     ] },
-    { title: 'Plats les plus vendus', lines: top.length ? top.map((i, k) => ({ label: `${k + 1}. ${i.qty} × ${i.name}`, value: ar(i.total, cur) })) : [{ label: 'Aucune vente', value: '—' }] },
-    { title: 'Mouvements de la caisse', lines: moves },
+    { title: `${top.length > 1 ? `Les ${top.length} plats` : 'Plat'} les plus vendus`, lines: top.length ? top.map((i, k) => ({ label: `${k + 1}. ${num(i.qty)} × ${i.name}`, value: ar(i.total, cur) })) : [{ label: 'Aucune vente', value: '—' }] },
+    { title: 'Achats et dépenses de la Gérante', lines: [
+      ...out.map((e) => ({ label: `${expenseLabel(e, cur)}${e.paidBy !== 'cash' ? ` · ${e.paidBy === 'owner' ? 'payé par le propriétaire' : 'payé par l’Administrateur'}` : ''}`, value: ar(e.total, cur) })),
+      { label: out.length ? `Total (${out.length} achat${out.length > 1 ? 's' : ''})` : 'Aucun achat saisi', value: ar(total(out), cur), bold: true },
+    ] },
+    ...(inc.length ? [{ title: 'Recettes diverses de la Gérante', lines: [
+      ...inc.map((e) => ({ label: expenseLabel(e, cur), value: sg(e.total, cur) })),
+      { label: 'Total', value: sg(total(inc), cur), bold: true },
+    ] }] : []),
     { title: 'Caisse', lines: [
-      { label: 'Solde théorique', value: ar(s.theoretical, cur) },
-      { label: 'Argent compté', value: s.counted != null ? ar(s.counted, cur) : 'non compté' },
-      { label: 'Écart', value: s.counted != null ? sg(s.gap ?? 0, cur) + (s.gap ? (s.gap > 0 ? ' (excédent)' : ' (manque)') : '') : '—' },
-      ...(cl?.note ? [{ label: 'Remarque', value: cl.note }] : []),
+      { label: 'Argent remis à l’Administrateur', value: s.counted != null ? ar(s.counted, cur) : 'pas encore compté', bold: true },
+      ...(gap ? [{ label: 'Écart', value: `${sg(gap, cur)} (${gap > 0 ? 'excédent' : 'manque'})${cl?.note ? ' · remarque : ' + cl.note : ''}` }] : []),
     ] },
   ];
-  return { date, title: `${companyName} · Rapport du ${day} ${fr(date)}`, closed, closedBy: cl?.closedByName, closedAt: cl?.closedAt, sections, ...(o.profit === false ? {} : { profit: rep.result }) };
+  return { date, title: `${companyName} · Rapport du ${day} ${fr(date)}`, closed, closedBy: cl?.closedByName, closedAt: cl?.closedAt, sections };
 }
 
 /** Message WhatsApp : court, lisible sur téléphone (gras avec *…*). */
-export function dayReportText(r: DayReport, cur = 'Ar'): string {
+export function dayReportText(r: DayReport, _cur = 'Ar'): string {
   const out: string[] = [`*${r.title}*`];
   for (const sec of r.sections) {
     out.push('', `*${sec.title}*`);
-    for (const l of sec.lines) out.push(sec.title === 'Plats les plus vendus' ? `${l.label} : ${l.value}` : `${l.label} : ${l.value}`);
+    for (const l of sec.lines) out.push(l.bold ? `*${l.label} : ${l.value}*` : `${l.label} : ${l.value}`);
   }
-  if (r.profit != null) out.push('', `*Bénéfice du jour (provisoire) : ${ar(r.profit, cur)}*`, '_Provisoire : la part des charges de la semaine et du mois change jusqu’à la fin de la période._');
   out.push('', r.closed && r.closedBy && r.closedAt ? `Caisse clôturée par ${r.closedBy} à ${hm(r.closedAt)}${r.closedAt.slice(0, 10) !== r.date ? ` le ${fr(new Date(r.closedAt).toISOString().slice(0, 10))}` : ''}.` : 'Caisse pas encore clôturée.');
   return out.join('\n');
 }
@@ -114,19 +132,21 @@ export function dayReportPdf(r: DayReport, cur = 'Ar'): Uint8Array {
   text(L, r.title, 15, true); y -= 18;
   text(L, r.closed && r.closedBy && r.closedAt ? `Caisse clôturée par ${r.closedBy} à ${hm(r.closedAt)}` : 'Caisse pas encore clôturée', 10); y -= 10;
   rule(1.2); y -= 22;
+  const n = r.sections.reduce((t, x) => t + x.lines.length, 0);
+  const fs = n > 40 ? 9 : 10.5, step = n > 40 ? 12 : 15;
   for (const sec of r.sections) {
     text(L, sec.title, 12, true); y -= 16;
     for (const l of sec.lines) {
-      const lab = l.label.length > 70 ? l.label.slice(0, 68) + '…' : l.label;
-      text(L + 8, lab, 10.5); right(l.value.length > 40 ? l.value.slice(0, 38) + '…' : l.value, 10.5); y -= 15;
+      const lab = l.label.length > 72 ? l.label.slice(0, 70) + '…' : l.label;
+      const val = l.value.length > 60 ? l.value.slice(0, 58) + '…' : l.value;
+      if (widthOf(lab, fs) + widthOf(val, fs) > R - L - 24) { text(L + 8, lab, fs, l.bold); y -= step - 2; right(val, fs, l.bold); }
+      else { text(L + 8, lab, fs, l.bold); right(val, fs, l.bold); }
+      y -= step;
+      if (y < 60) break;
     }
     y -= 8;
   }
   rule(); y -= 20;
-  if (r.profit != null) {
-    text(L, 'Bénéfice du jour (provisoire)', 12, true); right(ar(r.profit, cur), 12, true); y -= 15;
-    text(L, 'Provisoire : la part des charges de la semaine et du mois change jusqu’à la fin de la période.', 8.5); y -= 24;
-  }
   text(L, `RESTO-1 · imprimé le ${new Date().toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' })}`, 8);
   const stream = ops.join('\n');
   const objs = [

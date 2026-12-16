@@ -3,7 +3,9 @@
 import { Fragment, useMemo } from 'react';
 import { audit } from '../lib/auth';
 import type { CashData } from '../lib/cash';
-import { useCan, useCurrentUser } from '../lib/auth';
+import { can as canUser, useCan, useCurrentUser, type User } from '../lib/auth';
+import { useTable } from '../lib/db';
+import type { Expense } from '../lib/expenses';
 import { cashViewOf, noteWeekReportSent } from '../lib/cash';
 import { buildDayReport, dayReportPdf, dayReportText, fmtWa, waLink, waNumber } from '../lib/dayReport';
 import type { ReportData } from '../lib/reports';
@@ -27,14 +29,24 @@ function WaText({ text }: { text: string }) {
   );
 }
 
+/** Saisie faite par l'administration (droit « voir toutes les dépenses ») : séparée des achats de la Gérante dans les rapports (1.8.2). */
+export function useAdminEntry() {
+  const users = useTable<User>('users'); const roles = useTable('roles');
+  return useMemo(() => {
+    const adm = users.filter((u) => canUser(u, 'expenses.all'));
+    const ids = new Set(adm.map((u) => u.id)), names = new Set(adm.map((u) => u.fullName));
+    return (e: Pick<Expense, 'byId' | 'byName'>) => (e.byId ? ids.has(e.byId) : !!e.byName && names.has(e.byName));
+  }, [users, roles]);
+}
+
 export function SendReportSheet({ date, data, justClosed, onClose }: { date: string; data: ReportData & CashData; justClosed?: boolean; onClose: () => void }) {
   const c = useCompany();
   const num = waNumber(c.bossWhatsapp);
   const can = useCan();
   // Le rapport suit les droits de la personne qui l'envoie (Gérante : sans versements, apports ni détail des charges du mois).
   const view = cashViewOf(can, useCurrentUser());
-  const withProfit = can('finance.dayProfit');
-  const r = useMemo(() => buildDayReport(date, data, c.name, c.currency, { view, profit: withProfit }), [date, data, c.name, c.currency, view.monthly, view.payouts, view.contributions, view.all, view.meId, withProfit]);
+  const isAdminEntry = useAdminEntry();
+  const r = useMemo(() => buildDayReport(date, data, c.name, c.currency, { view, isAdminEntry }), [date, data, c.name, c.currency, view.monthly, view.payouts, view.contributions, view.all, view.meId, isAdminEntry]);
   const text = dayReportText(r, c.currency);
   const mobile = isMobileDevice();
   const file = `rapport-du-jour-${date}.pdf`;
@@ -90,7 +102,8 @@ export function SendReportSheet({ date, data, justClosed, onClose }: { date: str
 export function WeekReportSheet({ date, data, justPaid, onClose }: { date: string; data: CashData; justPaid?: boolean; onClose: () => void }) {
   const c = useCompany();
   const num = waNumber(c.bossWhatsapp);
-  const r = useMemo(() => buildWeekReport(date, data, c.name, c.currency), [date, data, c.name, c.currency]);
+  const isAdminEntry = useAdminEntry();
+  const r = useMemo(() => buildWeekReport(date, data, c.name, c.currency, undefined, isAdminEntry), [date, data, c.name, c.currency, isAdminEntry]);
   const text = r.text;
   const mobile = isMobileDevice();
   const week = `du ${fr(r.from)} au ${fr(r.to)}`;
