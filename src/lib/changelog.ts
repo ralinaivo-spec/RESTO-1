@@ -4,6 +4,12 @@ export interface Release { version: string; date: string; items: string[] }
 
 export const CHANGELOG: Release[] = [
   {
+    version: '1.8.4', date: '2026-12-16', items: [
+      'Achats et dépenses par catégorie : chaque catégorie a un en-tête bien visible (pictogramme, nom en gras bordeaux, fond teinté, bordure à gauche, sous-total en gras), et un espace la sépare de la suivante.',
+      'Les dépenses sont en dessous, décalées vers la droite, en texte plus petit sur fond blanc. Les lignes annulées sont grisées, leur montant est barré et elles ne comptent pas dans le sous-total (« 2 lignes dont 1 annulée »).',
+    ],
+  },
+  {
     version: '1.8.3', date: '2026-12-16', items: [
       'Versements : « Remis à l’Administrateur » est toujours l’argent compté à la clôture ; le total de la semaine est la somme des jours.',
       'Les clôtures faites avant la 1.7.9 avec le fonds de caisse repris de la veille sont corrigées automatiquement (fonds 0, solde théorique et écart recalculés). L’argent compté et la remarque restent ; les anciennes valeurs sont gardées dans l’historique et notées au journal.',

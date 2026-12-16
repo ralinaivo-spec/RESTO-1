@@ -2962,7 +2962,10 @@ try {
       // 1.8.1 : la viande est saisie par la Gérante, les sachets par la Vendeuse ; le reste par l'Administrateur (jamais visible pour elles)
       await R.save('expenses', [E('r172-e1', 12000, 'day', 'cat-viande', 'Viande et volaille', 'Viande (test droits)', ['u172-ger', 'Gina Gérante']), E('r172-e2', 7000, 'week', 'cat-combustible', 'Charbon, gaz, bois', 'Charbon semaine (test droits)'), E('r172-e3', 30000, 'month', 'cat-salaires', 'Salaires', 'Salaire Rabe (test droits)'),
         E('r172-e4', 2000, 'day', 'cat-emballages', 'Emballages et ustensiles', 'Sachets (test droits)', ['u172-ven', 'Vola Vendeuse']), E('r172-e5', 6000, 'week', 'cat-epicerie', 'Épicerie de la semaine', 'Gaz admin (test droits)', ['u172-adm', 'Ando Admin'], 'admin'),
-        E('r172-e6', 4000, 'day', 'cat-viande', 'Viande et volaille', 'Poulet patron (test droits)', ['u-patron-x', 'Rado Rakotomalala'], 'owner'), E('r172-e7', 1000, 'day', 'cat-recette-divers', 'Autres recettes', 'Bouteilles admin (test droits)', ['u172-adm', 'Ando Admin'], 'cash', 'income')]);
+        E('r172-e6', 4000, 'day', 'cat-viande', 'Viande et volaille', 'Poulet patron (test droits)', ['u-patron-x', 'Rado Rakotomalala'], 'owner'), E('r172-e7', 1000, 'day', 'cat-recette-divers', 'Autres recettes', 'Bouteilles admin (test droits)', ['u172-adm', 'Ando Admin'], 'cash', 'income'),
+        // 1.8.4 : deux lignes « Macaroni », dont une annulée (hors sous-total)
+        E('r172-m1', 8400, 'day', 'cat-macaroni-184', 'Macaroni', 'Macaroni', ['u172-adm', 'Ando Admin'], 'owner'), E('r172-m2', 8400, 'day', 'cat-macaroni-184', 'Macaroni', 'Macaroni', ['u172-adm', 'Ando Admin'], 'owner'),
+        { ...E('r172-m2x', -8400, 'day', 'cat-macaroni-184', 'Macaroni', 'Macaroni', ['u172-adm', 'Ando Admin'], 'owner'), qty: -1, cancelOf: 'r172-m2', reason: 'saisie en double' }]);
       await R.save('payouts', { id: 'r172-p1', date: D, time: '18:00', at: D + 'T15:00:00.000Z', amount: 20000, receivedBy: 'M. Rakoto', note: '' });
       await R.save('contributions', { id: 'r172-c1', date: D, time: '08:00', at: D + 'T05:00:00.000Z', amount: 15000, givenBy: 'M. Rakoto (propriétaire)', note: '' });
       await R.save('closings', { id: 'cl-' + D, date: D, status: 'closed', opening: 0, counted: 25000, theoretical: 25000, gap: 0, note: '', closedAt: D + 'T16:00:00.000Z', closedByName: 'Gina Gérante' });
@@ -3038,7 +3041,11 @@ try {
           ok(heads.length >= 6 && heads.every((h, i) => i === 0 || heads[i - 1].total >= h.total) && heads[0].cat === 'Salaires' && heads[0].total === 30000, `${key} : « Toutes » → groupé par catégorie, trié par montant décroissant (${heads.map((h) => h.cat + ' ' + h.total).join(', ')})`);
           const vi = heads.find((h) => h.cat === 'Viande et volaille');
           ok(vi && vi.n === 2 && vi.total === 16000 && /2 lignes/.test(vi.head), `${key} : en-tête « Viande et volaille » : 2 lignes, sous-total 16 000 Ar`);
-          ok(N(await p.getByTestId('exp-grand-total').innerText()).includes('Total général des dépenses : 61 000 Ar') && N(await p.getByTestId('exp-grand-total').innerText()).includes('Recettes : +1 000 Ar'), `${key} : total général en bas (61 000 Ar de dépenses, +1 000 Ar de recettes)`);
+          ok(N(await p.getByTestId('exp-grand-total').innerText()).includes('Total général des dépenses : 69 400 Ar') && N(await p.getByTestId('exp-grand-total').innerText()).includes('Recettes : +1 000 Ar'), `${key} : total général en bas (69 400 Ar de dépenses, annulation exclue ; +1 000 Ar de recettes)`);
+          const mac = heads.find((h) => h.cat === 'Macaroni');
+          ok(mac && mac.n === 2 && mac.total === 8400 && /2 lignes dont 1 annulée \(hors sous-total\)/.test(mac.head), `${key} : « Macaroni » : 2 lignes dont 1 annulée, sous-total 8 400 Ar (ligne annulée exclue)`);
+          const st = await p.locator('[data-testid=exp-group][data-cat="Macaroni"]').evaluate((g) => { const h = getComputedStyle(g.querySelector('.exp-group-head')); const t = getComputedStyle(g.querySelector('.exp-group-head .li-title')); const it = g.querySelector('.exp-group-items .list-item'); const off = g.querySelector('.exp-group-items .list-item.off > .num'); return { border: parseFloat(h.borderLeftWidth), size: parseFloat(t.fontSize), weight: Number(t.fontWeight), color: t.color, itemSize: parseFloat(getComputedStyle(it.querySelector('.li-title')).fontSize), pad: parseFloat(getComputedStyle(it).paddingLeft), strike: off ? getComputedStyle(off).textDecorationLine : '', pict: !!g.querySelector('.exp-pict') }; });
+          ok(st.border >= 5 && st.weight >= 700 && st.size > st.itemSize && st.color === 'rgb(142, 27, 43)' && st.pad >= 28 && st.strike.includes('line-through') && st.pict, `${key} : en-tête de catégorie marqué (bordure ${st.border}px, ${st.size}px gras bordeaux, pictogramme) ; dépenses décalées (${st.pad}px) et plus petites (${st.itemSize}px) ; montant annulé barré`);
           const vg = p.locator('[data-testid=exp-group][data-cat="Viande et volaille"]');
           await vg.getByTestId('exp-group-toggle').click();
           ok(await vg.locator('.exp-group-items').count() === 0 && await vg.getByTestId('exp-group-toggle').getAttribute('aria-expanded') === 'false', `${key} : catégorie repliable`);
@@ -3046,7 +3053,7 @@ try {
           ok(await vg.locator('.exp-group-items .list-item').count() === 2, `${key} : catégorie dépliée à nouveau`);
           if (key === 'admin') await shot(p, '181-depenses-admin-groupees');
           await p.getByRole('radio', { name: 'Chronologique' }).click();
-          ok(await p.getByTestId('exp-group').count() === 0 && await p.getByTestId('expense-list').locator('.list-item').count() === 7 && N(await p.getByTestId('exp-grand-total').innerText()).includes('Dépenses affichées : 61 000 Ar'), `${key} : vue chronologique simple toujours disponible`);
+          ok(await p.getByTestId('exp-group').count() === 0 && await p.getByTestId('expense-list').locator('.list-item').count() === 9 && N(await p.getByTestId('exp-grand-total').innerText()).includes('Dépenses affichées : 69 400 Ar'), `${key} : vue chronologique simple toujours disponible`);
           if (key === 'admin') await shot(p, '181-depenses-admin-chrono');
           await p.getByRole('radio', { name: 'Par catégorie' }).click();
           await p.getByLabel('Catégorie').selectOption({ label: 'Viande et volaille' });

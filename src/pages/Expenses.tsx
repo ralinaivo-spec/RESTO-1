@@ -21,6 +21,11 @@ import { PeriodPicker, usePeriod } from '../ui/period';
 import { PrintDialog } from '../ui/print';
 import { MoneyField } from './Menus';
 
+/** Petit pictogramme de catégorie (vue groupée) ; catégories créées par l'utilisateur : d'après le nom. */
+const PICT: [RegExp, string][] = [[/viande|volaille|porc|boeuf|bœuf|poulet|akoho|omby/, '🍖'], [/poisson|crevette|fruits de mer/, '🐟'], [/l[ée]gume|br[eè]de|anana|ravitoto|fruit/, '🥬'], [/riz|vary/, '🍚'],
+  [/[ée]picerie|macaroni|p[aâ]tes|farine|sucre/, '🛒'], [/huile|\bsel\b|condiment|[ée]pices?\b/, '🧂'], [/boisson|jus|bi[eè]re|eau min/, '🥤'], [/charbon|gaz|bois|combustible/, '🔥'], [/emballage|ustensile|savon|sachet/, '📦'],
+  [/loyer/, '🏠'], [/[ée]lectricit|jirama|eau/, '💡'], [/salaire|personnel/, '👥'], [/t[ée]l[ée]phone|cr[ée]dit|internet/, '📞'], [/soupe|plat/, '🍲']];
+const catPict = (id: string, name: string, flow: Flow) => (flow === 'income' ? '💰' : PICT.find(([r]) => r.test(`${id} ${name}`.toLowerCase()))?.[1] ?? '🏷️');
 const IMP_LABEL: Record<Imputation, string> = { day: 'du jour', week: 'de la semaine', month: 'du mois' };
 const UNITS = ['pièce', 'kg', 'g', 'litre', 'kapoaka', 'sac', 'botte', 'paquet', 'bouteille', 'mois', 'forfait'];
 const nowTime = () => new Date().toTimeString().slice(0, 5);
@@ -140,15 +145,16 @@ function Operations() {
         </div>
       )}
       <Card>
-        <div className="list" data-testid="expense-list">
+        <div className={`list ${grouped ? 'exp-grouped' : ''}`} data-testid="expense-list">
           {list.length === 0 && <div className="empty">Aucune opération sur cette période.</div>}
           {grouped ? groups.map((g) => {
             const isOpen = !closed.has(g.id);
             return (
               <div key={g.id} className="exp-group" data-testid="exp-group" data-cat={g.name}>
                 <button type="button" className="exp-group-head" aria-expanded={isOpen} data-testid="exp-group-toggle" onClick={() => toggle(g.id)}>
-                  <span className={`exp-chev ${isOpen ? '' : 'rot'}`}><Icon name="chevronDown" size={18} /></span>
-                  <span className="li-main"><span className="li-title">{g.name} {g.flow === 'income' && <Badge kind="ok">Recette</Badge>}</span><span className="li-sub">{g.items.length} ligne{g.items.length > 1 ? 's' : ''}</span></span>
+                  <span className={`exp-chev ${isOpen ? '' : 'rot'}`}><Icon name="chevronDown" size={20} /></span>
+                  <span className="exp-pict" aria-hidden="true">{catPict(g.id, g.name, g.flow)}</span>
+                  <span className="li-main"><span className="li-title">{g.name} {g.flow === 'income' && <Badge kind="ok">Recette</Badge>}</span><span className="li-sub">{g.items.length} ligne{g.items.length > 1 ? 's' : ''}{(() => { const k = g.items.filter((e) => cancelled.has(e.id)).length; return k ? ` dont ${k} annulée${k > 1 ? 's' : ''} (hors sous-total)` : ''; })()}</span></span>
                   <strong className="num" data-testid="exp-group-total">{g.flow === 'income' ? '+' : ''}{money(g.total, c.currency)}</strong>
                 </button>
                 {isOpen && <div className="exp-group-items">{g.items.map((e) => row(e, true))}</div>}

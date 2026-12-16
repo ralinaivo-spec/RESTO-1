@@ -856,3 +856,31 @@ table.week-days tr.wd-note-row td { white-space: normal; overflow-wrap: anywhere
 table.week-days tr.wd-note-row .wd-note-label { font-weight: 700; color: var(--muted); margin-right: 4px; }
 table.week-days tr.wd-row:has(+ tr.wd-note-row) td { border-bottom: 0; }
 @media (max-width: 720px) { table.week-days tr.wd-note-row { display: block; padding: 0 8px 10px; } table.week-days tr.wd-note-row td { display: block; } }
+/* 1.8.4 : hiérarchie nette catégorie → dépenses (vue groupée) */
+.list.exp-grouped { border: 0; background: none; border-radius: 0; overflow: visible; gap: 14px; }
+.exp-grouped .exp-group { border: 1px solid var(--line); border-radius: 14px; overflow: hidden; background: var(--surface); box-shadow: var(--shadow); }
+.exp-grouped .exp-group:last-child { border-bottom: 1px solid var(--line); }
+.exp-grouped .exp-group-head { background: var(--brand-soft); border-left: 6px solid var(--brand); padding: 14px 16px 14px 12px; min-height: 64px; gap: 10px; }
+.exp-grouped .exp-group-head:hover { filter: brightness(.97); }
+.exp-grouped .exp-group-head .li-title { font-size: 1.12rem; font-weight: 800; color: var(--brand); line-height: 1.25; }
+.exp-grouped .exp-group-head .li-sub { font-size: .82rem; color: var(--muted); font-weight: 600; }
+.exp-grouped .exp-group-head > .num { font-size: 1.15rem; font-weight: 800; color: var(--brand); }
+.exp-pict { flex: none; display: inline-grid; place-items: center; width: 36px; height: 36px; border-radius: 10px; background: var(--surface); font-size: 20px; line-height: 1; box-shadow: 0 0 0 1px var(--line); }
+.exp-grouped .exp-group-items { background: var(--surface); }
+.exp-grouped .exp-group-items .list-item { padding: 10px 16px 10px 64px; min-height: 52px; border-top: 1px solid var(--line); background: #fff; }
+[data-theme=dark] .exp-grouped .exp-group-items .list-item { background: var(--surface); }
+.exp-grouped .exp-group-items .list-item:hover { background: var(--surface-2); }
+.exp-grouped .exp-group-items .li-title { font-size: .95rem; font-weight: 500; }
+.exp-grouped .exp-group-items .li-sub { font-size: .8rem; }
+.exp-grouped .exp-group-items .list-item > .num { font-size: .95rem; font-weight: 600; }
+.exp-grouped .exp-group-items .list-item.off { opacity: 1; background: var(--surface-2); }
+.exp-grouped .exp-group-items .list-item.off .li-title, .exp-grouped .exp-group-items .list-item.off .li-sub { color: var(--muted); }
+.exp-grouped .exp-group-items .list-item.off > .num { color: var(--muted); text-decoration: line-through; font-weight: 500; }
+@media (max-width: 767px) {
+  .exp-grouped .exp-group-head { padding: 12px 12px 12px 8px; }
+  .exp-grouped .exp-group-head .li-title { font-size: 1.05rem; }
+  .exp-pict { width: 30px; height: 30px; font-size: 17px; }
+  .exp-grouped .exp-group-items .list-item { padding-left: 28px; }
+}
+[data-theme="dark"] .exp-grouped .exp-group-head { background: #3A1F24; }
+[data-theme="dark"] .exp-grouped .exp-group-head .li-title, [data-theme="dark"] .exp-grouped .exp-group-head > .num { color: #F0B8BF; }
