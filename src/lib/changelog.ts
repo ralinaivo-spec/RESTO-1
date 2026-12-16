@@ -4,6 +4,13 @@ export interface Release { version: string; date: string; items: string[] }
 
 export const CHANGELOG: Release[] = [
   {
+    version: '1.7.9', date: '2026-12-16', items: [
+      'Caisse du jour : chaque soir, après la clôture, tout l’argent compté est remis à l’Administrateur. La caisse repart donc de 0 Ar le lendemain : le fonds de caisse n’est plus repris de la clôture de la veille.',
+      'Le solde théorique d’un jour ne compte que les mouvements de ce jour : quand le compte est juste, aucun motif d’écart n’est demandé. Option facultative « Monnaie laissée en caisse ce matin » (notée au journal).',
+      'Les jours encore ouverts qui reprenaient le fonds de la veille repartent de 0 (noté au journal) ; les clôtures déjà faites ne changent pas. Versements : l’argent remis par la Gérante est l’argent compté à chaque clôture.',
+    ],
+  },
+  {
     version: '1.7.8', date: '2026-12-14', items: [
       'Achats et dépenses : « + Nouvelle catégorie… » dans le champ Catégorie. On crée la catégorie sur place (nom, Dépense ou Recette, du jour ou de la semaine) ; elle est choisie aussitôt et la saisie continue sans rien perdre.',
       'Doublons évités : le nom est comparé sans majuscules ni accents, et une catégorie qui ressemble est proposée. La Gérante ne crée que des catégories du jour ou de la semaine ; « du mois » reste à l’administration.',

@@ -55,12 +55,16 @@ export const payoutsIn = (payouts: Payout[], r: Range) => payouts.filter((p) => 
 export const payWeek = (p: Pick<Payout, 'date' | 'week'>) => p.week ?? mondayOf(p.date);
 export const fromCash = (p: Payout) => (p.from ?? 'cash') === 'cash';
 
-/** Fonds de caisse au début du jour : celui saisi, sinon l'argent compté à la dernière clôture de la veille. */
+/**
+ * Fonds de caisse au début du jour (1.7.9) : 0 Ar par défaut. Chaque soir, après la clôture, la Gérante remet tout l'argent
+ * compté à l'Administrateur : la caisse repart de 0 le lendemain (plus de report de la clôture de la veille).
+ * Seule exception : « Monnaie laissée en caisse ce matin », saisie à la main (notée au journal), ou le fonds enregistré
+ * dans une clôture déjà faite (inchangée).
+ */
 export function openingOf(date: string, closings: Closing[]): { amount: number; from: 'set' | 'previous' | 'none'; prevDate?: string; prevClosed?: boolean } {
   const c = closings.find((x) => x.date === date);
-  if (c?.opening != null) return { amount: c.opening, from: 'set' };
   const prev = closings.find((x) => x.date === addDays(date, -1));
-  if (prev?.status === 'closed' && prev.counted != null) return { amount: prev.counted, from: 'previous', prevDate: prev.date, prevClosed: true };
+  if (c?.opening != null) return { amount: c.opening, from: 'set', prevDate: addDays(date, -1), prevClosed: prev?.status === 'closed' };
   return { amount: 0, from: 'none', prevDate: addDays(date, -1), prevClosed: prev?.status === 'closed' };
 }
 
@@ -174,13 +178,13 @@ const hist = (c: Closing | undefined, action: 'close' | 'reopen' | 'opening', de
   [...(c?.history ?? []), { at: nowIso(), byName: currentUser()?.fullName, action, detail }];
 
 export async function setOpening(date: string, amount: number) {
-  need(perm('cash', 'add'), 'saisir le fonds de caisse');
-  assertWeekOpen(date, 'fonds de caisse');
+  need(perm('cash', 'add'), 'saisir la monnaie laissée en caisse');
+  assertWeekOpen(date, 'monnaie laissée en caisse');
   if (!Number.isInteger(amount) || amount < 0) throw new Error('Montant invalide.');
   const c = get<Closing>('closings', closingId(date));
   if (c?.status === 'closed') throw new Error('La caisse de ce jour est clôturée.');
-  await save('closings', { id: closingId(date), date, status: 'open', opening: amount, history: hist(c, 'opening', `Fonds de caisse : ${ar(amount)}`) });
-  await audit('cash.opening', `Fonds de caisse du ${fr(date)} : ${ar(amount)}`, 'medium');
+  await save('closings', { id: closingId(date), date, status: 'open', opening: amount, history: hist(c, 'opening', `Monnaie laissée en caisse ce matin : ${ar(amount)}`) });
+  await audit('cash.opening', `Monnaie laissée en caisse le matin du ${fr(date)} : ${ar(amount)}`, 'medium');
 }
 
 export async function closeDay(date: string, counted: number, note: string, summary: DaySummary, ackUnpaid = false) {
@@ -212,7 +216,9 @@ export async function reopenDay(date: string, reason: string) {
   if (c?.status !== 'closed') throw new Error('Cette caisse n’est pas clôturée.');
   const why = reason.replace(/\s+/g, ' ').trim();
   if (why.length < 3) throw new Error('Indiquez le motif de la réouverture.');
-  await save('closings', { id: c.id, status: 'open', counted: undefined, gap: undefined, history: hist(c, 'reopen', `Réouverture : ${why}`) } as any);
+  // Fonds repris automatiquement de la veille (avant 1.7.9, jamais saisi à la main) : remis à 0 à la réouverture.
+  const auto = c.opening != null && c.opening !== 0 && !(c.history ?? []).some((h) => h.action === 'opening');
+  await save('closings', { id: c.id, status: 'open', counted: undefined, gap: undefined, ...(auto ? { opening: undefined } : {}), history: hist(c, 'reopen', `Réouverture : ${why}${auto ? ` · fonds de caisse repris de la veille (${ar(c.opening!)}) remis à 0 Ar` : ''}`) } as any);
   await audit('cash.reopen', `Réouverture de la caisse du ${fr(date)} · motif : ${why}`, 'high');
 }
 
@@ -462,7 +468,7 @@ export function cashLines(date: string, d: CashData, v: CashView = FULL_VIEW, s 
   const adminIn = mIn + (v.contributions ? 0 : s.contributions);
   const adminOut = mOut + (v.payouts ? 0 : s.payouts);
   const out: CashLine[] = [
-    { kind: 'opening', label: 'Fonds de caisse (début de journée)', value: s.opening },
+    ...(s.opening ? [{ kind: 'opening' as const, label: 'Monnaie laissée en caisse ce matin', value: s.opening }] : []),
     { kind: 'sales', label: `Ventes encaissées (${s.salesCount} ticket${s.salesCount > 1 ? 's' : ''}${s.cancelled ? `, ${s.cancelled} annulé${s.cancelled > 1 ? 's' : ''}` : ''})`, value: s.sales },
     { kind: 'income', label: 'Recettes diverses mises dans la caisse', value: s.incomeCash - mIn },
   ];
@@ -515,11 +521,11 @@ export function cashDetail(kind: CashDetailKind, date: string, d: CashData, s = 
       const h = [...(c?.history ?? [])].reverse().find((x) => x.action === 'opening');
       const prev = d.closings.find((x) => x.date === op.prevDate);
       const items: CashDetailItem[] = op.from === 'set'
-        ? [{ key: 'op', title: 'Fonds de caisse saisi', sub: h ? `par ${h.byName ?? '—'} le ${dmy(h.at)} à ${hhmmOf(h.at)}` : 'saisie sans historique', amount: op.amount }]
+        ? [{ key: 'op', title: 'Monnaie laissée en caisse ce matin (saisie)', sub: h ? `par ${h.byName ?? '—'} le ${dmy(h.at)} à ${hhmmOf(h.at)}` : 'saisie sans historique', amount: op.amount }]
         : op.from === 'previous'
           ? [{ key: 'op', title: `Repris de la clôture du ${fr(op.prevDate!)}`, sub: `argent compté par ${prev?.closedByName ?? '—'}${prev?.closedAt ? ` le ${dmy(prev.closedAt)} à ${hhmmOf(prev.closedAt)}` : ''}`, amount: op.amount }]
           : [];
-      return mk('Fonds de caisse (début de journée)', items, op.amount, 'Fonds de caisse');
+      return mk('Monnaie laissée en caisse ce matin', items, op.amount, 'Monnaie laissée', { intro: 'Par défaut la caisse repart de 0 Ar : chaque soir, tout l’argent compté est remis à l’Administrateur.' });
     }
     case 'sales': {
       const list = cashedIn(d.sales, date, date).list.sort((a, b) => a.at.localeCompare(b.at));
@@ -541,9 +547,9 @@ export function cashDetail(kind: CashDetailKind, date: string, d: CashData, s = 
       return mk('Versements au propriétaire', list.map((p) => ({ key: p.id, amount: -p.amount, title: `${p.cancelOf ? 'Annulation du versement' : 'Versement'} ${p.receivedBy && p.receivedBy !== 'Grand patron' ? `à ${p.receivedBy}` : 'au grand patron'}`, sub: [`${fr(p.date)} ${p.time}`, p.byName ? `saisi par ${p.byName}` : '', p.note, p.reason ? `motif : ${p.reason}` : ''].filter(Boolean).join(' · ') })), -s.payouts);
     }
     case 'theoretical': {
-      const rows: [string, number][] = cashLines(date, d, v, s).map((l, i) => [i === 0 ? l.label : (l.value < 0 || ['purchases', 'charges', 'payouts', 'adminOut'].includes(l.kind) ? '− ' : '+ ') + l.label.replace(/ mises dans la caisse$/, '').replace(/ \(.*\)$/, ''), l.value]);
+      const rows: [string, number][] = cashLines(date, d, v, s).map((l) => [l.kind === 'opening' ? l.label : (l.value < 0 || ['purchases', 'charges', 'payouts', 'adminOut'].includes(l.kind) ? '− ' : '+ ') + l.label.replace(/ mises dans la caisse$/, '').replace(/ \(.*\)$/, ''), l.value]);
       return { ...mk('Solde théorique : le calcul', rows.map(([t, v], i) => ({ key: 'r' + i, title: t, sub: '', amount: v })), s.theoretical, 'Solde théorique'), empty: false,
-        intro: 'Argent qui doit se trouver dans la caisse : fonds de départ, plus ce qui est entré, moins ce qui est sorti.' };
+        intro: 'Argent qui doit se trouver dans la caisse : seulement les mouvements de ce jour (la caisse repart de 0 Ar chaque matin), plus ce qui est entré, moins ce qui est sorti.' };
     }
     case 'paidLater': return mk('Commandées ce jour, encaissées plus tard', s.paidLater.map((x) => saleItem(x, 'paid')), s.paidLater.reduce((a, x) => a + x.total, 0), 'Total', { intro: 'Comptées dans la caisse de ce jour (jour de la commande).' });
     case 'unpaid': return mk('Ventes non payées du jour', s.unpaid.map((x) => saleItem(x, 'unpaid')), s.unpaidTotal, 'Reste à encaisser', { intro: 'Pas comptées dans la caisse tant qu’elles ne sont pas encaissées.' });
@@ -592,6 +598,32 @@ export async function fixLegacyPayoutWeeks() {
     await save('payouts', { id: p.id, week: to } as Partial<Payout>);
     await audit('payout.week', `Correction automatique (1.7.6) : versement de ${ar(p.amount)} saisi le ${fr(p.date)} à ${p.time} rattaché à la semaine des opérations du ${fr(to)} au ${fr(addDays(to, 6))} (avant : semaine du ${fr(from)}, jour de la saisie). Le versement de la semaine paie toujours la semaine passée.`, 'medium');
     await lockIfPaid(to);
+    n++;
+  }
+  return n;
+}
+
+// ---------- La caisse repart de 0 chaque jour (1.7.9) ----------
+/**
+ * Jours encore ouverts qui reprenaient avant 1.7.9 l'argent compté à la clôture de la veille comme fonds de caisse :
+ * le calcul est déjà corrigé (0 Ar) ; on le note une fois au journal, par jour. Les clôtures déjà faites ne changent pas.
+ */
+export async function noteOpeningReset(today = ymdLocal()) {
+  if (!can(currentUser(), perm('cash', 'view'))) return 0;
+  const closings = all<Closing>('closings');
+  let n = 0;
+  for (let i = 0; i < 14; i++) {
+    const date = addDays(today, -i);
+    const c = closings.find((x) => x.date === date);
+    if (c?.status === 'closed' || c?.opening != null) continue;
+    const prev = closings.find((x) => x.date === addDays(date, -1));
+    if (prev?.status !== 'closed' || !prev.counted) continue;
+    const s = daySummary(date, allData());
+    if (date !== today && !(s.sales || s.salesCount || s.incomeCash || s.dailyPurchases || s.otherCharges || s.payouts || s.contributions || c)) continue;
+    const mark = 'opening179-' + date;
+    if (get('settings', mark)) continue;
+    await save('settings', { id: mark, kind: 'openingReset', date, previous: prev.counted, at: nowIso() } as any);
+    await audit('cash.opening', `Caisse du ${fr(date)} : le fonds de caisse n’est plus repris de la clôture du ${fr(prev.date)} (${ar(prev.counted)}, remis à l’Administrateur). La caisse repart de 0 Ar (correction 1.7.9).`, 'medium');
     n++;
   }
   return n;

@@ -613,11 +613,12 @@ try {
   await p.getByTestId('cash-table').waitFor();
   ok(N(await p.getByTestId('theoretical').innerText()) === '13 500 Ar', 'solde théorique : ventes 10 500 + recette en caisse 3 000 (dépense annulée, loyer payé par le propriétaire)');
   ok((await text(p)).includes('n’a pas été clôturée'), 'avertissement : caisse de la veille non clôturée');
-  await p.getByRole('button', { name: 'Modifier' }).click();
-  await p.getByLabel('Montant dans la caisse à l’ouverture (Ar)').fill('20 000');
+  ok(await p.getByTestId('ct-opening').count() === 0, 'caisse repartie de 0 Ar : pas de ligne « Fonds de caisse »');
+  await p.getByTestId('opening-change').click();
+  await p.getByLabel('Monnaie laissée en caisse ce matin (Ar)').fill('20 000');
   await p.getByRole('dialog').getByRole('button', { name: 'Enregistrer' }).click();
-  await p.getByText('Fonds de caisse enregistré').first().waitFor();
-  ok(N(await p.getByTestId('theoretical').innerText()) === '33 500 Ar', 'fonds de caisse 20 000 Ar ajouté : 33 500 Ar');
+  await p.getByText('Monnaie laissée en caisse enregistrée').first().waitFor();
+  ok(N(await p.getByTestId('theoretical').innerText()) === '33 500 Ar' && N(await p.getByTestId('ct-opening').innerText()).includes('Monnaie laissée en caisse ce matin'), 'monnaie laissée 20 000 Ar (facultatif) : 33 500 Ar');
   // Versements
   await p.goto(URL_ + '#/versements' + WK);
   await p.getByTestId('w-due').waitFor();
@@ -2436,7 +2437,7 @@ try {
     ok(true, 'fermeture par Échap');
     // Fonds de caisse
     const dop = await openDet('opening');
-    ok(dop.includes('Fonds de caisse saisi') && dop.includes('par Rado Rakoto le ' + frD + ' à 07:30') && dop.includes('20 000 Ar'), 'Fonds de caisse : qui l’a saisi et quand');
+    ok(dop.includes('Monnaie laissée en caisse ce matin (saisie)') && dop.includes('par Rado Rakoto le ' + frD + ' à 07:30') && dop.includes('20 000 Ar'), 'Fonds de caisse : qui l’a saisi et quand');
     await close('x');
     ok(true, 'fermeture par la croix');
     // Achats du jour
@@ -2454,7 +2455,7 @@ try {
     ok(dpa.includes('Versement à Propriétaire') && dpa.includes(frD + ' 18:00') && dpa.includes('saisi par Rado Rakoto') && dpa.includes('−5 000 Ar'), 'Versements : date, montant, qui');
     await close('esc');
     const dth = await openDet('theoretical');
-    ok(dth.includes('Fonds de caisse (début de journée)') && dth.includes('+ Ventes encaissées') && dth.includes('− Achats du jour payés par la caisse') && N(await p.getByTestId('cash-detail-total').innerText()).includes('6 000 Ar'), 'Solde théorique : calcul ligne par ligne');
+    ok(dth.includes('Monnaie laissée en caisse ce matin') && dth.includes('+ Ventes encaissées') && dth.includes('− Achats du jour payés par la caisse') && N(await p.getByTestId('cash-detail-total').innerText()).includes('6 000 Ar'), 'Solde théorique : calcul ligne par ligne');
     await shot(p, '112-detail-solde-theorique');
     await p.getByTestId('cash-detail-print').click();
     ok(await p.getByRole('dialog', { name: /^Imprimer : Solde théorique/ }).isVisible(), 'bouton Imprimer dans la fenêtre de détail');
@@ -3306,7 +3307,7 @@ try {
       const E = (id, date, total, paidBy, description) => ({ id, flow: 'expense', date, time: '07:00', at: date + 'T04:00:00.000Z', categoryId: 'cat-viande', categoryName: 'Viande et volaille', description, qty: 1, unit: 'forfait', unitPrice: total, total, imputation: 'day', paidBy, byId: 'u1', byName: 'Rado Rakoto' });
       await R.save('expenses', [E('w175-e1', '2025-06-03', 5000, 'cash', 'Légumes (test 1.7.5)'), E('w175-e2', '2025-06-04', 8000, 'admin', 'Porc 8 kg (test 1.7.5)')]);
       const C = (date, opening, counted) => ({ id: 'cl-' + date, date, status: 'closed', opening, counted, theoretical: counted, gap: 0, note: '', closedAt: date + 'T17:00:00.000Z', closedByName: 'Gina Gérante' });
-      await R.save('closings', [C('2025-06-02', 0, 20000), C('2025-06-03', undefined, 25000)]);
+      await R.save('closings', [C('2025-06-02', 0, 20000), C('2025-06-03', 0, 5000)]);
     });
     await p.goto(URL_ + '#/versements?semaine=2025-06-02');
     await p.getByTestId('week-days').waitFor();
@@ -3507,6 +3508,49 @@ try {
     await p.locator('.list-item', { hasText: 'Fruits (jus) 178' }).scrollIntoViewIfNeeded();
     await shot(p, '178-admin-fusion');
     await p.evaluate(async () => { await window.__resto1.save('users', [{ id: 'u178-ger', active: false }, { id: 'u178-ven', active: false }]); });
+    await A.ctx.close();
+  }
+  // ---------- 45. La caisse repart de 0 chaque jour (1.7.9) : clôture J, ouverture J+1 à 0, clôture J+1 ----------
+  {
+    let A = await open(); p = A.p;
+    await p.goto(URL_);
+    await p.waitForFunction(() => !!window.__resto1, null, { timeout: 15000 });
+    await p.getByRole('button', { name: 'Se connecter' }).or(p.locator('main h1, main h2')).first().waitFor();
+    await p.waitForTimeout(800);
+    await loginAs('patron', 'Nouveau2026');
+    await p.getByRole('heading', { name: 'Bonjour Rado' }).waitFor();
+    await p.evaluate(async () => {
+      const R = window.__resto1;
+      const L = (q, pr) => ({ itemId: 'x179', typeId: 't179', name: 'Henakisoa (test 1.7.9)', typeName: 'VARY SY LAOKA', qty: q, unitPrice: pr, total: q * pr });
+      const S = (id, date, total) => ({ id, kind: 'sale', number: 'T-' + id, date, at: date + 'T08:00:00.000Z', lines: [L(1, total)], total, sellerName: 'Vola', payState: 'paid', paidDate: date, paidAt: date + 'T08:05:00.000Z' });
+      await R.save('sales', [S('c179-1', '2025-07-07', 120000), S('c179-2', '2025-07-07', 50800), S('c179-3', '2025-07-08', 64000)]);
+      await R.save('expenses', [{ id: 'c179-e1', flow: 'expense', date: '2025-07-08', time: '07:00', at: '2025-07-08T04:00:00.000Z', categoryId: 'cat-legumes', categoryName: 'Légumes et brèdes', description: 'Légumes (test 1.7.9)', qty: 1, unit: 'forfait', unitPrice: 9000, total: 9000, imputation: 'day', paidBy: 'cash', byName: 'Rado Rakoto' }]);
+    });
+    const closeAt = async (day) => {
+      await p.goto(URL_ + '#/caisse-du-jour?jour=' + day);
+      await p.getByTestId('theoretical').waitFor();
+      const th = N(await p.getByTestId('theoretical').innerText());
+      await p.getByLabel('Argent compté dans la caisse (Ar)').fill(th.replace(/[^\d]/g, ''));
+      await p.getByRole('button', { name: /^Clôturer la caisse/ }).click();
+      await p.getByRole('button', { name: 'Confirmer la clôture' }).click();
+      await p.getByText('Caisse clôturée').first().waitFor(); await p.getByTestId('send-report').waitFor({ timeout: 8000 }).then(() => p.keyboard.press('Escape')).catch(() => {}); await p.getByTestId('send-report').waitFor({ state: 'detached', timeout: 5000 }).catch(() => {});
+      return th;
+    };
+    const t7 = await closeAt('2025-07-07');
+    ok(t7 === '170 800 Ar', 'jour J (07/07) : solde théorique 170 800 Ar, clôturé compte juste sans motif');
+    await p.goto(URL_ + '#/caisse-du-jour?jour=2025-07-08');
+    await p.getByTestId('theoretical').waitFor();
+    ok(await p.getByTestId('ct-opening').count() === 0 && await p.getByTestId('opening-change').count() === 1 && !(await text(p)).includes('compté à la clôture du'), 'jour J+1 (08/07) : la caisse repart de 0 Ar (pas de fonds repris de la veille), option « Monnaie laissée en caisse ce matin »');
+    ok(N(await p.getByTestId('theoretical').innerText()) === '55 000 Ar', 'jour J+1 : solde théorique = mouvements du jour seulement (64 000 − 9 000 = 55 000 Ar)');
+    await shot(p, '179-caisse-jour-suivant-a-zero');
+    const t8 = await closeAt('2025-07-08');
+    const c8 = await p.evaluate(() => window.__resto1.get('closings', 'cl-2025-07-08'));
+    ok(t8 === '55 000 Ar' && c8.gap === 0 && (c8.opening ?? 0) === 0 && !c8.note, 'jour J+1 clôturé : compte juste, aucun écart, aucun motif demandé');
+    await p.goto(URL_ + '#/versements?semaine=2025-07-07');
+    await p.getByTestId('week-days').waitFor();
+    ok(N(await p.getByTestId('wd-total-handed').innerText()) === '225 800 Ar' && N(await p.getByTestId('pb-handed').innerText()).includes('225 800 Ar'), 'Versements : argent remis par la Gérante = 170 800 + 55 000 = 225 800 Ar (argent compté à chaque clôture, sans double comptage)');
+    await p.getByTestId('week-days').scrollIntoViewIfNeeded();
+    await shot(p, '179-versements-argent-remis');
     await A.ctx.close();
   }
 } catch (e) {

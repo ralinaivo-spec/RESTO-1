@@ -15,11 +15,12 @@ const exp = (id: string, date: string, total: number, imputation: Expense['imput
 const pay = (id: string, date: string, amount: number, extra: Partial<Payout> = {}): Payout => ({ ...b, id, date, time: '18:00', at: '', amount, receivedBy: 'M. Rakoto', note: '', ...extra });
 const close = (date: string, counted: number, by = 'Hanta', note = ''): Closing => ({ ...b, id: 'cl-' + date, date, status: 'closed', counted, closedByName: by, closedAt: date + 'T19:30:00', note });
 
+// (1.7.9 : la caisse repart de 0 chaque matin : l'argent compté à chaque clôture est celui du jour.)
 // Semaine du 07/12 au 13/12/2026, comme le retour de test : 11/12 = 104 900 Ar, autres jours = 13 900 Ar → 118 800 Ar.
 // Circuit réel : la Gérante remet l'argent à chaque clôture ; l'Administrateur paie les 40 000 Ar (henakisoa) avec cet argent.
 const sales = [sale('a', '2026-12-10', 8900), sale('b', '2026-12-11', 60000), sale('c', '2026-12-11', 44900), sale('d', '2026-12-12', 5000)];
 const expenses = [exp('e1', '2026-12-11', 25000, 'day', 'cash'), exp('e2', '2026-12-07', 40000, 'day', 'admin')];
-const closings = [close('2026-12-10', 8900), close('2026-12-11', 88800, 'Hanta', 'RAS')];
+const closings = [close('2026-12-10', 8900), close('2026-12-11', 79900, 'Hanta', 'RAS')];
 const data = { sales, expenses, payouts: [pay('p1', '2026-12-13', 50000, { handedBy: 'Ando Admin', from: 'admin' })], closings };
 const days = weekDays('2026-12-11', data, '2026-12-14');
 ok(days.length === 7 && days[0].date === '2026-12-07' && days[6].date === '2026-12-13', '7 jours du lundi 07/12 au dimanche 13/12');
@@ -40,7 +41,7 @@ const asOwner = { ...data, expenses: [expenses[0], { ...expenses[1], paidBy: 'ow
 const wo = weekSummary('2026-12-11', asOwner); const ro = weekReconcile('2026-12-11', asOwner, wo);
 ok(wo.due === 93800 && wo.result === 53800 && ro.ok && ro.lines.length === 1 && ro.lines[0].key === 'owner' && ro.lines[0].amount === -40000, 'payé par le Propriétaire : à verser 93 800, résultat 53 800, ligne « Propriétaire hors restaurant » −40 000');
 // Écart de caisse : ligne « Écarts de caisse »
-const withGap = { ...data, closings: [close('2026-12-10', 8900), close('2026-12-11', 87800)] };
+const withGap = { ...data, closings: [close('2026-12-10', 8900), close('2026-12-11', 78900)] };
 const wg = weekSummary('2026-12-11', withGap); const rg = weekReconcile('2026-12-11', withGap, wg);
 ok(wg.due === 52800 && rg.ok && rg.lines[0].key === 'gaps' && rg.lines[0].amount === 1000, 'manque 1 000 à la clôture : à verser 52 800, ligne écart +1 000 → résultat 53 800');
 
@@ -71,7 +72,7 @@ ok(to.includes('À verser (93 800 Ar) ≠ Bénéfice (53 800 Ar) : différence �
 // 1.7.5 : versement rattaché à la semaine payée ; état versé / partiel ; conditions du verrouillage
 const lateP = pay('p2', '2026-12-14', 3800, { week: '2026-12-07', from: 'admin' });
 ok(payWeek(lateP) === '2026-12-07' && payWeek(pay('p3', '2026-12-14', 1)) === '2026-12-14', 'versement du lundi 14/12 pour la semaine du 07/12 : compté dans la semaine du 07/12 (ancien versement : semaine de sa date)');
-const full = { ...data, closings: [...closings, close('2026-12-12', 93800)], payouts: [...data.payouts, lateP] };
+const full = { ...data, closings: [...closings, close('2026-12-12', 5000)], payouts: [...data.payouts, lateP] };
 const wf = weekSummary('2026-12-07', full);
 ok(wf.paid === 53800 && wf.remaining === 0 && weekPayState(wf) === 'paid', 'versé 50 000 + 3 800 = 53 800 : semaine entièrement versée');
 ok(weekSummary('2026-12-14', full).paid === 0, 'la semaine du 14/12 ne compte pas ce versement');

@@ -31,13 +31,26 @@ const d7 = daySummary('2026-12-07', data);
 ok(d7.opening === 20000 && d7.sales === 100000 && d7.dailyPurchases === 30000 && d7.theoretical === 90000, 'lundi : 20 000 + 100 000 − 30 000 = 90 000 Ar');
 ok(d7.status === 'closed' && d7.counted === 89000 && d7.gap === -1000, 'clôture du lundi : compté 89 000, manque 1 000 Ar');
 const op8 = openingOf('2026-12-08', closings);
-ok(op8.amount === 89000 && op8.from === 'previous', 'mardi : fonds de caisse = argent compté à la clôture de la veille');
+ok(op8.amount === 0 && op8.from === 'none', 'mardi : la caisse repart de 0 Ar (l’argent compté lundi soir a été remis à l’Administrateur)');
 const d8 = daySummary('2026-12-08', data);
 ok(d8.sales === 120000 && d8.salesCount === 1 && d8.cancelled === 1, 'mardi : vente annulée exclue (1 vente, 1 annulation)');
 ok(d8.incomeCash === 3000 && d8.otherCharges === 70000 && d8.dailyPurchases === 0, 'mardi : recette en caisse, achat de la semaine payé par la caisse, achat payé par le propriétaire ignoré');
-ok(d8.theoretical === 89000 + 120000 + 3000 - 70000, 'mardi : solde théorique 142 000 Ar');
+ok(d8.theoretical === 120000 + 3000 - 70000, 'mardi : solde théorique = mouvements du jour seulement, 53 000 Ar');
 ok(daySummary('2026-12-09', data).payouts === 50000, 'mercredi : versement sorti de la caisse');
 ok(openingOf('2026-12-10', closings).from === 'none' && openingOf('2026-12-10', closings).prevClosed === false, 'veille non clôturée signalée');
+
+// 1.7.9 : plusieurs jours de suite — clôture J, ouverture J+1 à 0, clôture J+1 ; argent remis = argent compté, sans double comptage
+{
+  const cl2: Closing[] = [{ ...b, id: 'cl-2026-12-07', date: '2026-12-07', status: 'closed', opening: 0, counted: 70000 }, { ...b, id: 'cl-2026-12-08', date: '2026-12-08', status: 'closed', opening: 0, counted: 53000 }];
+  const d2 = { sales, expenses, payouts: [], closings: cl2 };
+  const a = daySummary('2026-12-07', d2), c = daySummary('2026-12-08', d2);
+  ok(a.theoretical === 70000 && a.gap === 0 && c.opening === 0 && c.theoretical === 53000 && c.gap === 0, 'lundi compté 70 000 (juste) ; mardi repart de 0, compté 53 000 (juste) : aucun écart, aucun motif');
+  const ww = weekSummary('2026-12-07', d2);
+  ok(ww.handed === 70000 + 53000 && ww.gaps === 0, 'Versements : argent remis par la Gérante = 70 000 + 53 000 (argent compté à chaque clôture, sans double comptage)');
+  const cl3: Closing[] = [...cl2.slice(0, 1), { ...b, id: 'cl-2026-12-08', date: '2026-12-08', status: 'closed', opening: 10000, counted: 63000, history: [{ at: '', action: 'opening', detail: '' }] }];
+  const ww3 = weekSummary('2026-12-07', { ...d2, closings: cl3 });
+  ok(daySummary('2026-12-08', { ...d2, closings: cl3 }).theoretical === 63000 && ww3.handed === 70000 + 53000, 'monnaie laissée le matin (10 000) : comptée dans le solde, pas dans l’argent remis (63 000 − 10 000)');
+}
 
 // Semaine
 const w = weekSummary('2026-12-10', data);
