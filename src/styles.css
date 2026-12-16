@@ -838,3 +838,16 @@ table.week-mini th, table.week-mini td { padding: 6px 8px; font-size: .88rem; }
 .notif { flex-wrap: wrap; }
 .notif-main { flex: 1 1 200px; }
 .notif-actions { flex: 0 1 auto; margin-left: auto; }
+/* 1.8.1 : Achats et dépenses groupés par catégorie */
+.exp-group { border-bottom: 1px solid var(--line); }
+.exp-group:last-child { border-bottom: 0; }
+.exp-group-head { display: flex; align-items: center; gap: 10px; width: 100%; padding: 12px 14px; border: 0; background: var(--surface-2); text-align: left; cursor: pointer; min-height: 56px; color: inherit; font: inherit; }
+.exp-group-head .li-main { flex: 1 1 auto; min-width: 0; }
+.exp-group-head .li-title { font-weight: 700; }
+.exp-group-head > .num { flex: none; white-space: nowrap; font-size: 1.05em; }
+.exp-chev { display: inline-flex; flex: none; color: var(--brand); transition: transform .15s; }
+.exp-chev.rot { transform: rotate(-90deg); }
+.exp-group-items .list-item { padding-left: 42px; border-top: 1px solid var(--line); border-bottom: 0; min-height: 56px; }
+.exp-group-items .list-item .li-title { font-weight: 500; }
+@media (max-width: 767px) { .exp-group-items .list-item { padding-left: 22px; } }
+[data-testid=exp-grand-total] strong { overflow-wrap: anywhere; }

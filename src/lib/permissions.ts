@@ -42,12 +42,13 @@ export const SPECIAL = [
   { key: 'finance.dayProfit', label: 'Voir le bénéfice du jour (provisoire) sur l’Accueil, la Caisse du jour et le rapport WhatsApp' },
   { key: 'finance.margin', label: 'Voir le Résultat par menu (marge par plat)' },
   { key: 'expenses.category', label: 'Créer une catégorie de dépense depuis la saisie d’un achat (du jour ou de la semaine ; « du mois » réservé à l’administration)' },
+  { key: 'expenses.all', label: 'Voir les achats et dépenses saisis par tous les utilisateurs (sinon : seulement les siens)' },
   { key: 'expenses.monthly', label: 'Voir et saisir les charges du mois (salaires, loyer, JIRAMA, téléphone…), les versements et apports en détail dans la caisse' },
   { key: 'audit.all', label: 'Voir tout le journal d’activité (sinon : seulement la caisse et les ventes du jour)' },
 ] as const;
 
 /** Droits réservés à l'administration (1.7.2) : donnés une seule fois à l'Administrateur. */
-export const FINANCE_PERMS = ['finance.dayProfit', 'finance.margin', 'expenses.monthly', 'audit.all'];
+export const FINANCE_PERMS = ['finance.dayProfit', 'finance.margin', 'expenses.monthly', 'expenses.all', 'audit.all'];
 
 export const ALL_PERMISSIONS: string[] = [
   ...MODULES.flatMap((m) => ACTIONS.map((a) => perm(m.key, a.key))),
@@ -68,7 +69,9 @@ export interface RoleSeed { id: string; name: string; description: string; permi
 /** Droits ajoutés après coup : donnés une seule fois aux rôles existants qui peuvent vendre (l'administrateur peut ensuite les retirer). */
 export const PERM_SEEDS = ['sales.price', 'sales.pay'];
 /** Nouveaux droits donnés une seule fois au rôle Administrateur (il peut ensuite les attribuer à d'autres rôles). */
-export const ADMIN_SEEDS = ['cash.contribution', 'finance.dayProfit', 'finance.margin', 'expenses.monthly', 'audit.all', 'expenses.category'];
+export const ADMIN_SEEDS = ['cash.contribution', 'finance.dayProfit', 'finance.margin', 'expenses.monthly', 'audit.all', 'expenses.category', 'expenses.all'];
+/** 1.8.1 : un rôle personnalisé qui voyait déjà les charges du mois garde la vue de toutes les dépenses (donné une seule fois). */
+export const ALL_EXPENSES_SEED = 'expenses.all';
 /** Nouveaux droits donnés une seule fois au rôle Gérante (1.7.8) ; l'administration peut ensuite les retirer. */
 export const MANAGER_SEEDS = ['expenses.category'];
 

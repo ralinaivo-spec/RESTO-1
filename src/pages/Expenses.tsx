@@ -1,13 +1,13 @@
 // Achats et dépenses : saisie rapide, liste par période, totaux, annulation, catégories personnalisables.
 import { useMemo, useState } from 'react';
-import { useCan } from '../lib/auth';
+import { useCan, useCurrentUser } from '../lib/auth';
 import { useTable } from '../lib/db';
 import { frDate, lineTotal, money, parseNumber, ymd } from '../lib/format';
 import { toCsv } from '../lib/csv';
 import { perm } from '../lib/permissions';
 import { summaryDoc } from '../lib/print';
 import {
-  addExpense, cancelExpense, changePaidBy, canPayAsAdmin, paidShort, visibleExpenses, cancelledIds, IMPUTATIONS, PAID_BY, RECEIVED_BY, saveCategory, saveDishGroup, totals, makeImputer,
+  addExpense, cancelExpense, changePaidBy, canPayAsAdmin, paidShort, scopeExpenses, cancelledIds, IMPUTATIONS, PAID_BY, RECEIVED_BY, saveCategory, saveDishGroup, totals, makeImputer,
   type Category, type DishGroup, type Expense, type ExpenseInput, type Flow, type Imputation, type PaidBy,
   canCreateCategory, createCategory, mergeCategory, similarCategories, normCat,
 } from '../lib/expenses';
@@ -45,8 +45,15 @@ function Operations() {
   const can = useCan();
   const p = usePeriod('day');
   // Sans le droit « charges du mois » (Gérante, Vendeurs) : les opérations imputées au mois sont invisibles.
+  // Sans le droit « toutes les dépenses » (Gérante, Vendeurs) : seulement ce que la personne a saisi elle-même (1.8.1).
+  const me = useCurrentUser();
   const monthly = can('expenses.monthly');
-  const all = visibleExpenses(useTable<Expense>('expenses'), { monthly });
+  const everyone = can('expenses.all');
+  const rawAll = useTable<Expense>('expenses');
+  const all = useMemo(() => scopeExpenses(rawAll, { monthly, all: everyone, meId: me?.id, meName: me?.fullName }), [rawAll, monthly, everyone, me?.id, me?.fullName]);
+  const [mode, setModeState] = useState<'cat' | 'time'>(() => (localStorage.getItem('resto1.expensesView') === 'time' ? 'time' : 'cat'));
+  const setMode = (m: 'cat' | 'time') => { setModeState(m); try { localStorage.setItem('resto1.expensesView', m); } catch { /* */ } };
+  const [closed, setClosed] = useState<Set<string>>(new Set());
   const cats = useTable<Category>('expenseCategories').filter((x) => monthly || x.imputation !== 'month');
   const [flow, setFlow] = useState<'' | Flow>('');
   const [cat, setCat] = useState('');
@@ -63,6 +70,30 @@ function Operations() {
     && (!q || `${e.categoryName} ${e.description} ${e.destinationName ?? ''} ${e.destItemName ?? ''} ${e.byName ?? ''}`.toLowerCase().includes(q.toLowerCase())))
     .sort((a, b) => (b.date + b.time).localeCompare(a.date + a.time));
   const shownTotal = list.filter((e) => !cancelled.has(e.id)).reduce((s, e) => s + (e.flow === 'expense' ? e.total : 0), 0);
+  const shownIncome = list.filter((e) => !cancelled.has(e.id)).reduce((s, e) => s + (e.flow === 'income' ? e.total : 0), 0);
+  const grouped = !cat && mode === 'cat';
+  // Vue par catégorie : un en-tête par catégorie (nombre de lignes, sous-total), triées par montant décroissant.
+  const groups = useMemo(() => {
+    const m = new Map<string, { id: string; name: string; flow: Flow; items: Expense[]; total: number }>();
+    for (const e of list) {
+      const g = m.get(e.categoryId) ?? { id: e.categoryId, name: e.categoryName, flow: e.flow, items: [], total: 0 };
+      g.items.push(e); if (!cancelled.has(e.id)) g.total += e.total; m.set(e.categoryId, g);
+    }
+    return [...m.values()].sort((a, b) => b.total - a.total || a.name.localeCompare(b.name, 'fr'));
+  }, [list, cancelled]);
+  const toggle = (id: string) => setClosed((x) => { const n = new Set(x); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  const row = (e: Expense, inGroup = false) => {
+    const off = cancelled.has(e.id);
+    return (
+      <button key={e.id} className={`list-item ${off ? 'off' : ''}`} onClick={() => setOpen(e)}>
+        <div className="li-main">
+          <div className="li-title">{inGroup ? (e.description || e.categoryName) : <>{e.categoryName}{e.description ? ` · ${e.description}` : ''}</>} {!inGroup && e.flow === 'income' && <Badge kind="ok">Recette</Badge>} {off && <Badge kind="err">Annulée</Badge>}</div>
+          <div className="li-sub">{frDate(e.date + 'T12:00:00')} {e.time} · {String(e.qty).replace('.', ',')} {e.unit} × {money(e.unitPrice, c.currency)} · {IMP_LABEL[e.imputation]} · {paidShort(e.paidBy)}{e.destinationName ? ` · ${e.destinationName}` : ''}{everyone && e.byName ? ` · saisi par ${e.byName}` : ''}</div>
+        </div>
+        <strong className="num">{e.flow === 'income' ? '+' : ''}{money(e.total, c.currency)}</strong>
+      </button>
+    );
+  };
 
   const exportCsv = () => {
     const head = ['Date', 'Heure', 'Type', 'Catégorie', 'Destination', 'Description', 'Quantité', 'Unité', 'Prix unitaire', 'Montant', 'Imputation', 'Payé par', 'Saisi par', 'Statut', 'Motif annulation'];
@@ -87,7 +118,7 @@ function Operations() {
           </div>
         )}
       </div>
-      {!monthly && <Notice kind="info"><span data-testid="expenses-restricted">Vous voyez les achats et dépenses du jour et de la semaine. Les charges du mois (salaires, loyer, JIRAMA, téléphone…) sont gérées par l’administration.</span></Notice>}
+      {(!monthly || !everyone) && <Notice kind="info"><span data-testid="expenses-restricted">{everyone ? 'Vous voyez les achats et dépenses du jour et de la semaine.' : 'Vous voyez seulement les achats, dépenses et recettes que vous avez saisis vous-même, tous filtres confondus.'}{!monthly && ' Les charges du mois (salaires, loyer, JIRAMA, téléphone…) sont gérées par l’administration.'}</span></Notice>}
       <div className="kpis">
         <div className="kpi"><span>Dépenses payées</span><strong data-testid="kpi-expenses">{money(t.expenses, c.currency)}</strong></div>
         <div className="kpi"><span>dont par la caisse</span><strong data-testid="kpi-cash">{money(t.byCash, c.currency)}</strong></div>
@@ -102,23 +133,35 @@ function Operations() {
         <Select label="Payé par" value={paid} onChange={(e) => setPaid(e.target.value as any)} options={[{ value: '', label: 'Tous' }, { value: 'cash', label: 'Caisse (Gérante)' }, { value: 'admin', label: 'Administrateur' }, { value: 'owner', label: 'Propriétaire' }]} />
         <TextInput label="Rechercher" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Description, catégorie…" />
       </div>
+      {!cat && (
+        <div className="row-wrap" data-testid="expense-view">
+          <Segmented label="Affichage" value={mode} onChange={setMode} options={[{ value: 'cat', label: 'Par catégorie', icon: 'list' }, { value: 'time', label: 'Chronologique', icon: 'clock' }]} />
+          {grouped && groups.length > 1 && <button type="button" className="btn btn-ghost btn-sm" data-testid="exp-toggle-all" onClick={() => setClosed(closed.size ? new Set() : new Set(groups.map((g) => g.id)))}>{closed.size ? 'Tout déplier' : 'Tout replier'}</button>}
+        </div>
+      )}
       <Card>
         <div className="list" data-testid="expense-list">
           {list.length === 0 && <div className="empty">Aucune opération sur cette période.</div>}
-          {list.map((e) => {
-            const off = cancelled.has(e.id);
+          {grouped ? groups.map((g) => {
+            const isOpen = !closed.has(g.id);
             return (
-              <button key={e.id} className={`list-item ${off ? 'off' : ''}`} onClick={() => setOpen(e)}>
-                <div className="li-main">
-                  <div className="li-title">{e.categoryName}{e.description ? ` · ${e.description}` : ''} {e.flow === 'income' && <Badge kind="ok">Recette</Badge>} {off && <Badge kind="err">Annulée</Badge>}</div>
-                  <div className="li-sub">{frDate(e.date + 'T12:00:00')} {e.time} · {String(e.qty).replace('.', ',')} {e.unit} × {money(e.unitPrice, c.currency)} · {IMP_LABEL[e.imputation]} · {paidShort(e.paidBy)}{e.destinationName ? ` · ${e.destinationName}` : ''}</div>
-                </div>
-                <strong className="num">{e.flow === 'income' ? '+' : ''}{money(e.total, c.currency)}</strong>
-              </button>
+              <div key={g.id} className="exp-group" data-testid="exp-group" data-cat={g.name}>
+                <button type="button" className="exp-group-head" aria-expanded={isOpen} data-testid="exp-group-toggle" onClick={() => toggle(g.id)}>
+                  <span className={`exp-chev ${isOpen ? '' : 'rot'}`}><Icon name="chevronDown" size={18} /></span>
+                  <span className="li-main"><span className="li-title">{g.name} {g.flow === 'income' && <Badge kind="ok">Recette</Badge>}</span><span className="li-sub">{g.items.length} ligne{g.items.length > 1 ? 's' : ''}</span></span>
+                  <strong className="num" data-testid="exp-group-total">{g.flow === 'income' ? '+' : ''}{money(g.total, c.currency)}</strong>
+                </button>
+                {isOpen && <div className="exp-group-items">{g.items.map((e) => row(e, true))}</div>}
+              </div>
             );
-          })}
+          }) : list.map((e) => row(e))}
         </div>
-        {list.length > 0 && <div className="list-foot"><span className="muted">{list.length} opération(s)</span><strong>Dépenses affichées : {money(shownTotal, c.currency)}</strong></div>}
+        {list.length > 0 && (
+          <div className="list-foot" data-testid="exp-grand-total">
+            <span className="muted">{list.length} opération(s){grouped ? ` · ${groups.length} catégorie${groups.length > 1 ? 's' : ''}` : ''}</span>
+            <strong>{grouped ? 'Total général des dépenses' : 'Dépenses affichées'} : {money(shownTotal, c.currency)}{shownIncome ? ` · Recettes : +${money(shownIncome, c.currency)}` : ''}</strong>
+          </div>
+        )}
       </Card>
       <div className="row-end">
         {can(perm('expenses', 'print')) && <button className="btn btn-ghost" onClick={() => setPrint(true)}><Icon name="printer" /> Imprimer</button>}

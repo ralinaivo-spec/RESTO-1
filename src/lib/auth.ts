@@ -2,7 +2,7 @@
 // Aucun mot de passe universel : le Super Administrateur est créé au premier lancement avec SON mot de passe.
 import { all, get, getMeta, newId, nowIso, save, setMeta, setWriter, useMeta, useTable, type BaseRecord } from './db';
 import { hashSecret, verifySecret } from './crypto';
-import { MANAGER_SEEDS, ADMIN_ROLE, ADMIN_SEEDS, DEFAULT_ROLES, GERANTE_DROP, MANAGER_ROLE, PERM_SEEDS, RIGHTS_172, SELLER_ROLE, SUPERADMIN_ROLE, WAITER_ROLE, effectivePermissions, rights172Extra } from './permissions';
+import { ALL_EXPENSES_SEED, MANAGER_SEEDS, ADMIN_ROLE, ADMIN_SEEDS, DEFAULT_ROLES, GERANTE_DROP, MANAGER_ROLE, PERM_SEEDS, RIGHTS_172, SELLER_ROLE, SUPERADMIN_ROLE, WAITER_ROLE, effectivePermissions, rights172Extra } from './permissions';
 import { DEFAULT_COMPANY, saveCompany } from './settings';
 
 export interface User extends BaseRecord {
@@ -62,6 +62,12 @@ export async function seedRoles() {
   if (ger && gerTodo.length) {
     const add = gerTodo.filter((p) => !ger.permissions.includes(p));
     await save('roles', { id: ger.id, permSeeds: [...(ger.permSeeds ?? []), ...gerTodo], ...(add.length ? { permissions: [...ger.permissions, ...add].sort() } : {}) });
+  }
+  // 1.8.1 : rôles personnalisés qui voyaient déjà les charges du mois : ils continuent à voir toutes les dépenses.
+  for (const r of all<Role>('roles')) {
+    if ([SUPERADMIN_ROLE, ADMIN_ROLE, MANAGER_ROLE, SELLER_ROLE, WAITER_ROLE].includes(r.id) || r.permSeeds?.includes(ALL_EXPENSES_SEED)) continue;
+    const add = r.permissions.includes('expenses.monthly') && !r.permissions.includes(ALL_EXPENSES_SEED);
+    await save('roles', { id: r.id, permSeeds: [...(r.permSeeds ?? []), ALL_EXPENSES_SEED], ...(add ? { permissions: [...r.permissions, ALL_EXPENSES_SEED].sort() } : {}) });
   }
 }
 /**

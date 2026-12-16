@@ -8,7 +8,7 @@ import { addDays, mondayOf } from '../lib/period';
 import { perm } from '../lib/permissions';
 import { payoutReceiptDoc, summaryDoc } from '../lib/print';
 import { addContribution, addPayout, cancelContribution, cancelPayout, cashDetail, cashLines, cashViewOf, type Contribution, type ContributionInput, closeDay, type CashDetailKind, daySummary, openingOf, reopenDay, noteOpeningReset, setOpening, weekDays, weekReconcile, weekSummary, type WeekDay, lockBlocker, movePayoutWeek, payWeek, relockWeek, reopenWeek, weekPayState, type Closing, type Payout, type PayoutInput, defaultPayWeek, fixLegacyPayoutWeeks, unpaidWeeks, weekFinished, type CashData } from '../lib/cash';
-import type { Expense } from '../lib/expenses';
+import { scopeExpenses, type Expense } from '../lib/expenses';
 import { noteLatePayments, weekLockOf, weekLockedMsg, weekLockRecord, type Sale } from '../lib/sales';
 import { SUPERADMIN_ROLE } from '../lib/permissions';
 import { useCompany } from '../lib/settings';
@@ -57,11 +57,11 @@ export function DayCashPage() {
   const gap = counted != null ? counted - s.theoretical : null;
   const cur = c.currency;
   const [detail, setDetail] = useState<CashDetailKind | null>(null);
-  const view = cashViewOf(can);
+  const view = cashViewOf(can, useCurrentUser());
   const [contributing, setContributing] = useState(false);
   const [sendFor, setSendFor] = useState<{ date: string; just: boolean } | null>(null);
   // Charges de la semaine / du mois payées ce jour : l'argent sort en entier aujourd'hui, la charge est répartie dans les résultats.
-  const spreadKinds = new Set(d.expenses.filter((e) => e.flow === 'expense' && e.paidBy === 'cash' && e.date === date && e.imputation !== 'day' && (view.monthly || e.imputation !== 'month')).map((e) => e.imputation));
+  const spreadKinds = new Set(scopeExpenses(d.expenses, view).filter((e) => e.flow === 'expense' && e.paidBy === 'cash' && e.date === date && e.imputation !== 'day').map((e) => e.imputation));
   const spread = spreadKinds.size ? `Sorti en entier aujourd’hui · charge répartie sur ${[spreadKinds.has('week') ? 'la semaine' : '', spreadKinds.has('month') ? 'le mois' : ''].filter(Boolean).join(' et ')} dans les résultats` : '';
   const lines = cashLines(date, d, view, s);
   const rows: [string, number][] = lines.map((l) => [l.label, l.value]);

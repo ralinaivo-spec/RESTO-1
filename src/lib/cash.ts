@@ -8,7 +8,7 @@ import { groupDigits } from './format';
 import { addDays, mondayOf, rangeOf, type Range } from './period';
 import { assertWeekOpen, cancelMap, cashedIn, paidLater, unpaidSales, validSales, weekLockId, weekLockRecord, type Sale, type WeekLock } from './sales';
 import { SUPERADMIN_ROLE } from './permissions';
-import { makeImputer, visibleExpenses, type Expense } from './expenses';
+import { makeImputer, scopeExpenses, type Expense } from './expenses';
 
 export interface Closing extends BaseRecord {
   date: string; status: 'open' | 'closed'; opening?: number; counted?: number; theoretical?: number; gap?: number; note?: string;
@@ -453,20 +453,29 @@ export async function movePayoutWeek(id: string, monday: string) {
  * Sans ces droits, ces mouvements sont regroupés en « Sorties administration » / « Entrées administration » (montant total
  * seulement) : la caisse tombe toujours juste au comptage.
  */
-export interface CashView { monthly: boolean; payouts: boolean; contributions: boolean }
-export const FULL_VIEW: CashView = { monthly: true, payouts: true, contributions: true };
-export const cashViewOf = (allowed: (p: string) => boolean): CashView => ({
+export interface CashView { monthly: boolean; payouts: boolean; contributions: boolean; all?: boolean; meId?: string; meName?: string }
+export const FULL_VIEW: CashView = { monthly: true, payouts: true, contributions: true, all: true };
+/** 1.8.1 : sans le droit « toutes les dépenses », les opérations de caisse saisies par d'autres sont aussi regroupées en « Sorties / Entrées administration ». */
+export const cashViewOf = (allowed: (p: string) => boolean, me?: { id: string; fullName: string }): CashView => ({
   monthly: allowed('expenses.monthly'), payouts: allowed(perm('payouts', 'view')), contributions: allowed(perm('payouts', 'view')) || allowed('cash.contribution'),
+  all: allowed('expenses.all'), meId: me?.id, meName: me?.fullName,
 });
+/** Opérations payées par la caisse ce jour, visibles en détail ou non selon le rôle. */
+function cashOpsOf(date: string, d: CashData, v: CashView) {
+  const day = d.expenses.filter((e) => e.date === date && e.paidBy === 'cash');
+  const seen = new Set(scopeExpenses(d.expenses, v).map((e) => e.id));
+  return { shown: day.filter((e) => seen.has(e.id)), hidden: day.filter((e) => !seen.has(e.id)) };
+}
 export type CashLineKind = 'opening' | 'sales' | 'income' | 'contributions' | 'adminIn' | 'purchases' | 'charges' | 'payouts' | 'adminOut';
 export interface CashLine { kind: CashLineKind; label: string; value: number }
 /** Lignes de la caisse du jour selon le rôle : leur somme est toujours le solde théorique. */
 export function cashLines(date: string, d: CashData, v: CashView = FULL_VIEW, s = daySummary(date, d)): CashLine[] {
-  const ops = d.expenses.filter((e) => e.date === date && e.paidBy === 'cash' && e.imputation === 'month');
-  const mOut = v.monthly ? 0 : sum(ops.filter((e) => e.flow === 'expense'));
-  const mIn = v.monthly ? 0 : sum(ops.filter((e) => e.flow === 'income'));
+  const { hidden } = cashOpsOf(date, d, v);
+  const hDay = sum(hidden.filter((e) => e.flow === 'expense' && e.imputation === 'day'));
+  const hOther = sum(hidden.filter((e) => e.flow === 'expense' && e.imputation !== 'day'));
+  const mIn = sum(hidden.filter((e) => e.flow === 'income'));
   const adminIn = mIn + (v.contributions ? 0 : s.contributions);
-  const adminOut = mOut + (v.payouts ? 0 : s.payouts);
+  const adminOut = hDay + hOther + (v.payouts ? 0 : s.payouts);
   const out: CashLine[] = [
     ...(s.opening ? [{ kind: 'opening' as const, label: 'Monnaie laissée en caisse ce matin', value: s.opening }] : []),
     { kind: 'sales', label: `Ventes encaissées (${s.salesCount} ticket${s.salesCount > 1 ? 's' : ''}${s.cancelled ? `, ${s.cancelled} annulé${s.cancelled > 1 ? 's' : ''}` : ''})`, value: s.sales },
@@ -474,8 +483,8 @@ export function cashLines(date: string, d: CashData, v: CashView = FULL_VIEW, s 
   ];
   if (v.contributions) out.push({ kind: 'contributions', label: 'Apports du propriétaire', value: s.contributions });
   if (adminIn) out.push({ kind: 'adminIn', label: 'Entrées administration', value: adminIn });
-  out.push({ kind: 'purchases', label: 'Achats du jour payés par la caisse', value: -s.dailyPurchases });
-  out.push({ kind: 'charges', label: v.monthly ? 'Autres charges payées par la caisse' : 'Achats de la semaine payés par la caisse', value: -(s.otherCharges - mOut) });
+  out.push({ kind: 'purchases', label: 'Achats du jour payés par la caisse', value: -(s.dailyPurchases - hDay) });
+  out.push({ kind: 'charges', label: v.monthly ? 'Autres charges payées par la caisse' : 'Achats de la semaine payés par la caisse', value: -(s.otherCharges - hOther) });
   if (v.payouts) out.push({ kind: 'payouts', label: 'Versements au propriétaire', value: -s.payouts });
   if (adminOut) out.push({ kind: 'adminOut', label: 'Sorties administration', value: -adminOut });
   return out;
@@ -518,7 +527,7 @@ const spreadIntro = (l: Expense[]) => {
 
 /** Ce qui compose une ligne de la Caisse du jour : liste, total par plat, calcul du solde. Rien n'est modifié. */
 export function cashDetail(kind: CashDetailKind, date: string, d: CashData, s = daySummary(date, d), v: CashView = FULL_VIEW): CashDetail {
-  const cashOps = visibleExpenses(d.expenses, v).filter((e) => e.date === date && e.paidBy === 'cash').sort((a, b) => (a.at ?? '').localeCompare(b.at ?? ''));
+  const cashOps = cashOpsOf(date, d, v).shown.sort((a, b) => (a.at ?? '').localeCompare(b.at ?? ''));
   const mk = (title: string, items: CashDetailItem[], total: number, totalLabel = 'Total', extra: Partial<CashDetail> = {}): CashDetail =>
     ({ kind, title, items, total, totalLabel, empty: items.length === 0 && total === 0, ...extra });
   switch (kind) {
@@ -547,7 +556,7 @@ export function cashDetail(kind: CashDetailKind, date: string, d: CashData, s = 
       return mk('Apports du propriétaire', list.map((p) => ({ key: p.id, amount: p.amount, title: `${p.cancelOf ? 'Annulation de l’apport' : 'Apport'} de ${p.givenBy}`, sub: [`${fr(p.date)} ${p.time}`, p.byName ? `saisi par ${p.byName}` : '', p.note, p.reason ? `motif : ${p.reason}` : ''].filter(Boolean).join(' · ') })), s.contributions, 'Total',
         { intro: 'Argent mis dans la caisse par le propriétaire : ni recette, ni charge (le bénéfice ne change pas).' });
     }
-    case 'purchases': return mk('Achats du jour payés par la caisse', cashOps.filter((e) => e.flow === 'expense' && e.imputation === 'day').map(opItem), -s.dailyPurchases);
+    case 'purchases': { const l = cashOps.filter((e) => e.flow === 'expense' && e.imputation === 'day'); return mk('Achats du jour payés par la caisse', l.map(opItem), -sum(l)); }
     case 'charges': { const l = cashOps.filter((e) => e.flow === 'expense' && e.imputation !== 'day'); return mk(v.monthly ? 'Autres charges payées par la caisse' : 'Achats de la semaine payés par la caisse', l.map(opItem), -sum(l), 'Total', { intro: (v.monthly ? 'Charges de la semaine ou du mois payées ce jour avec l’argent de la caisse.' : 'Achats de la semaine payés ce jour avec l’argent de la caisse.') + spreadIntro(l) }); }
     case 'payouts': {
       const list = payoutsIn(d.payouts, { from: date, to: date }).filter(fromCash).sort((a, b) => (a.at ?? '').localeCompare(b.at ?? ''));

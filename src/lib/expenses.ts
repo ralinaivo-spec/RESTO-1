@@ -170,6 +170,24 @@ export function imputedShareText(e: Parameters<Imputer['amount']>[0], r: Range, 
 /** Opérations visibles selon le droit « charges du mois » (Gérante, Vendeurs : sans les opérations imputées au mois). */
 export const visibleExpenses = <T extends Pick<Expense, 'imputation'>>(list: T[], v: { monthly: boolean }): T[] => (v.monthly ? list : list.filter((e) => e.imputation !== 'month'));
 
+/**
+ * Ce qu'un utilisateur voit des achats et dépenses (1.8.1).
+ * monthly : charges du mois ; all : opérations saisies par tout le monde. Sans `all` (Gérante, Vendeurs) :
+ * seulement les opérations que la personne a saisies elle-même (une annulation suit l'opération annulée).
+ * `all` absent = tout (calculs internes, Administrateur).
+ */
+export interface ExpenseScope { monthly: boolean; all?: boolean; meId?: string; meName?: string }
+type Owned = Pick<Expense, 'id' | 'imputation' | 'byId' | 'byName' | 'cancelOf'>;
+export function ownsExpense<T extends Owned>(e: T, s: ExpenseScope, byId: Map<string, T>): boolean {
+  const o = (e.cancelOf && byId.get(e.cancelOf)) || e;
+  if (o.byId) return !!s.meId && o.byId === s.meId;
+  return !!s.meName && o.byName === s.meName; // très anciennes saisies sans identifiant
+}
+export function scopeExpenses<T extends Owned>(list: T[], s: ExpenseScope): T[] {
+  const byId = new Map(list.map((e) => [e.id, e]));
+  return list.filter((e) => (s.monthly || e.imputation !== 'month') && (s.all !== false || ownsExpense(e, s, byId)));
+}
+
 export const cancelledIds = (list: Expense[]) => new Set(list.filter((e) => e.cancelOf).map((e) => e.cancelOf!));
 
 export interface ExpenseTotals { expenses: number; byCash: number; byAdmin: number; byOwner: number; income: number; incomeCash: number; imputed: number; byCategory: { name: string; flow: Flow; total: number; count: number }[] }

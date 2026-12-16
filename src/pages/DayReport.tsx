@@ -3,7 +3,7 @@
 import { Fragment, useMemo } from 'react';
 import { audit } from '../lib/auth';
 import type { CashData } from '../lib/cash';
-import { useCan } from '../lib/auth';
+import { useCan, useCurrentUser } from '../lib/auth';
 import { cashViewOf, noteWeekReportSent } from '../lib/cash';
 import { buildDayReport, dayReportPdf, dayReportText, fmtWa, waLink, waNumber } from '../lib/dayReport';
 import type { ReportData } from '../lib/reports';
@@ -32,9 +32,9 @@ export function SendReportSheet({ date, data, justClosed, onClose }: { date: str
   const num = waNumber(c.bossWhatsapp);
   const can = useCan();
   // Le rapport suit les droits de la personne qui l'envoie (Gérante : sans versements, apports ni détail des charges du mois).
-  const view = cashViewOf(can);
+  const view = cashViewOf(can, useCurrentUser());
   const withProfit = can('finance.dayProfit');
-  const r = useMemo(() => buildDayReport(date, data, c.name, c.currency, { view, profit: withProfit }), [date, data, c.name, c.currency, view.monthly, view.payouts, view.contributions, withProfit]);
+  const r = useMemo(() => buildDayReport(date, data, c.name, c.currency, { view, profit: withProfit }), [date, data, c.name, c.currency, view.monthly, view.payouts, view.contributions, view.all, view.meId, withProfit]);
   const text = dayReportText(r, c.currency);
   const mobile = isMobileDevice();
   const file = `rapport-du-jour-${date}.pdf`;

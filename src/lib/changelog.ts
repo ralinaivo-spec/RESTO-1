@@ -4,6 +4,13 @@ export interface Release { version: string; date: string; items: string[] }
 
 export const CHANGELOG: Release[] = [
   {
+    version: '1.8.1', date: '2026-12-16', items: [
+      'Achats et dépenses : avec « Toutes » les catégories, la liste est groupée par catégorie (nombre de lignes et sous-total, repliable), les catégories les plus chères en premier, avec le total général en bas. La vue « Chronologique » reste disponible.',
+      'Droits renforcés : la Gérante et les Vendeurs ne voient que les achats et dépenses qu’ils ont saisis eux-mêmes (liste, filtres, recherche, totaux, export, impression, détails). Dans la Caisse du jour, une sortie de caisse saisie par quelqu’un d’autre est comptée dans « Sorties administration », sans détail.',
+      'Nouveau droit « Voir les achats et dépenses saisis par tous les utilisateurs », donné à l’Administrateur et au Super Administrateur.',
+    ],
+  },
+  {
     version: '1.8.0', date: '2026-12-16', items: [
       'Affichage revu partout : plus aucun texte qui se chevauche, déborde ou est coupé, sur téléphone, tablette et ordinateur. Les noms longs passent à la ligne ; sur téléphone, les boutons d’une ligne passent sous le texte.',
       'Fenêtres de détail de la Caisse du jour : le nom en gras, en dessous une ligne courte (catégorie · heure · saisi par · quantité × prix), le montant à droite. L’explication des charges réparties est donnée une seule fois en haut ; « justificatif : aucun » n’est plus affiché.',
