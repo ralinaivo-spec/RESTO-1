@@ -3694,6 +3694,137 @@ try {
     ok(N(await p.getByTestId('theoretical').innerText()) === '170 800 Ar' && (await text(p)).includes('Correction automatique'), 'Caisse du jour du mardi : solde théorique 170 800 Ar ; historique « Correction automatique »');
     await A.ctx.close();
   }
+  // ---------- 47. La Gérante ajoute des plats et fixe leurs prix (1.8.5) : journal, ventes déjà enregistrées inchangées, Vendeur et Serveur exclus ----------
+  {
+    const PW = 'Plats-2026x', D = '2031-03-04', T = 'Plats test 1.8.5', HEN = 'Henakisoa test 1.8.5';
+    let A = await open(); p = A.p;
+    await p.goto(URL_);
+    await p.waitForFunction(() => !!window.__resto1, null, { timeout: 15000 });
+    await p.getByRole('button', { name: 'Se connecter' }).or(p.locator('main h1, main h2')).first().waitFor();
+    await p.waitForTimeout(800);
+    await loginAs('patron', 'Nouveau2026');
+    await p.getByRole('heading', { name: 'Bonjour Rado' }).waitFor();
+    const today = await p.evaluate(async ({ PW, D, T, HEN }) => {
+      const R = window.__resto1;
+      // Appareil resté en 1.8.4 : la Gérante n'a que « Menus et prix › Consulter »
+      const g = R.get('roles', 'role-gerante');
+      await R.save('roles', { id: g.id, permissions: g.permissions.filter((x) => x !== 'menus.add' && x !== 'menus.edit'), permSeeds: (g.permSeeds ?? []).filter((x) => x !== 'menus.add' && x !== 'menus.edit') });
+      const H = await R.hashSecret(PW); const now = new Date().toISOString();
+      for (const [id, username, fullName, roleId] of [['u185-ger', 'rina.gerante', 'Rina Gérante', 'role-gerante'], ['u185-ven', 'lova.vendeuse', 'Lova Vendeuse', 'role-vendeur'], ['u185-ser', 'tojo.serveur', 'Tojo Serveur', 'role-serveur']])
+        await R.save('users', { id, username, fullName, roleId, active: true, passwordHash: H, mustChangePassword: false, passwordChangedAt: now });
+      await R.save('menuTypes', { id: 't185', name: T, order: 99, active: true });
+      await R.save('menuItems', { id: 'i185-hen', typeId: 't185', name: HEN, price: 4000, order: 1, active: true });
+      // Menu du jour d'aujourd'hui avec ce plat à 4 000 Ar
+      const d = new Date(); const td = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+      const dm = R.get('dayMenus', 'dm-' + td);
+      await R.save('dayMenus', { id: 'dm-' + td, date: td, lines: [...(dm?.lines ?? []).filter((l) => l.itemId !== 'i185-hen'), { itemId: 'i185-hen', price: 4000 }] });
+      // Une vente payée et une commande pas encore payée, à 4 000 Ar
+      const L = (q) => ({ itemId: 'i185-hen', typeId: 't185', name: HEN, typeName: T, qty: q, unitPrice: 4000, total: q * 4000 });
+      await R.save('sales', [
+        { id: 's185-paid', kind: 'sale', number: 'T-185-1', date: D, at: D + 'T09:00:00.000Z', lines: [L(2)], total: 8000, sellerName: 'Lova Vendeuse', payState: 'paid', paidDate: D, paidAt: D + 'T09:01:00.000Z' },
+        { id: 's185-order', kind: 'sale', number: 'T-185-2', date: D, at: D + 'T09:30:00.000Z', lines: [L(3)], total: 12000, sellerName: 'Tojo Serveur', payState: 'unpaid' },
+      ]);
+      return td;
+    }, { PW, D, T, HEN });
+    await A.ctx.close();
+
+    // Mise à jour 1.8.5 au démarrage : la Gérante reçoit Ajouter et Modifier (une seule fois), noté au journal
+    A = await open(); p = A.p;
+    await p.goto(URL_);
+    await p.waitForFunction(() => window.__resto1?.get('roles', 'role-gerante')?.permSeeds?.includes('menus.edit'), null, { timeout: 15000 });
+    const roles = await p.evaluate(() => ({ g: window.__resto1.get('roles', 'role-gerante'), v: window.__resto1.get('roles', 'role-vendeur').permissions, s: window.__resto1.get('roles', 'role-serveur').permissions, a: window.__resto1.all('audit').filter((x) => x.action === 'role.rights' && x.details.includes('1.8.5')).map((x) => x.details) }));
+    ok(['menus.view', 'menus.add', 'menus.edit'].every((x) => roles.g.permissions.includes(x)) && !roles.g.permissions.includes('menus.delete'), 'mise à jour 1.8.5 : la Gérante peut ajouter des plats et modifier leurs prix (pas supprimer)');
+    ok(!roles.v.some((x) => /^menus\.(add|edit|delete)$/.test(x)) && !roles.s.some((x) => /^menus\.(add|edit|delete)$/.test(x)), 'mise à jour 1.8.5 : Vendeur et Serveur ne reçoivent pas ce droit');
+    ok(roles.a.length === 1 && roles.a[0].includes('Menus et prix › Ajouter, Modifier'), 'mise à jour des droits de la Gérante notée au journal, une seule fois');
+    await loginAs('rina.gerante', PW);
+    await p.getByRole('heading', { name: 'Bonjour Rina' }).waitFor();
+    await p.goto(URL_ + '#/menus');
+    const sec = p.getByTestId('type-' + T);
+    await sec.waitFor();
+    // Ajouter un plat
+    await sec.getByRole('button', { name: `+ Ajouter un menu dans « ${T} »` }).click();
+    await p.getByRole('dialog').getByLabel('Nom du menu').fill('Tilapia sauce test 1.8.5');
+    await p.getByRole('dialog').getByLabel('Prix par défaut (Ar)').fill('7000');
+    await p.getByRole('dialog').getByRole('button', { name: 'Enregistrer' }).click();
+    await sec.getByText('Tilapia sauce test 1.8.5').waitFor();
+    // Changer le prix d'un plat au menu du jour
+    await sec.locator('.list-item', { hasText: HEN }).getByRole('button', { name: 'Modifier' }).click();
+    await p.getByRole('dialog').getByLabel('Prix par défaut (Ar)').fill('4500');
+    await p.getByTestId('price-change-note').waitFor();
+    ok(N(await p.getByTestId('price-change-note').innerText()).includes('4 000 Ar → 4 500 Ar') && (await p.getByTestId('price-change-note').innerText()).includes('gardent leur prix d’origine'), 'changement de prix : ancien → nouveau prix, et rappel que les commandes enregistrées gardent leur prix');
+    ok(await p.getByTestId('apply-today').locator('input').isChecked(), 'plat au menu du jour : « Appliquer aussi au menu du jour d’aujourd’hui » proposé (coché)');
+    await shot(p, '185-gerante-changer-prix-ordinateur');
+    await p.getByRole('dialog').getByRole('button', { name: 'Enregistrer' }).click();
+    await p.getByRole('dialog').waitFor({ state: 'detached' });
+    await p.waitForTimeout(300);
+    const st = await p.evaluate(({ today }) => { const R = window.__resto1; return {
+      hen: R.get('menuItems', 'i185-hen'), til: R.all('menuItems').find((i) => i.name === 'Tilapia sauce test 1.8.5'),
+      dm: R.get('dayMenus', 'dm-' + today).lines.find((l) => l.itemId === 'i185-hen'),
+      paid: R.get('sales', 's185-paid'), order: R.get('sales', 's185-order'),
+      audit: R.all('audit').filter((a) => a.itemId && (a.itemId === 'i185-hen' || R.get('menuItems', a.itemId)?.name === 'Tilapia sauce test 1.8.5')) }; }, { today });
+    ok(st.til?.price === 7000 && st.hen.price === 4500, 'Gérante : plat ajouté à 7 000 Ar ; prix de Henakisoa passé de 4 000 à 4 500 Ar');
+    ok(st.dm?.price === 4500, 'menu du jour d’aujourd’hui : nouveau prix 4 500 Ar pour les ventes à venir');
+    ok(st.paid.total === 8000 && st.paid.lines[0].unitPrice === 4000 && st.order.total === 12000 && st.order.lines[0].unitPrice === 4000, 'vente payée et commande non payée déjà enregistrées : prix d’origine 4 000 Ar gardé');
+    const add = st.audit.find((a) => a.action === 'menu.item.add'), chg = st.audit.find((a) => a.action === 'menu.price');
+    ok(add?.userName === 'Rina Gérante' && add.priceTo === 7000 && !!add.at && N(add.details).includes('7 000 Ar'), `journal : ajout du plat (qui : Rina Gérante, quand, prix 7 000 Ar) — ${add?.details}`);
+    ok(chg?.userName === 'Rina Gérante' && chg.priceFrom === 4000 && chg.priceTo === 4500 && !!chg.at && N(chg.details).includes('4 000 Ar → 4 500 Ar'), `journal : changement de prix (qui, quand, ancien 4 000 → nouveau 4 500 Ar) — ${chg?.details}`);
+    ok(st.audit.some((a) => a.action === 'daymenu.save' && a.priceFrom === 4000 && a.priceTo === 4500), 'journal : prix du menu du jour mis à jour (ancien et nouveau prix)');
+    // Encaisser la commande après le changement : toujours 3 × 4 000 = 12 000 Ar
+    const paidOrder = await p.evaluate(async () => { try { const s = await window.__resto1.markPaid('s185-order'); return { total: s.total ?? window.__resto1.get('sales', 's185-order').total, unit: window.__resto1.get('sales', 's185-order').lines[0].unitPrice }; } catch (e) { return { err: e.message }; } });
+    ok(paidOrder.total === 12000 && paidOrder.unit === 4000, `commande encaissée après le changement de prix : 12 000 Ar au prix d’origine ${JSON.stringify(paidOrder)}`);
+    // Historique des prix dans la fiche du plat
+    await sec.locator('.list-item', { hasText: HEN }).getByRole('button', { name: 'Modifier' }).click();
+    await p.getByTestId('price-history').waitFor();
+    const hist = N(await p.getByTestId('price-history').innerText()).replace(/\s+/g, ' ');
+    ok(hist.includes('4 000 Ar → 4 500 Ar') && hist.includes('par Rina Gérante'), `fiche du plat : historique des prix (ancien → nouveau, par qui, quand) — ${hist}`);
+    await shot(p, '185-gerante-historique-prix-ordinateur');
+    await p.keyboard.press('Escape');
+    await p.getByRole('dialog').waitFor({ state: 'detached' }).catch(() => {});
+    await sec.scrollIntoViewIfNeeded();
+    await shot(p, '185-gerante-menus-ordinateur');
+    await A.ctx.close();
+
+    // Téléphone de la Gérante
+    A = await open({ width: 390, height: 844 }); p = A.p;
+    await p.goto(URL_);
+    await loginAs('rina.gerante', PW);
+    await p.getByRole('heading', { name: 'Bonjour Rina' }).waitFor();
+    await p.goto(URL_ + '#/menus');
+    const secP = p.getByTestId('type-' + T);
+    await secP.waitFor(); await secP.scrollIntoViewIfNeeded();
+    await shot(p, '185-gerante-menus-telephone');
+    await secP.locator('.list-item', { hasText: 'Tilapia sauce test 1.8.5' }).getByRole('button', { name: 'Modifier' }).click();
+    await p.getByRole('dialog').getByLabel('Prix par défaut (Ar)').fill('7500');
+    await p.getByTestId('price-change-note').waitFor();
+    await shot(p, '185-gerante-changer-prix-telephone');
+    await p.getByRole('dialog').getByRole('button', { name: 'Enregistrer' }).click();
+    await p.getByRole('dialog').waitFor({ state: 'detached' });
+    await secP.locator('.list-item', { hasText: 'Tilapia sauce test 1.8.5' }).getByRole('button', { name: 'Modifier' }).click();
+    await p.getByTestId('price-history').waitFor();
+    ok(N(await p.getByTestId('price-history').innerText()).replace(/\s+/g, ' ').includes('7 000 Ar → 7 500 Ar'), 'téléphone : prix changé (7 000 → 7 500 Ar), visible dans l’historique');
+    await shot(p, '185-gerante-historique-prix-telephone');
+    await A.ctx.close();
+
+    // Vendeur et Serveur : ni ajout ni changement de prix
+    for (const [user, first] of [['lova.vendeuse', 'Lova'], ['tojo.serveur', 'Tojo']]) {
+      A = await open(); p = A.p;
+      await p.goto(URL_);
+      await loginAs(user, PW);
+      await p.getByRole('heading', { name: 'Bonjour ' + first }).waitFor();
+      await p.goto(URL_ + '#/menus');
+      await p.waitForTimeout(400);
+      const btns = await p.getByRole('button', { name: /Ajouter un menu|Ajouter un type|^Modifier$/ }).count();
+      ok(btns === 0, `${first} : aucun bouton pour ajouter un plat ou changer un prix dans Menus et prix`);
+      await A.ctx.close();
+    }
+    // Remise en état : comptes de test désactivés, vente et commande annulées (rien n'est effacé), plats désactivés
+    A = await open(); p = A.p; await p.goto(URL_); await p.waitForFunction(() => !!window.__resto1, null, { timeout: 15000 });
+    await p.evaluate(async () => { const R = window.__resto1; const now = new Date().toISOString();
+      for (const id of ['s185-paid', 's185-order']) { const s = R.get('sales', id); await R.save('sales', { id: 'annul-' + id, kind: 'cancel', number: s.number, date: s.date, at: now, lines: s.lines.map((l) => ({ ...l, qty: -l.qty, total: -l.total })), total: -s.total, cancelOf: s.id, reason: 'test' }); }
+      await R.save('menuTypes', { id: 't185', active: false });
+      for (const id of ['u185-ger', 'u185-ven', 'u185-ser']) await R.save('users', { id, active: false }); });
+    await A.ctx.close();
+  }
 } catch (e) {
   console.log('FAIL ' + (e?.message ?? e)); fail++;
 } finally {

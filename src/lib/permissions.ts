@@ -72,12 +72,16 @@ export const PERM_SEEDS = ['sales.price', 'sales.pay'];
 export const ADMIN_SEEDS = ['cash.contribution', 'finance.dayProfit', 'finance.margin', 'expenses.monthly', 'audit.all', 'expenses.category', 'expenses.all'];
 /** 1.8.1 : un rôle personnalisé qui voyait déjà les charges du mois garde la vue de toutes les dépenses (donné une seule fois). */
 export const ALL_EXPENSES_SEED = 'expenses.all';
-/** Nouveaux droits donnés une seule fois au rôle Gérante (1.7.8) ; l'administration peut ensuite les retirer. */
-export const MANAGER_SEEDS = ['expenses.category'];
+/** Nouveaux droits donnés une seule fois au rôle Gérante (1.7.8 : catégories ; 1.8.5 : ajouter des plats et fixer leurs prix) ; l'administration peut ensuite les retirer. */
+export const MANAGER_SEEDS = ['expenses.category', 'menus.add', 'menus.edit'];
+/** 1.8.5 : droits « Menus et prix » de la Gérante (jamais donnés aux Vendeurs ni aux Serveurs ; supprimer reste à l'administration). */
+export const MANAGER_MENU_PERMS = ['menus.add', 'menus.edit'];
+export const GERANTE_DESC_OLD = 'Ventes, menu du jour, achats et dépenses du jour et de la semaine, caisse journalière, bénéfice du jour.';
+export const GERANTE_DESC = 'Ventes, menu du jour, plats et prix, achats et dépenses du jour et de la semaine, caisse journalière, bénéfice du jour.';
 
 /** Droits de départ de la Gérante (1.7.2) : ni versements, ni apports, ni rapports, ni paramètres, ni charges du mois. */
 export const GERANTE_PERMS = [
-  ...some('sales', 'view', 'add', 'validate', 'print'), ...some('dayMenu', 'view', 'add', 'edit'), ...some('menus', 'view'),
+  ...some('sales', 'view', 'add', 'validate', 'print'), ...some('dayMenu', 'view', 'add', 'edit'), ...some('menus', 'view', 'add', 'edit'),
   ...some('expenses', 'view', 'add', 'print'), ...some('cash', 'view', 'add', 'validate', 'print'),
   ...some('dashboard', 'view'), ...some('audit', 'view'), ...some('sync', 'view'), 'sales.all', 'sales.pay', 'sales.price', 'finance.dayProfit', 'expenses.category',
 ];
@@ -113,7 +117,7 @@ export const DEFAULT_ROLES: RoleSeed[] = [
   },
   {
     id: MANAGER_ROLE, name: 'Gérante',
-    description: 'Ventes, menu du jour, achats et dépenses du jour et de la semaine, caisse journalière, bénéfice du jour.',
+    description: GERANTE_DESC,
     permissions: GERANTE_PERMS,
   },
   {

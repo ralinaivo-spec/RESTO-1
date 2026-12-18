@@ -4,6 +4,13 @@ export interface Release { version: string; date: string; items: string[] }
 
 export const CHANGELOG: Release[] = [
   {
+    version: '1.8.5', date: '2026-12-18', items: [
+      'La Gérante peut ajouter des plats et fixer ou modifier leurs prix (Menus et prix). Ce sont les droits « Menus et prix › Ajouter » et « Modifier » de Utilisateurs › Rôles, donnés une seule fois au rôle Gérante ; l’administration peut les retirer. Supprimer un plat reste réservé à l’administration. Les Vendeurs et Serveurs ne reçoivent pas ce droit.',
+      'Chaque ajout de plat et chaque changement de prix est noté au journal (qui, quand, ancien et nouveau prix). La fiche du plat montre son historique des prix.',
+      'Les ventes et commandes déjà enregistrées gardent leur prix d’origine, même encaissées après le changement. Si le plat est au menu du jour, le nouveau prix peut y être appliqué tout de suite (pour les ventes à venir) ; « Reprendre le menu du … » propose le nouveau prix.',
+    ],
+  },
+  {
     version: '1.8.4', date: '2026-12-16', items: [
       'Achats et dépenses par catégorie : chaque catégorie a un en-tête bien visible (pictogramme, nom en gras bordeaux, fond teinté, bordure à gauche, sous-total en gras), et un espace la sépare de la suivante.',
       'Les dépenses sont en dessous, décalées vers la droite, en texte plus petit sur fond blanc. Les lignes annulées sont grisées, leur montant est barré et elles ne comptent pas dans le sous-total (« 2 lignes dont 1 annulée »).',

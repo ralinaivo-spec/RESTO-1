@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useCan } from '../lib/auth';
 import { useTable } from '../lib/db';
 import { frDate, money, ymd } from '../lib/format';
-import { dayMenuId, previousDayMenu, saveDayMenu, sellable, type DayMenu, type MenuItem, type MenuType } from '../lib/menus';
+import { carriedPrice, dayMenuId, previousDayMenu, saveDayMenu, sellable, type DayMenu, type MenuItem, type MenuType } from '../lib/menus';
 import { perm } from '../lib/permissions';
 import { useCompany } from '../lib/settings';
 import { Icon } from '../ui/icons';
@@ -34,7 +34,7 @@ export function DayMenuPage() {
 
   const toggle = (it: MenuItem, on: boolean) => { const m = new Map(sel); if (on) m.set(it.id, it.price || null); else m.delete(it.id); setSel(m); setDirty(true); };
   const setPrice = (id: string, p: number | null) => { const m = new Map(sel); m.set(id, p); setSel(m); setDirty(true); };
-  const copyPrev = () => { if (!prev) return; setSel(new Map(prev.lines.filter((l) => menuItems.some((i) => i.id === l.itemId)).map((l) => [l.itemId, l.price]))); setDirty(true); };
+  const copyPrev = () => { if (!prev) return; setSel(new Map(prev.lines.filter((l) => menuItems.some((i) => i.id === l.itemId)).map((l) => [l.itemId, carriedPrice(l, menuItems.find((i) => i.id === l.itemId), prev.updatedAt)]))); setDirty(true); };
   const allOfType = (t: MenuType, on: boolean) => { const m = new Map(sel); menuItems.filter((i) => i.typeId === t.id).forEach((i) => (on ? m.set(i.id, m.get(i.id) ?? (i.price || null)) : m.delete(i.id))); setSel(m); setDirty(true); };
 
   // Seuls les plats visibles ici (actifs) sont enregistrés : la caisse propose exactement ce qui est coché.
@@ -88,7 +88,10 @@ export function DayMenuPage() {
                         <DishPhoto item={{ ...i, typeName: t.name }} round className="day-dish" />
                         <label className="check"><input type="checkbox" checked={on} onChange={(e) => toggle(i, e.target.checked)} aria-label={i.name} /> {i.name}</label>
                       </div>
-                      {on ? <MoneyField key={i.id + date} label={`Prix du jour de ${i.name}`} value={sel.get(i.id) ?? null} onChange={(p) => setPrice(i.id, p)} placeholder="Prix" />
+                      {on ? <>
+                          <MoneyField key={i.id + date} label={`Prix du jour de ${i.name}`} value={sel.get(i.id) ?? null} onChange={(p) => setPrice(i.id, p)} placeholder="Prix" />
+                          {i.price > 0 && sel.get(i.id) != null && sel.get(i.id) !== i.price && <span className="muted small" data-testid={`dm-usual-${i.name}`}>Prix habituel : {money(i.price, c.currency)}</span>}
+                        </>
                         : <span className="muted small">{i.price > 0 ? `Prix habituel : ${money(i.price, c.currency)}` : 'Prix à définir'}</span>}
                     </div>
                   );

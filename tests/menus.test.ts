@@ -1,6 +1,6 @@
 // Menus et menu du jour : règles pures (sans navigateur).
 declare const process: { exit(code?: number): never };
-import { checkDayMenu, previousDayMenu, sellable, type DayMenu, type MenuItem, type MenuType } from '../src/lib/menus';
+import { carriedPrice, checkDayMenu, previousDayMenu, priceHistory, sellable, type DayMenu, type MenuItem, type MenuType } from '../src/lib/menus';
 let fail = 0;
 const ok = (c: boolean, m: string) => { console.log((c ? 'OK   ' : 'FAIL ') + m); if (!c) fail++; };
 
@@ -41,6 +41,15 @@ ok(sellable('2026-12-10', undefined, I, T).length === 0, 'pas de menu du jour : 
 const all = [dm('2026-12-01', [['a', 4000]]), dm('2026-12-08', [['b', 4000]]), dm('2026-12-09', []), dm('2026-12-12', [['c', 500]])];
 ok(previousDayMenu('2026-12-10', all)?.date === '2026-12-08', 'reprend le dernier menu non vide avant la date');
 ok(previousDayMenu('2026-12-01', all) === undefined, 'rien avant le premier menu');
+
+// 1.8.5 : prix d'un plat changé par la Gérante
+const hen = { ...I[0], price: 4500, priceChangedAt: '2026-12-18T08:00:00.000Z' };
+ok(carriedPrice({ itemId: 'a', price: 4000 }, hen, '2026-12-17T07:00:00.000Z') === 4500, 'reprendre le menu d’hier : le nouveau prix du plat (changé depuis) est proposé');
+ok(carriedPrice({ itemId: 'a', price: 5000 }, { ...hen, priceChangedAt: '2026-12-10T08:00:00.000Z' }, '2026-12-17T07:00:00.000Z') === 5000, 'prix du jour d’un ancien menu gardé si le plat n’a pas changé de prix depuis');
+ok(carriedPrice({ itemId: 'a', price: 4000 }, I[0], '2026-12-17T07:00:00.000Z') === 4000, 'plat jamais modifié : prix de l’ancien menu');
+const A = (id: string, at: string, action: string, itemId: string, priceFrom?: number, priceTo?: number) => ({ ...base, id, at, action, itemId, priceFrom, priceTo, details: '', level: 'medium' as const, userName: 'Gina Gérante' });
+const h = priceHistory('a', [A('1', '2026-12-01T08:00:00Z', 'menu.item.add', 'a', undefined, 4000), A('2', '2026-12-18T08:00:00Z', 'menu.price', 'a', 4000, 4500), A('3', '2026-12-18T09:00:00Z', 'menu.price', 'b', 4000, 4200), A('4', '2026-12-18T10:00:00Z', 'menu.item.edit', 'a')]);
+ok(h.map((x) => x.id).join() === '2,1' && h[0].priceFrom === 4000 && h[0].priceTo === 4500 && h[0].userName === 'Gina Gérante', 'historique des prix d’un plat : ajout et changements (qui, ancien et nouveau prix), le plus récent en premier');
 
 console.log(fail ? `\n${fail} échec(s)` : '\nMenus : tout est OK');
 process.exit(fail ? 1 : 0); // la base locale garde des écouteurs ouverts : on sort explicitement
