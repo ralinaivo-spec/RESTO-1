@@ -2,7 +2,7 @@
 // Aucun mot de passe universel : le Super Administrateur est créé au premier lancement avec SON mot de passe.
 import { all, get, getMeta, newId, nowIso, save, setMeta, setWriter, useMeta, useTable, type BaseRecord } from './db';
 import { hashSecret, verifySecret } from './crypto';
-import { ALL_EXPENSES_SEED, MANAGER_SEEDS, ADMIN_ROLE, ADMIN_SEEDS, DEFAULT_ROLES, GERANTE_DROP, MANAGER_ROLE, PERM_SEEDS, RIGHTS_172, SELLER_ROLE, SUPERADMIN_ROLE, WAITER_ROLE, effectivePermissions, rights172Extra } from './permissions';
+import { ALL_EXPENSES_SEED, GERANTE_DESC, GERANTE_DESC_OLD, MANAGER_MENU_PERMS, MANAGER_SEEDS, ADMIN_ROLE, ADMIN_SEEDS, DEFAULT_ROLES, GERANTE_DROP, MANAGER_ROLE, PERM_SEEDS, RIGHTS_172, SELLER_ROLE, SUPERADMIN_ROLE, WAITER_ROLE, effectivePermissions, rights172Extra } from './permissions';
 import { DEFAULT_COMPANY, saveCompany } from './settings';
 
 export interface User extends BaseRecord {
@@ -26,7 +26,9 @@ export interface User extends BaseRecord {
 export interface Role extends BaseRecord { name: string; description: string; permissions: string[]; locked?: boolean; permSeeds?: string[] }
 export interface LoginLog extends BaseRecord { at: string; username: string; userId?: string; ok: boolean; reason?: string; device?: string; deviceName?: string }
 export type AuditLevel = 'high' | 'medium' | 'low';
-export interface AuditEntry extends BaseRecord { at: string; userId?: string; userName?: string; action: string; details: string; level: AuditLevel; device?: string }
+export interface AuditEntry extends BaseRecord { at: string; userId?: string; userName?: string; action: string; details: string; level: AuditLevel; device?: string;
+  /** Changement de prix d'un plat (1.8.5) : plat, ancien et nouveau prix. */
+  itemId?: string; priceFrom?: number; priceTo?: number }
 
 const SEED_TIME = '2000-01-01T00:00:00.000Z';
 export const MAX_FAILS = 5;
@@ -61,7 +63,10 @@ export async function seedRoles() {
   const gerTodo = ger ? MANAGER_SEEDS.filter((p) => !ger.permSeeds?.includes(p)) : [];
   if (ger && gerTodo.length) {
     const add = gerTodo.filter((p) => !ger.permissions.includes(p));
-    await save('roles', { id: ger.id, permSeeds: [...(ger.permSeeds ?? []), ...gerTodo], ...(add.length ? { permissions: [...ger.permissions, ...add].sort() } : {}) });
+    const desc = gerTodo.some((p) => MANAGER_MENU_PERMS.includes(p)) && ger.description === GERANTE_DESC_OLD ? { description: GERANTE_DESC } : {};
+    await save('roles', { id: ger.id, permSeeds: [...(ger.permSeeds ?? []), ...gerTodo], ...desc, ...(add.length ? { permissions: [...ger.permissions, ...add].sort() } : {}) });
+    const menuAdd = add.filter((p) => MANAGER_MENU_PERMS.includes(p));
+    if (menuAdd.length) await audit('role.rights', `Rôle ${ger.name} (1.8.5) : droits « Menus et prix › ${menuAdd.map((p) => (p === 'menus.add' ? 'Ajouter' : 'Modifier')).join(', ')} » ajoutés (ajouter des plats, fixer et modifier leurs prix). Supprimer un plat reste réservé à l’administration.`, 'medium');
   }
   // 1.8.1 : rôles personnalisés qui voyaient déjà les charges du mois : ils continuent à voir toutes les dépenses.
   for (const r of all<Role>('roles')) {
@@ -309,10 +314,10 @@ export function useCan() {
 }
 
 // ---------- Journal d'activité ----------
-export async function audit(action: string, details: string, level: AuditLevel = 'medium') {
+export async function audit(action: string, details: string, level: AuditLevel = 'medium', extra: Record<string, string | number | undefined> = {}) {
   const u = currentUser();
   // Une action importante doit être vérifiée par un administrateur (« vérifiée » ou « suspecte »), comme dans TSENA-1.
-  await save('audit', { id: newId(), at: nowIso(), userId: u?.id, userName: u?.fullName, action, details, level, review: level === 'high' ? 'todo' : undefined, device: getMeta('deviceId', '') });
+  await save('audit', { ...extra, id: newId(), at: nowIso(), userId: u?.id, userName: u?.fullName, action, details, level, review: level === 'high' ? 'todo' : undefined, device: getMeta('deviceId', '') });
 }
 
 // ---------- Verrouillage après inactivité ----------
@@ -326,7 +331,7 @@ export const AUDIT_LABELS: Record<string, string> = {
   'user.create': 'Création de compte', 'user.edit': 'Modification de compte', 'user.merge': 'Fusion de comptes en double', 'user.enable': 'Réactivation de compte', 'user.disable': 'Désactivation de compte',
   'user.password.reset': 'Mot de passe changé par un administrateur', 'user.rights': 'Droits d’une personne', 'user.import': 'Importation de comptes',
   'menu.type.add': 'Type de menu ajouté', 'menu.type.edit': 'Type de menu modifié', 'menu.type.delete': 'Type de menu supprimé',
-  'menu.item.add': 'Menu ajouté', 'menu.item.edit': 'Menu modifié', 'menu.item.delete': 'Menu supprimé', 'menu.sample': 'Menus d’exemple', 'daymenu.save': 'Menu du jour',
+  'menu.item.add': 'Menu ajouté', 'menu.item.edit': 'Menu modifié', 'menu.price': 'Prix d’un plat modifié', 'menu.item.delete': 'Menu supprimé', 'menu.sample': 'Menus d’exemple', 'daymenu.save': 'Menu du jour',
   'sale.cancel': 'Annulation de vente', 'sale.price': 'Prix modifié à la vente', 'sale.order': 'Commande (non payée)', 'sale.pay': 'Vente encaissée', 'sale.reattach': 'Encaissement rattaché au jour de la commande', 'sale.cancel.refused': 'Annulation refusée', 'printer': 'Imprimante',
   'expense.add': 'Dépense', 'expense.group': 'Groupe de plats (achats)', 'income.add': 'Recette diverse', 'expense.cancel': 'Opération annulée', 'expense.paidBy': 'Payé par corrigé', 'expense.category': 'Catégorie de dépenses',
   'cash.opening': 'Monnaie laissée en caisse', 'cash.close': 'Clôture de caisse', 'cash.fix': 'Clôture corrigée', 'report.whatsapp': 'Rapport du jour au patron (WhatsApp)', 'report.week.whatsapp': 'Rapport de la semaine au patron (WhatsApp)', 'cash.reopen': 'Réouverture de caisse', 'payout.add': 'Versement', 'payout.week': 'Versement rattaché à une semaine', 'week.lock': 'Semaine versée et verrouillée', 'week.reopen': 'Semaine versée rouverte', 'payout.cancel': 'Versement annulé', 'contribution.add': 'Apport du propriétaire', 'contribution.cancel': 'Apport du propriétaire annulé', 'sync.connect': 'Appareil relié au cloud', 'sync.disconnect': 'Appareil délié du cloud', 'sync.restore': 'Valeur rétablie (conflit)', 'sync.repair': 'Synchronisation réparée', 'data.export': 'Export Excel complet',

@@ -1,10 +1,10 @@
 // Paramètres des menus : types et sous-types avec leur prix. Personnalisable sans intervention technique.
 import type React from 'react';
 import { useState } from 'react';
-import { useCan } from '../lib/auth';
+import { useCan, type AuditEntry } from '../lib/auth';
 import { useTable } from '../lib/db';
-import { money, groupDigits, parseNumber } from '../lib/format';
-import { addItem, addType, cleanAltPrices, loadSample, move, removeItem, removeType, updateItem, updateType, type MenuItem, type MenuType } from '../lib/menus';
+import { frDateTime, money, groupDigits, parseNumber, ymd } from '../lib/format';
+import { addItem, addType, applyPriceToDayMenu, cleanAltPrices, dayMenuId, loadSample, move, priceHistory, removeItem, removeType, updateItem, updateType, type DayMenu, type MenuItem, type MenuType } from '../lib/menus';
 import { perm } from '../lib/permissions';
 import { useCompany } from '../lib/settings';
 import { Icon } from '../ui/icons';
@@ -100,6 +100,15 @@ function ItemSheet({ item, typeId, types, onClose }: { item: MenuItem | null; ty
   const [photo, setPhoto] = useState(item?.photo ?? '');
   const a = useAction();
   const pick = useAction();
+  const c = useCompany();
+  const audit = useTable<AuditEntry>('audit');
+  const history = item ? priceHistory(item.id, audit).slice(0, 5) : [];
+  // Plat déjà au menu du jour d'aujourd'hui : proposer d'y appliquer aussi le nouveau prix (ventes à venir seulement).
+  const today = ymd();
+  const todayLine = useTable<DayMenu>('dayMenus').find((d) => d.id === dayMenuId(today))?.lines.find((l) => item && l.itemId === item.id);
+  const priceChanged = !!item && price != null && price > 0 && price !== item.price;
+  const offerToday = priceChanged && !!todayLine && todayLine.price !== price && can(perm('dayMenu', 'edit'));
+  const [applyToday, setApplyToday] = useState(true);
   const submit = () => a.run(async () => {
     if (price == null) throw new Error('Indiquez le prix (0 si pas encore connu).');
     const ph = photo !== (item?.photo ?? '') ? { photo } : {};
@@ -107,13 +116,20 @@ function ItemSheet({ item, typeId, types, onClose }: { item: MenuItem | null; ty
     const altPrices = cleanAltPrices(alts, price);
     if (item) await updateItem(item.id, { name, price, typeId: type, altPrices, ...ph });
     else { const n = await addItem(type, name, price); if (photo || altPrices.length) await updateItem(n.id, { ...(photo ? { photo } : {}), altPrices }); }
-    toast('Menu enregistré'); onClose();
+    const doneToday = item && offerToday && applyToday ? await applyPriceToDayMenu(today, item.id, price) : false;
+    toast(doneToday ? 'Prix enregistré, aussi pour le menu du jour' : 'Menu enregistré'); onClose();
   });
   return (
     <Sheet title={item ? `Modifier « ${item.name} »` : 'Nouveau menu'} onClose={onClose}>
       <form className="stack" onSubmit={(e) => { e.preventDefault(); submit(); }}>
         <TextInput label="Nom du menu" value={name} onChange={(e) => setName(e.target.value)} required autoFocus placeholder="Ex. : Henakisoa" />
         <MoneyField label="Prix par défaut (Ar)" value={price} onChange={setPrice} required placeholder="Ex. : 4 000" hint="Proposé à la caisse ; le vendeur peut le changer au prix réellement payé." />
+        {priceChanged && (
+          <Notice kind="info"><span data-testid="price-change-note">Nouveau prix : {money(item!.price, c.currency)} → <b>{money(price!, c.currency)}</b>. Les commandes et ventes déjà enregistrées gardent leur prix d’origine. Le changement est noté au journal.</span></Notice>
+        )}
+        {offerToday && (
+          <label className="check" data-testid="apply-today"><input type="checkbox" checked={applyToday} onChange={(e) => setApplyToday(e.target.checked)} /> Appliquer aussi au menu du jour d’aujourd’hui (actuellement {money(todayLine!.price, c.currency)})</label>
+        )}
         <div className="field" data-testid="alt-prices"><label>Autres prix (facultatif)</label>
           <div className="alt-prices" key={altKey}>
             {alts.map((p, k) => (
@@ -143,6 +159,19 @@ function ItemSheet({ item, typeId, types, onClose }: { item: MenuItem | null; ty
         <div className="field"><label htmlFor="type-sel">Type</label>
           <select id="type-sel" className="input" value={type} onChange={(e) => setType(e.target.value)}>{types.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select>
         </div>
+        {history.length > 0 && (
+          <div className="field" data-testid="price-history"><label>Historique des prix</label>
+            <ul className="plain small">
+              {history.map((h) => (
+                <li key={h.id}><span>
+                  <span className="muted">{frDateTime(h.at)}</span>{' · '}
+                  {h.action === 'menu.item.add' ? <>ajouté à {money(h.priceTo ?? 0, c.currency)}</> : <>{money(h.priceFrom ?? 0, c.currency)} → <b>{money(h.priceTo ?? 0, c.currency)}</b></>}
+                  {h.userName ? <> · par {h.userName}</> : null}
+                </span></li>
+              ))}
+            </ul>
+          </div>
+        )}
         {a.error && <Notice kind="error">{a.error}</Notice>}
         <div className="row-end">
           {item && can(perm('menus', 'edit')) && (item.active

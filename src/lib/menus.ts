@@ -1,12 +1,16 @@
 // Menus du restaurant : types (Vary sy laoka, Snack, Boissons…) et sous-types avec leur prix,
 // puis le menu du jour (les sous-types disponibles ce jour-là, avec leur prix du jour).
 import { all, get, newId, save, type BaseRecord } from './db';
-import { audit, can, currentUser } from './auth';
+import { audit, can, currentUser, type AuditEntry } from './auth';
 import { perm } from './permissions';
-import { ymd } from './format';
+import { groupDigits, ymd } from './format';
+
+const ar = (n: number) => `${groupDigits(n)} Ar`;
 
 export interface MenuType extends BaseRecord { name: string; order: number; active: boolean }
-export interface MenuItem extends BaseRecord { typeId: string; name: string; price: number; order: number; active: boolean; photo?: string; altPrices?: number[] }
+export interface MenuItem extends BaseRecord { typeId: string; name: string; price: number; order: number; active: boolean; photo?: string; altPrices?: number[];
+  /** Dernier changement du prix par défaut (1.8.5) : « Reprendre le menu du … » propose alors le nouveau prix. */
+  priceChangedAt?: string }
 
 /** Prix supplémentaires (facultatifs) : entiers > 0, sans doublon ni le prix par défaut, triés. */
 export function cleanAltPrices(list: (number | null | undefined)[], base: number): number[] {
@@ -91,7 +95,7 @@ export async function addItem(typeId: string, name: string, price: number) {
   if (!Number.isInteger(price) || price < 0) throw new Error('Prix invalide.');
   if (itemsOf(typeId).some((i) => i.name.toLowerCase() === n.toLowerCase())) throw new Error('Ce menu existe déjà dans ce type.');
   const [i] = await save('menuItems', { id: newId(), typeId, name: n, price, order: nextOrder(itemsOf(typeId)), active: true });
-  await audit('menu.item.add', `Menu ajouté : ${n} (${price} Ar)`, 'low');
+  await audit('menu.item.add', `Menu ajouté : ${n} (prix ${price > 0 ? ar(price) : 'à définir'})`, 'medium', { itemId: i.id, priceTo: price });
   return i as MenuItem;
 }
 
@@ -106,14 +110,44 @@ export async function updateItem(id: string, patch: Partial<Pick<MenuItem, 'name
   }
   if (patch.price !== undefined && (!Number.isInteger(patch.price) || patch.price < 0)) throw new Error('Prix invalide.');
   if (patch.altPrices !== undefined) patch.altPrices = cleanAltPrices(patch.altPrices, patch.price ?? it.price);
-  await save('menuItems', { id, ...patch });
+  const priceChanged = patch.price !== undefined && patch.price !== it.price;
+  // Les ventes déjà enregistrées gardent leur prix : chaque ligne de vente porte son propre prix (unitPrice), jamais relu dans les menus.
+  await save('menuItems', { id, ...patch, ...(priceChanged ? { priceChangedAt: new Date().toISOString() } : {}) });
   const ch: string[] = [];
   if (patch.name !== undefined && patch.name !== it.name) ch.push(`nom : ${it.name} → ${patch.name}`);
-  if (patch.price !== undefined && patch.price !== it.price) ch.push(`prix : ${it.price} → ${patch.price} Ar`);
   if (patch.active !== undefined && patch.active !== it.active) ch.push(patch.active ? 'réactivé' : 'désactivé');
   if (patch.photo !== undefined && patch.photo !== it.photo) ch.push(patch.photo ? 'nouvelle photo' : 'photo retirée');
-  if (patch.altPrices !== undefined && (patch.altPrices ?? []).join() !== (it.altPrices ?? []).join()) ch.push(`autres prix : ${(patch.altPrices ?? []).length ? patch.altPrices!.join(', ') + ' Ar' : 'aucun'}`);
-  if (ch.length) await audit('menu.item.edit', `Menu « ${it.name} » : ${ch.join(', ')}`, patch.price !== undefined ? 'medium' : 'low');
+  if (patch.typeId !== undefined && patch.typeId !== it.typeId) ch.push(`type : ${get<MenuType>('menuTypes', it.typeId)?.name ?? '?'} → ${get<MenuType>('menuTypes', patch.typeId)?.name ?? '?'}`);
+  const altList = (l?: number[]) => ((l ?? []).length ? l!.map(ar).join(', ') : 'aucun');
+  if (patch.altPrices !== undefined && (patch.altPrices ?? []).join() !== (it.altPrices ?? []).join()) ch.push(`autres prix : ${altList(it.altPrices)} → ${altList(patch.altPrices)}`);
+  const label = patch.name && patch.name !== it.name ? patch.name : it.name;
+  if (priceChanged) await audit('menu.price', `« ${label} » : prix ${priceText(it.price)} → ${priceText(patch.price!)}`, 'medium', { itemId: id, priceFrom: it.price, priceTo: patch.price });
+  if (ch.length) await audit('menu.item.edit', `Menu « ${it.name} » : ${ch.join(', ')}`, ch.some((x) => x.startsWith('autres prix')) ? 'medium' : 'low', { itemId: id });
+}
+const priceText = (p: number) => (p > 0 ? ar(p) : 'à définir (0 Ar)');
+
+/** Historique des prix d'un plat (ajout et changements de prix), le plus récent en premier. */
+export function priceHistory(itemId: string, entries = all<AuditEntry>('audit')): AuditEntry[] {
+  return entries.filter((e) => e.itemId === itemId && (e.action === 'menu.price' || e.action === 'menu.item.add')).sort((a, b) => b.at.localeCompare(a.at));
+}
+
+/** Prix proposé quand on reprend un ancien menu du jour : le prix de ce jour-là, sauf si le prix du plat a changé depuis. */
+export function carriedPrice(line: DayMenuLine, item: MenuItem | undefined, savedAt: string | undefined): number {
+  if (item && item.price > 0 && item.priceChangedAt && (!savedAt || item.priceChangedAt > savedAt)) return item.price;
+  return line.price;
+}
+
+/** Applique le nouveau prix habituel d'un plat au menu du jour (déjà composé) d'une date : seules les ventes à venir changent. */
+export async function applyPriceToDayMenu(date: string, itemId: string, price: number) {
+  const dm = dayMenuOf(date);
+  if (!dm) return false;
+  const line = dm.lines.find((l) => l.itemId === itemId);
+  if (!line || line.price === price || !(price > 0)) return false;
+  need(perm('dayMenu', 'edit'), 'modifier le menu du jour');
+  const it = get<MenuItem>('menuItems', itemId);
+  await save('dayMenus', { id: dm.id, lines: dm.lines.map((l) => (l.itemId === itemId ? { ...l, price } : l)), byName: currentUser()?.fullName });
+  await audit('daymenu.save', `Menu du jour du ${date.split('-').reverse().join('/')} : prix de « ${it?.name ?? '?'} » ${ar(line.price)} → ${ar(price)} (nouveau prix du plat)`, 'medium', { itemId, priceFrom: line.price, priceTo: price });
+  return true;
 }
 
 /** Suppression : seulement si le menu n'a jamais été vendu (sinon, le désactiver pour garder l'historique). */
