@@ -114,6 +114,19 @@ export async function createLocalCopy(reason: string): Promise<LocalCopy | undef
   } catch { return undefined; } // manque de place : le fichier et le cloud restent les sauvegardes principales
 }
 
+/**
+ * Copie de sécurité avant une mise à jour du logiciel (1.8.6) : au premier démarrage d'une nouvelle version, AVANT toute
+ * mise à jour des droits, une copie complète des données est gardée sur l'appareil (Paramètres › Sauvegardes › Copies sur
+ * cet appareil, « Avant la mise à jour … »). Une seule fois par version et par appareil ; réessayée au démarrage suivant si
+ * l'appareil manquait de place.
+ */
+export async function preUpdateCopy(version: string) {
+  if (getMeta<string>('preUpdateCopy', '') === version) return;
+  const data = dumpAll();
+  if (countsOf(data).users > 0 && !(await createLocalCopy(`Avant la mise à jour ${version}`))) return;
+  await setMeta('preUpdateCopy', version);
+}
+
 /** Une copie complète par jour sur l'appareil (dès qu'une personne connectée l'utilise). */
 export async function dailyLocalCopy() {
   if (!currentUser()) return;

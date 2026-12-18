@@ -2,7 +2,7 @@
 // Aucun mot de passe universel : le Super Administrateur est créé au premier lancement avec SON mot de passe.
 import { all, get, getMeta, newId, nowIso, save, setMeta, setWriter, useMeta, useTable, type BaseRecord } from './db';
 import { hashSecret, verifySecret } from './crypto';
-import { ALL_EXPENSES_SEED, GERANTE_DESC, GERANTE_DESC_OLD, MANAGER_MENU_PERMS, MANAGER_SEEDS, ADMIN_ROLE, ADMIN_SEEDS, DEFAULT_ROLES, GERANTE_DROP, MANAGER_ROLE, PERM_SEEDS, RIGHTS_172, SELLER_ROLE, SUPERADMIN_ROLE, WAITER_ROLE, effectivePermissions, rights172Extra } from './permissions';
+import { ALL_EXPENSES_SEED, EXPECTED_SEED, GERANTE_DESC, GERANTE_DESC_OLD, MANAGER_MENU_PERMS, MANAGER_SEEDS, ADMIN_ROLE, ADMIN_SEEDS, DEFAULT_ROLES, GERANTE_DROP, MANAGER_ROLE, PERM_SEEDS, RIGHTS_172, SELLER_ROLE, SUPERADMIN_ROLE, WAITER_ROLE, effectivePermissions, rights172Extra } from './permissions';
 import { DEFAULT_COMPANY, saveCompany } from './settings';
 
 export interface User extends BaseRecord {
@@ -67,6 +67,12 @@ export async function seedRoles() {
     await save('roles', { id: ger.id, permSeeds: [...(ger.permSeeds ?? []), ...gerTodo], ...desc, ...(add.length ? { permissions: [...ger.permissions, ...add].sort() } : {}) });
     const menuAdd = add.filter((p) => MANAGER_MENU_PERMS.includes(p));
     if (menuAdd.length) await audit('role.rights', `Rôle ${ger.name} (1.8.5) : droits « Menus et prix › ${menuAdd.map((p) => (p === 'menus.add' ? 'Ajouter' : 'Modifier')).join(', ')} » ajoutés (ajouter des plats, fixer et modifier leurs prix). Supprimer un plat reste réservé à l’administration.`, 'medium');
+  }
+  // 1.8.6 : rôles personnalisés d'administration (voient les versements) : ils continuent à voir le solde attendu.
+  for (const r of all<Role>('roles')) {
+    if ([SUPERADMIN_ROLE, ADMIN_ROLE, MANAGER_ROLE, SELLER_ROLE, WAITER_ROLE].includes(r.id) || r.permSeeds?.includes(EXPECTED_SEED)) continue;
+    const add = r.permissions.includes('payouts.view') && !r.permissions.includes(EXPECTED_SEED);
+    await save('roles', { id: r.id, permSeeds: [...(r.permSeeds ?? []), EXPECTED_SEED], ...(add ? { permissions: [...r.permissions, EXPECTED_SEED].sort() } : {}) });
   }
   // 1.8.1 : rôles personnalisés qui voyaient déjà les charges du mois : ils continuent à voir toutes les dépenses.
   for (const r of all<Role>('roles')) {
@@ -334,7 +340,7 @@ export const AUDIT_LABELS: Record<string, string> = {
   'menu.item.add': 'Menu ajouté', 'menu.item.edit': 'Menu modifié', 'menu.price': 'Prix d’un plat modifié', 'menu.item.delete': 'Menu supprimé', 'menu.sample': 'Menus d’exemple', 'daymenu.save': 'Menu du jour',
   'sale.cancel': 'Annulation de vente', 'sale.price': 'Prix modifié à la vente', 'sale.order': 'Commande (non payée)', 'sale.pay': 'Vente encaissée', 'sale.reattach': 'Encaissement rattaché au jour de la commande', 'sale.cancel.refused': 'Annulation refusée', 'printer': 'Imprimante',
   'expense.add': 'Dépense', 'expense.group': 'Groupe de plats (achats)', 'income.add': 'Recette diverse', 'expense.cancel': 'Opération annulée', 'expense.paidBy': 'Payé par corrigé', 'expense.category': 'Catégorie de dépenses',
-  'cash.opening': 'Monnaie laissée en caisse', 'cash.close': 'Clôture de caisse', 'cash.fix': 'Clôture corrigée', 'report.whatsapp': 'Rapport du jour au patron (WhatsApp)', 'report.week.whatsapp': 'Rapport de la semaine au patron (WhatsApp)', 'cash.reopen': 'Réouverture de caisse', 'payout.add': 'Versement', 'payout.week': 'Versement rattaché à une semaine', 'week.lock': 'Semaine versée et verrouillée', 'week.reopen': 'Semaine versée rouverte', 'payout.cancel': 'Versement annulé', 'contribution.add': 'Apport du propriétaire', 'contribution.cancel': 'Apport du propriétaire annulé', 'sync.connect': 'Appareil relié au cloud', 'sync.disconnect': 'Appareil délié du cloud', 'sync.restore': 'Valeur rétablie (conflit)', 'sync.repair': 'Synchronisation réparée', 'data.export': 'Export Excel complet',
+  'cash.opening': 'Monnaie laissée en caisse', 'cash.close': 'Clôture de caisse', 'cash.recount': 'Recomptage avant clôture', 'cash.fix': 'Clôture corrigée', 'report.whatsapp': 'Rapport du jour au patron (WhatsApp)', 'report.week.whatsapp': 'Rapport de la semaine au patron (WhatsApp)', 'cash.reopen': 'Réouverture de caisse', 'payout.add': 'Versement', 'payout.week': 'Versement rattaché à une semaine', 'week.lock': 'Semaine versée et verrouillée', 'week.reopen': 'Semaine versée rouverte', 'payout.cancel': 'Versement annulé', 'contribution.add': 'Apport du propriétaire', 'contribution.cancel': 'Apport du propriétaire annulé', 'sync.connect': 'Appareil relié au cloud', 'sync.disconnect': 'Appareil délié du cloud', 'sync.restore': 'Valeur rétablie (conflit)', 'sync.repair': 'Synchronisation réparée', 'data.export': 'Export Excel complet',
   'backup.file': 'Fichier de sauvegarde', 'backup.cloud': 'Copie dans le cloud', 'backup.restore': 'Restauration', 'backup.transfer': 'Installation depuis une sauvegarde',
   'system.reset.operations': 'Remise à zéro des opérations', 'system.reset.all': 'Remise à zéro complète',
   'pin.set': 'Code PIN choisi', 'pin.remove': 'Code PIN retiré', 'pin.blocked': 'Code PIN désactivé', 'password.recover.email': 'Mot de passe oublié (e-mail)', 'password.reset.request': 'Demande de lien par e-mail',

@@ -66,11 +66,14 @@ export function Dashboard() {
 
   const ds = daySummary(today, d);
   const ws = weekSummary(today, d);
+  // 1.8.6 : comptage à l'aveugle. Sans le droit « voir le solde attendu », ni le solde attendu ni le bénéfice du jour
+  // (presque égal au solde attendu) tant que la caisse du jour est ouverte.
+  const blind = ds.status === 'open' && !can('cash.expected');
   return (
     <div className="stack" data-testid="dashboard">
       {alerts.length > 0 && <div className="alerts">{alerts}</div>}
       <div className="kpis">
-        {can(perm('cash', 'view')) && <a className="kpi kpi-link" href="#/caisse-du-jour"><span>Dans la caisse maintenant (théorique)</span><strong data-testid="d-cash">{money(ds.theoretical, cur)}</strong><small className="muted">{ds.status === 'closed' ? 'caisse clôturée' : 'caisse ouverte'}</small></a>}
+        {can(perm('cash', 'view')) && <a className="kpi kpi-link" href="#/caisse-du-jour"><span>{blind ? 'Solde attendu en caisse' : 'Dans la caisse maintenant (théorique)'}</span><strong data-testid="d-cash">{blind ? 'après la clôture' : money(ds.theoretical, cur)}</strong><small className="muted">{ds.status === 'closed' ? 'caisse clôturée' : 'caisse ouverte'}</small></a>}
         {ds.unpaid.length > 0 && <a className="kpi kpi-link kpi-bad" href={`#/ventes?statut=non-payees&jour=${today}`} data-testid="d-unpaid"><span>Reste à encaisser aujourd’hui</span><strong>{money(ds.unpaidTotal, cur)}</strong><small className="muted">{ds.unpaid.length} vente{ds.unpaid.length > 1 ? 's' : ''} non payée{ds.unpaid.length > 1 ? 's' : ''}</small></a>}
         {can(perm('payouts', 'view')) && <a className="kpi kpi-link" href="#/versements"><span>{ws.remaining >= 0 ? 'Reste à verser cette semaine' : 'Trop versé cette semaine'}</span><strong data-testid="d-remaining">{money(Math.abs(ws.remaining), cur)}</strong><small className="muted">déjà versé {money(ws.paid, cur)}</small></a>}
       </div>
@@ -78,7 +81,7 @@ export function Dashboard() {
         <div className="kpis" data-testid="d-today">
           <a className="kpi kpi-link" href={`#/ventes?jour=${today}`}><span>Ventes commandées aujourd’hui</span><strong data-testid="d-ordered">{money(todayRep.ordered, cur)}</strong><small className="muted">{todayRep.recap.count} vente{todayRep.recap.count > 1 ? 's' : ''}</small></a>
           <div className="kpi"><span>Encaissé aujourd’hui</span><strong data-testid="d-cashed">{money(todayRep.cashed, cur)}</strong></div>
-          {dayProfit && <div className="kpi" title="Ventes encaissées et recettes, moins les charges du jour et la part des charges de la semaine et du mois."><span>Bénéfice du jour (provisoire)</span><strong data-testid="d-day-profit">{money(todayRep.result, cur)}</strong><small className="muted">change jusqu’à la fin de la semaine et du mois</small></div>}
+          {dayProfit && !blind && <div className="kpi" title="Ventes encaissées et recettes, moins les charges du jour et la part des charges de la semaine et du mois."><span>Bénéfice du jour (provisoire)</span><strong data-testid="d-day-profit">{money(todayRep.result, cur)}</strong><small className="muted">change jusqu’à la fin de la semaine et du mois</small></div>}
         </div>
       )}
       {rep && <PeriodPicker p={p} kinds={['day', 'week', 'month', 'year']} />}

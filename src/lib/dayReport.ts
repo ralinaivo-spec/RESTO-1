@@ -1,10 +1,11 @@
 // Rapport du jour envoyé au patron après la clôture de caisse (comme le « Récapitulatif du soir » de TSENA-1).
 // Les montants viennent des mêmes calculs que la Caisse du jour (daySummary) et les Rapports (buildReport).
 // WhatsApp n'autorise pas l'envoi automatique : on ouvre WhatsApp avec le message déjà rédigé, il reste à appuyer sur Envoyer.
-import { daySummary, FULL_VIEW, type CashData, type CashView, type Closing } from './cash';
+import { daySummary, recountsOf, FULL_VIEW, type CashData, type CashView, type Closing } from './cash';
 import { scopeExpenses, splitByAuthor, type Expense } from './expenses';
 import { groupDigits } from './format';
 import { buildReport, type ReportData } from './reports';
+import { dayHours, hoursLines, type HoursData } from './dayHours';
 
 const sp = (s: string) => s.replace(/[  ]/g, ' ');
 const ar = (n: number, cur = 'Ar') => sp(`${groupDigits(n)} ${cur}`);
@@ -36,6 +37,10 @@ export interface DayReportOptions {
   view?: CashView;
   /** Saisie faite par l'administration (Administrateur, Super Administrateur) : jamais dans le rapport journalier. */
   isAdminEntry?: (e: Pick<Expense, 'byId' | 'byName'>) => boolean;
+  /** Connexions, comptes et appareils pour la partie « Horaires » (1.8.6). */
+  hours?: Pick<HoursData, 'logins' | 'users' | 'devices'>;
+  /** La personne voit le solde attendu avant la clôture (administration). Sinon, il n'apparaît qu'une fois la caisse clôturée. */
+  seeExpected?: boolean;
 }
 const num = (n: number) => sp(groupDigits(n));
 /** Ligne d'achat : libellé (catégorie) · quantité × prix. */
@@ -48,7 +53,9 @@ export const expenseLabel = (e: Expense, cur = 'Ar') => {
 
 /**
  * Rapport journalier (1.8.2) envoyé par la Gérante après la clôture : ventes (tickets, plats vendus, 10 plats),
- * ses propres achats et dépenses en détail, et l'argent remis à l'Administrateur. Ni bénéfice, ni solde théorique.
+ * ses propres achats et dépenses en détail, et l'argent remis à l'Administrateur. Pas de bénéfice.
+ * 1.8.6 : la caisse montre toujours, même sans écart, les ventes encaissées, le solde attendu, l'argent compté, l'écart signé
+ * (excédent ou manque) et la remarque ; plus une partie « Horaires » (ouverture, première et dernière vente, clôture).
  */
 export function buildDayReport(date: string, d: ReportData & CashData, companyName: string, cur = 'Ar', o: DayReportOptions = {}): DayReport {
   const s = daySummary(date, d);
@@ -85,12 +92,20 @@ export function buildDayReport(date: string, d: ReportData & CashData, companyNa
       { label: 'Total', value: sg(total(inc), cur), bold: true },
     ] }] : []),
     { title: 'Caisse', lines: [
-      { label: 'Argent remis à l’Administrateur', value: s.counted != null ? ar(s.counted, cur) : 'pas encore compté', bold: true },
-      ...(gap ? [{ label: 'Écart', value: `${sg(gap, cur)} (${gap > 0 ? 'excédent' : 'manque'})${cl?.note ? ' · remarque : ' + cl.note : ''}` }] : []),
+      { label: 'Ventes encaissées', value: ar(s.sales, cur) },
+      { label: 'Solde attendu en caisse', value: closed || (o.seeExpected ?? true) ? ar(s.theoretical, cur) : 'affiché après la clôture' },
+      { label: 'Argent compté (remis à l’Administrateur)', value: s.counted != null ? ar(s.counted, cur) : 'pas encore compté', bold: true },
+      { label: 'Écart', value: s.counted != null ? gapText(gap, cur) : '—', bold: s.counted != null && gap !== 0 },
+      { label: 'Remarque', value: cl?.note?.trim() || (s.counted != null ? 'aucune' : '—') },
+      ...(recountsOf(cl).length ? [{ label: `Recomptage${recountsOf(cl).length > 1 ? 's' : ''} après l’annonce d’un écart (comptage${recountsOf(cl).length > 1 ? 's' : ''} précédent${recountsOf(cl).length > 1 ? 's' : ''})`, value: recountsOf(cl).join(' ; ') }] : []),
     ] },
+    { title: 'Horaires', lines: hoursLines(dayHours(date, { ...d, ...(o.hours ?? {}) }), date).map((l) => ({ label: l.label, value: l.value })) },
   ];
   return { date, title: `${companyName} · Rapport du ${day} ${fr(date)}`, closed, closedBy: cl?.closedByName, closedAt: cl?.closedAt, sections };
 }
+
+/** Écart signé avec son sens : « 0 Ar (aucun écart) », « +2 000 Ar (excédent) », « -1 500 Ar (manque) ». */
+export const gapText = (gap: number, cur = 'Ar') => `${sg(gap, cur)} (${gap === 0 ? 'aucun écart' : gap > 0 ? 'excédent' : 'manque'})`;
 
 /** Message WhatsApp : court, lisible sur téléphone (gras avec *…*). */
 export function dayReportText(r: DayReport, _cur = 'Ar'): string {

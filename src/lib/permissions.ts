@@ -37,6 +37,7 @@ export const SPECIAL = [
   { key: 'sales.price', label: 'Modifier le prix à la vente (prix réellement payé)' },
   { key: 'sales.all', label: 'Voir les ventes de tous les utilisateurs (sinon : seulement les siennes)' },
   { key: 'cash.reopen', label: 'Rouvrir une journée clôturée' },
+  { key: 'cash.expected', label: 'Voir le solde attendu, l’écart en direct et les horaires dans la Caisse du jour avant la clôture (sinon : comptage à l’aveugle, tout s’affiche après la clôture)' },
   { key: 'cash.contribution', label: 'Enregistrer un apport du propriétaire (argent mis dans la caisse)' },
   { key: 'system.reset', label: 'Réinitialiser le logiciel (Super Administrateur)' },
   { key: 'finance.dayProfit', label: 'Voir le bénéfice du jour (provisoire) sur l’Accueil, la Caisse du jour et le rapport WhatsApp' },
@@ -69,7 +70,10 @@ export interface RoleSeed { id: string; name: string; description: string; permi
 /** Droits ajoutés après coup : donnés une seule fois aux rôles existants qui peuvent vendre (l'administrateur peut ensuite les retirer). */
 export const PERM_SEEDS = ['sales.price', 'sales.pay'];
 /** Nouveaux droits donnés une seule fois au rôle Administrateur (il peut ensuite les attribuer à d'autres rôles). */
-export const ADMIN_SEEDS = ['cash.contribution', 'finance.dayProfit', 'finance.margin', 'expenses.monthly', 'audit.all', 'expenses.category', 'expenses.all'];
+export const ADMIN_SEEDS = ['cash.expected', 'cash.contribution', 'finance.dayProfit', 'finance.margin', 'expenses.monthly', 'audit.all', 'expenses.category', 'expenses.all'];
+/** 1.8.6 : comptage à l'aveugle. Le droit « voir le solde attendu » est donné une seule fois à l'Administrateur et aux rôles
+ *  personnalisés d'administration (ceux qui voient les versements) ; jamais à la Gérante ni aux rôles de vente. */
+export const EXPECTED_SEED = 'cash.expected';
 /** 1.8.1 : un rôle personnalisé qui voyait déjà les charges du mois garde la vue de toutes les dépenses (donné une seule fois). */
 export const ALL_EXPENSES_SEED = 'expenses.all';
 /** Nouveaux droits donnés une seule fois au rôle Gérante (1.7.8 : catégories ; 1.8.5 : ajouter des plats et fixer leurs prix) ; l'administration peut ensuite les retirer. */
@@ -112,7 +116,7 @@ export const DEFAULT_ROLES: RoleSeed[] = [
       ...every('sales'), ...every('dayMenu'), ...every('menus'), ...every('expenses'), ...every('cash'), ...every('payouts'),
       ...every('reports'), ...every('dashboard'), ...every('users'), ...some('company', 'view', 'edit'),
       ...some('backup', 'view', 'add', 'export'), ...some('audit', 'view', 'print', 'export'), ...some('sync', 'view'),
-      'sales.all', 'sales.pay', 'sales.price', 'cash.reopen', 'cash.contribution', 'expenses.category', ...FINANCE_PERMS,
+      'sales.all', 'sales.pay', 'sales.price', 'cash.reopen', 'cash.expected', 'cash.contribution', 'expenses.category', ...FINANCE_PERMS,
     ],
   },
   {

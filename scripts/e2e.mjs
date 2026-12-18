@@ -2881,7 +2881,7 @@ try {
     ok(msg.includes('*Chez Fara · Rapport du lundi 01/04/2030*') && msg.includes('Ventes commandées : 56 000 Ar') && msg.includes('Encaissé : 48 000 Ar') && msg.includes('Reste à encaisser (1 ticket non payé) : 8 000 Ar') && msg.includes('Nombre de tickets (clients) : 3') && msg.includes('Nombre de plats et boissons vendus : 8') && msg.includes('Montant moyen par ticket : 18 667 Ar'), 'message : restaurant, date, ventes commandées, encaissé, reste à encaisser, tickets (clients), plats et boissons vendus, moyenne par ticket');
     ok(msg.includes('*Les 3 plats les plus vendus*') && msg.includes('1. 4 × Vorona sy henakisoa : 32 000 Ar') && msg.includes('2. 2 × Tilapia sauce : 20 000 Ar') && msg.includes('3. 2 × Jus (exemple) : 4 000 Ar'), 'message : plats les plus vendus (jusqu’à 10)');
     ok(msg.includes('*Achats et dépenses de la Gérante*') && msg.includes('viande (Viande et volaille) · 1 kg × 15 000 Ar : 15 000 Ar') && msg.includes('*Total (1 achat) : 15 000 Ar*') && !msg.includes('Apports') && !msg.includes('Versements'), 'message : achats et dépenses de la Gérante en détail avec leur total ; ni apports ni versements');
-    ok(theo === '43 000 Ar' && !msg.includes('Solde théorique') && !msg.includes('Fonds') && msg.includes('*Argent remis à l’Administrateur : 58 000 Ar*') && msg.includes('Écart : +15 000 Ar (excédent) · remarque : pièces manquantes'), `message : argent remis à l’Administrateur (compté), écart et remarque sur une ligne ; sans solde théorique (${theo} dans la Caisse du jour)`);
+    ok(theo === '43 000 Ar' && msg.includes('Solde attendu en caisse : 43 000 Ar') && !msg.includes('Fonds') && msg.includes('*Argent compté (remis à l’Administrateur) : 58 000 Ar*') && msg.includes('*Écart : +15 000 Ar (excédent)*') && msg.includes('Remarque : pièces manquantes') && msg.includes('*Horaires*'), `message (1.8.6) : ventes encaissées, solde attendu (${theo}, comme la Caisse du jour), argent compté, écart signé, remarque, horaires`);
     ok(/Caisse clôturée par Rado Rakoto à \d\d:\d\d/.test(msg) && !/Bénéfice/.test(msg), 'message : sans bénéfice du jour ; qui a clôturé et à quelle heure');
     await shot(p, '141-rapport-whatsapp-ordinateur');
     const [pop] = await Promise.all([p.waitForEvent('popup'), p.getByTestId('wa-send').click()]);
@@ -3014,7 +3014,8 @@ try {
       await p.goto(URL_ + '#/');
       await p.getByTestId('dashboard').waitFor();
       const dash = N(await p.getByTestId('dashboard').innerText());
-      if (key === 'gerante') ok(await p.getByTestId('d-day-profit').isVisible() && !/Reste à verser|Trop versé/.test(dash), 'Gérante : Accueil avec le bénéfice du jour (provisoire), sans versements');
+      // 1.8.6 : caisse du jour ouverte → comptage à l'aveugle : ni solde attendu ni bénéfice du jour pour la Gérante avant la clôture.
+      if (key === 'gerante') ok(await p.getByTestId('d-day-profit').count() === 0 && N(await p.getByTestId('d-cash').innerText()) === 'après la clôture' && !/Reste à verser|Trop versé/.test(dash), 'Gérante : Accueil sans solde attendu ni bénéfice du jour tant que la caisse est ouverte, sans versements');
       if (key === 'vendeur' || key === 'serveur') ok(!/bénéfice|marge|résultat/i.test(dash), `${key} : Accueil sans bénéfice ni marge`);
       if (key === 'admin') ok(/bénéfice|perte/i.test(dash) && /Reste à verser|Trop versé/.test(dash), 'Administrateur : Accueil complet (bénéfice, reste à verser)');
       // Ventes › Récapitulatif : Résultat par menu seulement pour l'administration
@@ -3151,8 +3152,8 @@ try {
         // Rapport WhatsApp
         await p.getByTestId('wa-resend').click();
         const msg = N(await p.getByTestId('wa-text').innerText());
-        if (isAdmin) ok(msg.includes('Viande (test droits)') && msg.includes('Sachets (test droits)') && !/Charbon|Salaire|Gaz admin|Bouteilles|Bénéfice|Versements|Apports/.test(msg) && msg.includes('Argent remis à l’Administrateur : 25 000 Ar'), `${key} : rapport journalier avec les achats de l’équipe seulement (pas ceux de l’Administrateur), sans bénéfice`);
-        else { ok(msg.includes('Viande (test droits) (Viande et volaille) · 1 forfait × 12 000 Ar : 12 000 Ar') && msg.includes('Total (1 achat) : 12 000 Ar') && !/Sachets|Charbon|Salaire|Gaz admin|Bouteilles|Poulet patron|Bénéfice|Versements|Apports|administration|Solde théorique/.test(msg) && msg.includes('Argent remis à l’Administrateur : 25 000 Ar'), 'Gérante : rapport journalier avec seulement ses achats en détail, l’argent remis, sans bénéfice ni solde théorique'); await shot(p, '182-whatsapp-gerante'); }
+        if (isAdmin) ok(msg.includes('Viande (test droits)') && msg.includes('Sachets (test droits)') && !/Charbon|Salaire|Gaz admin|Bouteilles|Bénéfice|Versements|Apports/.test(msg) && msg.includes('Argent compté (remis à l’Administrateur) : 25 000 Ar') && msg.includes('Solde attendu en caisse : 25 000 Ar'), `${key} : rapport journalier avec les achats de l’équipe seulement (pas ceux de l’Administrateur), sans bénéfice`);
+        else { ok(msg.includes('Viande (test droits) (Viande et volaille) · 1 forfait × 12 000 Ar : 12 000 Ar') && msg.includes('Total (1 achat) : 12 000 Ar') && !/Sachets|Charbon|Salaire|Gaz admin|Bouteilles|Poulet patron|Bénéfice|Versements|Apports|administration/.test(msg) && msg.includes('Argent compté (remis à l’Administrateur) : 25 000 Ar') && msg.includes('Solde attendu en caisse : 25 000 Ar') && msg.includes('Écart : 0 Ar (aucun écart)'), 'Gérante : rapport journalier avec seulement ses achats en détail, sans bénéfice ; caisse clôturée : solde attendu, argent compté, écart 0'); await shot(p, '182-whatsapp-gerante'); }
         await p.keyboard.press('Escape');
       } else {
         await p.goto(URL_ + '#/caisse-du-jour?jour=' + D);
@@ -3823,6 +3824,131 @@ try {
       for (const id of ['s185-paid', 's185-order']) { const s = R.get('sales', id); await R.save('sales', { id: 'annul-' + id, kind: 'cancel', number: s.number, date: s.date, at: now, lines: s.lines.map((l) => ({ ...l, qty: -l.qty, total: -l.total })), total: -s.total, cancelOf: s.id, reason: 'test' }); }
       await R.save('menuTypes', { id: 't185', active: false });
       for (const id of ['u185-ger', 'u185-ven', 'u185-ser']) await R.save('users', { id, active: false }); });
+    await A.ctx.close();
+  }
+  // ---------- 48. Clôture à l'aveugle (1.8.6) : la Gérante compte sans voir le solde attendu ; rapport complet ; horaires ----------
+  {
+    const PW = 'Aveugle-2026x', D = '2031-04-08', D2 = '2031-04-09';
+    let A = await open(); p = A.p;
+    await p.goto(URL_);
+    await p.waitForFunction(() => !!window.__resto1, null, { timeout: 15000 });
+    await p.getByRole('button', { name: 'Se connecter' }).or(p.locator('main h1, main h2')).first().waitFor();
+    await p.waitForTimeout(800);
+    await loginAs('patron', 'Nouveau2026');
+    await p.getByRole('heading', { name: 'Bonjour Rado' }).waitFor();
+    await p.evaluate(async ({ PW, D, D2 }) => {
+      const R = window.__resto1;
+      const H = await R.hashSecret(PW); const now = new Date().toISOString();
+      await R.save('users', { id: 'u186-ger', username: 'miora.gerante', fullName: 'Miora Gérante', roleId: 'role-gerante', active: true, passwordHash: H, mustChangePassword: false, passwordChangedAt: now });
+      const at = (d, h, m) => new Date(`${d}T${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:00+03:00`).toISOString();
+      const L = (q, pr, name = 'Henakisoa') => ({ itemId: 'x186', typeId: 't186', name, typeName: 'VARY SY LAOKA', qty: q, unitPrice: pr, total: q * pr });
+      const S = (id, d, h, m, lines, seller, x = {}) => ({ id: 's186-' + id, kind: 'sale', number: 'T-186-' + id, date: d, at: at(d, h, m), lines, total: lines.reduce((s, l) => s + l.total, 0), sellerName: seller, device: 'dev186-tab', payState: 'paid', paidDate: d, paidAt: at(d, h, m + 1), paidByName: seller, ...x });
+      await R.save('sales', [
+        S('1', D, 9, 40, [L(2, 8000)], 'Vola'), S('2', D, 12, 5, [L(1, 10000, 'Tilapia'), L(2, 2000, 'Jus')], 'Vola'), S('3', D, 20, 15, [L(1, 8000)], 'Hery'),
+        S('4', D2, 10, 0, [L(3, 8000)], 'Vola'), S('5', D2, 19, 30, [L(1, 6000, 'Ravitoto')], 'Hery'),
+      ]);
+      await R.save('expenses', { id: 'e186', flow: 'expense', date: D, time: '07:30', at: at(D, 7, 30), categoryId: 'cat-viande', categoryName: 'Viande et volaille', description: 'Viande (test 1.8.6)', qty: 1, unit: 'kg', unitPrice: 6000, total: 6000, imputation: 'day', paidBy: 'cash', byId: 'u186-ger', byName: 'Miora Gérante' });
+      await R.save('logins', [
+        { id: 'l186-home', at: at(D, 6, 40), username: 'patron', ok: true, device: 'dev186-maison' },
+        { id: 'l186-ger', at: at(D, 7, 12), username: 'miora.gerante', userId: 'u186-ger', ok: true, device: 'dev186-tab' },
+        { id: 'l186-ger2', at: at(D2, 8, 5), username: 'miora.gerante', userId: 'u186-ger', ok: true, device: 'dev186-tab' },
+      ]);
+      await R.save('settings', { id: 'company', bossWhatsapp: '034 12 345 67' });
+    }, { PW, D, D2 });
+    // Mise à jour 1.8.6 : l'Administrateur voit le solde attendu, pas la Gérante
+    const rr = await p.evaluate(() => ({ a: window.__resto1.get('roles', 'role-admin'), g: window.__resto1.get('roles', 'role-gerante') }));
+    ok(rr.a.permissions.includes('cash.expected') && !rr.g.permissions.includes('cash.expected'), 'mise à jour 1.8.6 : « voir le solde attendu » pour l’Administrateur, pas pour la Gérante');
+    // Copie de sécurité avant la mise à jour (une fois par version, sur l'appareil)
+    const pre = await p.evaluate(() => window.__resto1.getMeta('preUpdateCopy'));
+    ok(typeof pre === 'string' && pre.startsWith('1.8.6'), `copie de sécurité « Avant la mise à jour » faite au démarrage de la nouvelle version (${pre})`);
+    // Gérante sur l'ordinateur : solde attendu masqué tant que la caisse est ouverte
+    await loginAs('miora.gerante', PW);
+    await p.getByRole('heading', { name: 'Bonjour Miora' }).waitFor();
+    await p.goto(URL_ + '#/caisse-du-jour?jour=' + D);
+    await p.getByTestId('cash-table').waitFor();
+    const page1 = N(await text(p));
+    ok(await p.getByTestId('ct-expected-hidden').isVisible() && await p.getByTestId('theoretical').count() === 0 && await p.getByTestId('ct-day-profit').count() === 0 && !page1.includes('32 000 Ar') && await p.getByTestId('cash-hours').count() === 0, 'Gérante, caisse ouverte : ni solde attendu (32 000 Ar), ni bénéfice du jour, ni horaires');
+    await p.getByLabel('Argent compté dans la caisse (Ar)').fill('30000');
+    ok(!/Manque|Excédent|Aucun écart/.test(N(await text(p))), 'Gérante : aucun écart calculé en direct pendant la saisie');
+    await shot(p, '186-gerante-comptage-ordinateur');
+    await p.getByTestId('close-start').click();
+    await p.getByTestId('blind-gap').waitFor();
+    const sh = N(await p.getByRole('dialog').innerText());
+    ok(!sh.includes('32 000') && !sh.includes('2 000 Ar (') && sh.includes('ne correspond pas au solde attendu') && await p.getByTestId('close-confirm').isDisabled(), 'écart annoncé sans montant ; remarque obligatoire avant la validation');
+    await shot(p, '186-gerante-ecart-remarque-ordinateur');
+    await p.getByRole('dialog').getByRole('button', { name: 'Recompter' }).click();
+    await p.getByRole('dialog').waitFor({ state: 'detached' });
+    await p.waitForTimeout(300);
+    const rec = await p.evaluate((d) => ({ h: window.__resto1.get('closings', 'cl-' + d)?.history ?? [], a: window.__resto1.all('audit').filter((x) => x.action === 'cash.recount') }), D);
+    ok(rec.h.some((x) => x.action === 'recount' && N(x.detail).includes('30 000 Ar')) && rec.a.length === 1, 'recomptage après l’annonce d’un écart : premier comptage (30 000 Ar) noté à l’historique et au journal');
+    await p.getByLabel('Argent compté dans la caisse (Ar)').fill('31000');
+    await p.getByTestId('close-start').click();
+    await p.getByTestId('blind-gap').waitFor();
+    await p.getByRole('dialog').getByLabel(/^Remarque/).fill('Billet de 1 000 manquant');
+    await p.getByTestId('close-confirm').click();
+    await p.getByTestId('close-result').waitFor();
+    const res = N(await p.getByTestId('close-result').innerText());
+    ok(res.includes('Ventes encaissées') && res.includes('38 000 Ar') && N(await p.getByTestId('result-expected').innerText()) === '32 000 Ar' && res.includes('31 000 Ar') && N(await p.getByTestId('result-gap').innerText()) === '−1 000 Ar (manque)' && res.includes('Billet de 1 000 manquant'), 'après la clôture : ventes encaissées, solde attendu 32 000, compté 31 000, écart −1 000 (manque), remarque');
+    const msg = N(await p.getByTestId('wa-text').innerText());
+    ok(msg.includes('Ventes encaissées : 38 000 Ar') && msg.includes('Solde attendu en caisse : 32 000 Ar') && msg.includes('Argent compté (remis à l’Administrateur) : 31 000 Ar') && msg.includes('Écart : −1 000 Ar (manque)') && msg.includes('Remarque : Billet de 1 000 manquant') && msg.includes('comptage précédent) : 30 000 Ar'), 'message WhatsApp : caisse complète, remarque, premier comptage signalé');
+    ok(msg.includes('Horaires') && msg.includes('Ouverture de la caisse : 07:12 · Miora Gérante (connexion)') && msg.includes('Première vente : 09:40 · Vola (T-186-1)') && msg.includes('Dernière vente : 20:15 · Hery (T-186-3)') && /Clôture : \d\d:\d\d( le \d\d\/\d\d)? · Miora Gérante/.test(msg), `message WhatsApp : horaires (ouverture 07:12 par Miora, pas la connexion de 06:40 à la maison ; 1re et dernière vente ; clôture) avec les noms — ${msg.slice(msg.indexOf('Horaires')).replace(/\n/g, ' | ')}`);
+    await shot(p, '186-gerante-cloture-whatsapp-ordinateur');
+    await p.getByTestId('wa-text').locator('div', { hasText: /^\*?Horaires/ }).last().scrollIntoViewIfNeeded().catch(() => {});
+    await p.getByTestId('wa-text').locator('div').last().scrollIntoViewIfNeeded();
+    await shot(p, '186-gerante-whatsapp-caisse-horaires-ordinateur');
+    await p.keyboard.press('Escape');
+    await p.getByTestId('send-report').waitFor({ state: 'detached', timeout: 5000 }).catch(() => {});
+    ok(N(await p.getByTestId('theoretical').innerText()) === '32 000 Ar' && N(await p.getByTestId('gap').innerText()) === '−1 000 Ar', 'caisse clôturée : la Gérante voit maintenant le solde attendu et l’écart');
+    await A.ctx.close();
+
+    // Gérante sur le téléphone : caisse du lendemain juste (aucun écart, pas de remarque demandée)
+    A = await open({ width: 390, height: 844 }); p = A.p;
+    await p.goto(URL_);
+    await loginAs('miora.gerante', PW);
+    await p.getByRole('heading', { name: 'Bonjour Miora' }).waitFor();
+    await p.goto(URL_ + '#/caisse-du-jour?jour=' + D2);
+    await p.getByTestId('cash-table').waitFor();
+    ok(await p.getByTestId('ct-expected-hidden').isVisible() && await p.getByTestId('theoretical').count() === 0, 'téléphone, caisse ouverte : solde attendu masqué');
+    await p.getByLabel('Argent compté dans la caisse (Ar)').fill('30000');
+    await p.getByTestId('blind-help').scrollIntoViewIfNeeded();
+    await shot(p, '186-gerante-comptage-telephone');
+    await p.getByTestId('close-start').click();
+    await p.getByTestId('blind-nogap').waitFor();
+    ok(await p.getByTestId('close-confirm').isEnabled(), 'téléphone : compte juste, confirmation directe (remarque facultative)');
+    await shot(p, '186-gerante-confirmation-telephone');
+    await p.getByTestId('close-confirm').click();
+    await p.getByTestId('close-result').waitFor();
+    ok(N(await p.getByTestId('result-gap').innerText()) === '0 Ar (aucun écart)', 'téléphone : écart 0 affiché après la clôture');
+    await shot(p, '186-gerante-resultat-telephone');
+    const m2 = N(await p.getByTestId('wa-text').innerText());
+    ok(m2.includes('Écart : 0 Ar (aucun écart)') && m2.includes('Remarque : aucune') && m2.includes('Solde attendu en caisse : 30 000 Ar') && m2.includes('Ouverture de la caisse : 08:05 · Miora Gérante (connexion)'), 'message du jour juste : écart 0 et remarque toujours présents, horaires');
+    await p.getByTestId('wa-text').scrollIntoViewIfNeeded();
+    await shot(p, '186-gerante-whatsapp-telephone');
+    await p.getByTestId('wa-text').locator('div').last().scrollIntoViewIfNeeded();
+    await shot(p, '186-gerante-whatsapp-caisse-horaires-telephone');
+    await A.ctx.close();
+
+    // Administrateur : solde attendu et horaires dans la Caisse du jour
+    A = await open(); p = A.p;
+    await p.goto(URL_);
+    await loginAs('patron', 'Nouveau2026');
+    await p.getByRole('heading', { name: 'Bonjour Rado' }).waitFor();
+    await p.goto(URL_ + '#/caisse-du-jour?jour=' + D);
+    await p.getByTestId('cash-hours').waitFor();
+    const hrs = N(await p.getByTestId('cash-hours').innerText());
+    ok(hrs.includes('07:12 · Miora Gérante (connexion)') && hrs.includes('09:40 · Vola (T-186-1)') && hrs.includes('20:15 · Hery (T-186-3)') && hrs.includes('Miora Gérante'), 'Administrateur : horaires dans la Caisse du jour (ouverture, 1re et dernière vente, clôture, noms)');
+    await p.getByTestId('cash-hours').scrollIntoViewIfNeeded();
+    await shot(p, '186-admin-horaires-ordinateur');
+    // Administrateur sur un jour ouvert : solde attendu et écart en direct, comme avant
+    await p.evaluate(async (d) => { await window.__resto1.save('sales', { id: 'x186-6', kind: 'sale', number: 'T-186-6', date: d, at: d + 'T08:00:00.000Z', lines: [], total: 5000, sellerName: 'Vola', payState: 'paid', paidDate: d, paidAt: d + 'T08:00:00.000Z' }); }, '2031-04-10');
+    await p.goto(URL_ + '#/caisse-du-jour?jour=2031-04-10');
+    await p.getByTestId('theoretical').waitFor();
+    await p.getByLabel('Argent compté dans la caisse (Ar)').fill('4000');
+    ok(N(await p.getByTestId('theoretical').innerText()) === '5 000 Ar' && N(await text(p)).includes('Manque'), 'Administrateur, caisse ouverte : solde attendu et écart en direct');
+    // Remise en état : comptes de test désactivés, ventes annulées par contre-écriture
+    await p.evaluate(async () => { const R = window.__resto1; const now = new Date().toISOString();
+      for (const id of ['1', '2', '3', '4', '5'].map((x) => 's186-' + x)) { const s = R.get('sales', id); if (s?.number?.startsWith('T-186')) await R.save('sales', { id: 'annul-186-' + id, kind: 'cancel', number: s.number, date: s.date, at: now, lines: s.lines.map((l) => ({ ...l, qty: -l.qty, total: -l.total })), total: -s.total, cancelOf: s.id, reason: 'test' }); }
+      await R.save('users', { id: 'u186-ger', active: false }); });
     await A.ctx.close();
   }
 } catch (e) {
