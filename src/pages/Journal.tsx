@@ -7,7 +7,6 @@ import { frDateTime, ymd } from '../lib/format';
 import { toCsv } from '../lib/csv';
 import { perm } from '../lib/permissions';
 import { reviewAudit, useCan } from '../lib/auth';
-import { blindDetail } from '../lib/cash';
 import { Icon } from '../ui/icons';
 import { Badge, Notice, download, Select, TextInput, toast } from '../ui/kit';
 
@@ -47,14 +46,11 @@ export function JournalPage() {
   const full = can('audit.all');
   const today = ymd();
   const whoIds = useMemo(() => idsOf(users.find((u) => u.id === who)), [users, who]);
-  // 1.8.6 : comptage à l'aveugle, sans le droit « voir le solde attendu » les clôtures sont notées sans théorique ni écart.
-  const blind = !can('cash.expected');
   const auditRows = useMemo(() => audit
-    .map((a) => (blind && /^cash\.(close|fix)$/.test(a.action) ? { ...a, details: blindDetail(a.details) } : a))
     .filter((a) => full || (ymd(new Date(a.at)) === today && isDayCashAction(a.action)))
     .filter((a) => (!who || whoIds.includes(a.userId ?? '')) && inRange(a.at, from, to) && (!level || a.level === level) && (!review || (a as any).review === review))
     .filter((a) => !q || (a.details + ' ' + (AUDIT_LABELS[a.action] ?? a.action)).toLowerCase().includes(q.toLowerCase()))
-    .sort((a, b) => b.at.localeCompare(a.at)), [audit, who, whoIds, from, to, q, level, review, full, today, blind]);
+    .sort((a, b) => b.at.localeCompare(a.at)), [audit, who, whoIds, from, to, q, level, review, full, today]);
   const loginRows = useMemo(() => logins
     .filter((l) => (!who || whoIds.includes(l.userId ?? '')) && inRange(l.at, from, to))
     .filter((l) => !q || (l.username + ' ' + (l.reason ?? '') + ' ' + (l.deviceName ?? '')).toLowerCase().includes(q.toLowerCase()))

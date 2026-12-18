@@ -7,7 +7,6 @@ import { toCsv } from '../lib/csv';
 import { addDays, mondayOf } from '../lib/period';
 import { perm } from '../lib/permissions';
 import { payoutReceiptDoc, summaryDoc } from '../lib/print';
-import { blindDetail, noteRecount, recountsOf } from '../lib/cash';
 import { dayHours, hoursLines } from '../lib/dayHours';
 import type { LoginLog, User } from '../lib/auth';
 import { addContribution, addPayout, cancelContribution, cancelPayout, cashDetail, cashLines, cashViewOf, type Contribution, type ContributionInput, closeDay, type CashDetailKind, daySummary, openingOf, reopenDay, noteOpeningReset, fixCarriedOpenings, setOpening, weekDays, weekReconcile, weekSummary, type WeekDay, lockBlocker, movePayoutWeek, payWeek, relockWeek, reopenWeek, weekPayState, type Closing, type Payout, type PayoutInput, defaultPayWeek, fixLegacyPayoutWeeks, unpaidWeeks, weekFinished, type CashData } from '../lib/cash';
@@ -57,14 +56,13 @@ export function DayCashPage() {
   const [editOpening, setEditOpening] = useState(false);
   const [print, setPrint] = useState(false);
   const open = s.status === 'open';
-  // 1.8.6 : comptage à l'aveugle. Sans le droit « voir le solde attendu » (Gérante…), ni solde attendu ni écart tant que la caisse est ouverte.
-  const seeExpected = can('cash.expected');
-  const blind = open && !seeExpected;
-  const gap = counted != null && !blind ? counted - s.theoretical : null;
+  const gap = counted != null ? counted - s.theoretical : null;
+  // 1.8.6 : horaires du jour (ouverture, première et dernière vente, clôture), pour l'administration.
+  const seeHours = can('audit.all');
   const logins = useTable<LoginLog>('logins');
   const users = useTable<User>('users');
   const devices = useTable<{ id: string; code?: string; createdAt: string; updatedAt: string }>('devices');
-  const hours = useMemo(() => (seeExpected ? hoursLines(dayHours(date, { ...d, logins, users, devices }), date) : []), [seeExpected, date, d.sales, d.expenses, d.payouts, d.closings, d.contributions, logins, users, devices]);
+  const hours = useMemo(() => (seeHours ? hoursLines(dayHours(date, { ...d, logins, users, devices }), date) : []), [seeHours, date, d.sales, d.expenses, d.payouts, d.closings, d.contributions, logins, users, devices]);
   const cur = c.currency;
   const [detail, setDetail] = useState<CashDetailKind | null>(null);
   const view = cashViewOf(can, useCurrentUser());
@@ -78,7 +76,7 @@ export function DayCashPage() {
   // Bénéfice du jour (provisoire), pour les rôles qui ont le droit de le voir (Administrateur, Gérante).
   const profit = useMemo(() => (can('finance.dayProfit') ? buildReport({ from: date, to: date }, d).result : null), [date, d.sales, d.expenses, d.payouts, d.closings, d.contributions, can('finance.dayProfit')]);
   const doc = () => summaryDoc(c, 'CAISSE DU JOUR', frDate(date + 'T12:00:00') + (open ? ' (non clôturée)' : ' - CLÔTURÉE'), [
-    { title: 'Mouvements', rows: [...rows.map(([l, v]) => [l, signed(v, cur)] as [string, string]), ...(blind ? [] : [['SOLDE THÉORIQUE', money(s.theoretical, cur)] as [string, string]])] },
+    { title: 'Mouvements', rows: [...rows.map(([l, v]) => [l, signed(v, cur)] as [string, string]), ['SOLDE THÉORIQUE', money(s.theoretical, cur)]] },
     ...(s.counted != null ? [{ title: 'Clôture', rows: [['Argent compté', money(s.counted, cur)], ['Écart', signed(s.gap ?? 0, cur)], ...(cl?.note ? [['Remarque', cl.note]] : []), ['Clôturée par', cl?.closedByName ?? '']] as [string, string][] }] : []),
   ]);
 
@@ -114,9 +112,8 @@ export function DayCashPage() {
               </div>
             ))}
             {s.opening === 0 && open && can(perm('cash', 'add')) && <button type="button" className="link inline small ct-edit" data-testid="opening-change" onClick={() => setEditOpening(true)}>+ Monnaie laissée en caisse ce matin (facultatif)</button>}
-            {blind ? <div className="ct-row ct-total ct-static" data-testid="ct-expected-hidden" title="Comptez d’abord l’argent : le solde attendu et l’écart s’affichent après la clôture."><span>Solde attendu en caisse</span><strong className="small muted">affiché après la clôture</strong></div>
-            : <button type="button" className="ct-row ct-total ct-click" data-testid="ct-theoretical" onClick={() => setDetail('theoretical')} aria-label="Solde théorique : voir le calcul"><span>Solde théorique</span><strong className="num"><span data-testid="theoretical">{money(s.theoretical, cur)}</span><span className="ct-go" aria-hidden="true">›</span></strong></button>}
-            {profit != null && !blind && <div className="ct-row ct-profit" data-testid="ct-day-profit" title="Ventes encaissées et recettes, moins les charges du jour et la part des charges de la semaine et du mois : provisoire jusqu’à la fin de la période."><span>Bénéfice du jour (provisoire)<span className="small muted"> · hors caisse, pour information</span></span><strong className={`num ${profit < 0 ? 'neg' : ''}`}>{money(profit, cur)}</strong></div>}
+            <button type="button" className="ct-row ct-total ct-click" data-testid="ct-theoretical" onClick={() => setDetail('theoretical')} aria-label="Solde théorique : voir le calcul"><span>Solde théorique</span><strong className="num"><span data-testid="theoretical">{money(s.theoretical, cur)}</span><span className="ct-go" aria-hidden="true">›</span></strong></button>
+            {profit != null && <div className="ct-row ct-profit" data-testid="ct-day-profit" title="Ventes encaissées et recettes, moins les charges du jour et la part des charges de la semaine et du mois : provisoire jusqu’à la fin de la période."><span>Bénéfice du jour (provisoire)<span className="small muted"> · hors caisse, pour information</span></span><strong className={`num ${profit < 0 ? 'neg' : ''}`}>{money(profit, cur)}</strong></div>}
             {s.counted != null && <>
               <div className="ct-row"><span>Argent compté</span><strong className="num">{money(s.counted, cur)}</strong></div>
               <div className={`ct-row ${s.gap ? 'ct-bad' : 'ct-ok'}`}><span>Écart</span><strong className="num" data-testid="gap">{signed(s.gap ?? 0, cur)}</strong></div>
@@ -132,16 +129,15 @@ export function DayCashPage() {
         </Card>
         {open && can(perm('cash', 'validate')) && (
           <Card title="Compter et clôturer" icon="check">
-            {blind && <Notice kind="info"><span data-testid="blind-help"><strong>Comptez l’argent sans regarder le logiciel.</strong> Saisissez ce que vous avez compté, puis confirmez : le solde attendu et l’écart s’affichent juste après la clôture.</span></Notice>}
             <p className="small muted">En fin de journée, comptez les billets et pièces de la caisse et saisissez le total. <strong>Après la clôture, tout l’argent compté est remis à l’Administrateur</strong> (il le retrouve dans Versements) : la caisse repart de 0 Ar le lendemain. Après la clôture, plus aucune vente, dépense ou versement ne peut être ajouté à ce jour sans réouverture.</p>
             <MoneyField label="Argent compté dans la caisse (Ar)" value={counted} onChange={setCounted} placeholder="Ex. : 125 000" />
             {gap != null && <div className={`cart-change ${gap ? 'is-bad' : ''}`}><span>{gap === 0 ? 'Aucun écart' : gap > 0 ? 'Excédent' : 'Manque'}</span><strong>{signed(gap, cur)}</strong></div>}
-            {!blind && <TextInput label={gap ? 'Remarque (obligatoire en cas d’écart)' : 'Remarque (facultatif)'} value={note} onChange={(e) => setNote(e.target.value)} />}
-            <div className="row-end"><button className="btn btn-primary" data-testid="close-start" disabled={counted == null} onClick={() => setConfirm(true)}>{blind ? 'Valider le comptage' : `Clôturer la caisse du ${frDate(date + 'T12:00:00')}`}</button></div>
+            <TextInput label={gap ? 'Remarque (obligatoire en cas d’écart)' : 'Remarque (facultatif)'} value={note} onChange={(e) => setNote(e.target.value)} />
+            <div className="row-end"><button className="btn btn-primary" disabled={counted == null} onClick={() => setConfirm(true)}>Clôturer la caisse du {frDate(date + 'T12:00:00')}</button></div>
           </Card>
         )}
       </div>
-      {seeExpected && (
+      {seeHours && (
         <Card title="Horaires" icon="clock">
           <dl className="dl" data-testid="cash-hours">{hours.map((h) => <div key={h.key} data-testid={`hours-${h.key}`}><dt>{h.label}</dt><dd>{h.value}</dd></div>)}</dl>
           <p className="small muted">Ouverture : première connexion sur un appareil du restaurant ou première opération de caisse du jour (la plus tôt). Ventes : heure de la commande.</p>
@@ -149,12 +145,12 @@ export function DayCashPage() {
       )}
       {cl?.history?.length ? (
         <Card title="Historique de cette caisse">
-          <div className="list">{cl.history.slice().reverse().map((h, i) => <div key={i} className="list-item static"><div className="li-main"><div className="li-title">{{ close: 'Clôture', reopen: 'Réouverture', opening: 'Monnaie laissée en caisse', fix: 'Correction automatique', recount: 'Recomptage' }[h.action]}</div><div className="li-sub">{frDateTime(h.at)} · {h.byName} · {blind && (h.action === 'close' || h.action === 'fix') ? blindDetail(h.detail) : h.detail}</div></div>{h.action === 'close' && !open && i === cl.history!.length - 1 - cl.history!.map((x) => x.action).lastIndexOf('close') && <button type="button" className="btn btn-ghost btn-sm" data-testid="wa-resend-history" onClick={() => setSendFor({ date, just: false })}><Icon name="send" /> Renvoyer sur WhatsApp</button>}</div>)}</div>
+          <div className="list">{cl.history.slice().reverse().map((h, i) => <div key={i} className="list-item static"><div className="li-main"><div className="li-title">{{ close: 'Clôture', reopen: 'Réouverture', opening: 'Monnaie laissée en caisse', fix: 'Correction automatique' }[h.action]}</div><div className="li-sub">{frDateTime(h.at)} · {h.byName} · {h.detail}</div></div>{h.action === 'close' && !open && i === cl.history!.length - 1 - cl.history!.map((x) => x.action).lastIndexOf('close') && <button type="button" className="btn btn-ghost btn-sm" data-testid="wa-resend-history" onClick={() => setSendFor({ date, just: false })}><Icon name="send" /> Renvoyer sur WhatsApp</button>}</div>)}</div>
         </Card>
       ) : null}
       {contributing && <ContributionForm date={date} names={[...new Set((d.contributions ?? []).map((x) => x.givenBy))]} onClose={() => setContributing(false)} />}
       {detail && <CashDetailSheet detail={cashDetail(detail, date, d, s, view)} date={date} sales={d.sales} onClose={() => setDetail(null)} />}
-      {confirm && <CloseSheet date={date} counted={counted!} note={note} s={s} blind={blind} onClose={() => setConfirm(false)} onDone={() => { setConfirm(false); setCounted(null); setNote(''); setSendFor({ date, just: true }); }} />}
+      {confirm && <CloseSheet date={date} counted={counted!} note={note} s={s} onClose={() => setConfirm(false)} onDone={() => { setConfirm(false); setCounted(null); setNote(''); setSendFor({ date, just: true }); }} />}
       {sendFor && <SendReportSheet date={sendFor.date} data={d} justClosed={sendFor.just} onClose={() => setSendFor(null)} />}
       {reopen && <ReopenSheet date={date} onClose={() => setReopen(false)} />}
       {editOpening && <OpeningSheet date={date} current={s.opening} onClose={() => setEditOpening(false)} />}
@@ -163,19 +159,14 @@ export function DayCashPage() {
   );
 }
 
-function CloseSheet({ date, counted, note: note0, s, blind, onClose, onDone }: { date: string; counted: number; note: string; s: ReturnType<typeof daySummary>; blind?: boolean; onClose: () => void; onDone: () => void }) {
+function CloseSheet({ date, counted, note, s, onClose, onDone }: { date: string; counted: number; note: string; s: ReturnType<typeof daySummary>; onClose: () => void; onDone: () => void }) {
   const c = useCompany();
   const a = useAction();
   const gap = counted - s.theoretical;
   const [ack, setAck] = useState(false);
-  const [note, setNote] = useState(note0);
   const n = s.unpaid.length;
-  // Comptage à l'aveugle (1.8.6) : on dit seulement s'il y a un écart (jamais son montant ni le solde attendu) et on demande la remarque.
-  // Revenir en arrière pour recompter après l'annonce d'un écart est noté (historique de la caisse, journal, rapport du jour).
-  const back = () => { if (blind && gap !== 0) noteRecount(date, counted).catch(() => {}); onClose(); };
-  const needNote = gap !== 0 && note.trim().length < 3;
   return (
-    <Sheet title={`Clôturer la caisse du ${frDate(date + 'T12:00:00')}`} onClose={back}>
+    <Sheet title={`Clôturer la caisse du ${frDate(date + 'T12:00:00')}`} onClose={onClose}>
       <div className="close-day" data-testid="close-date"><span className="small muted">Jour de caisse clôturé (date des mouvements)</span><strong>{frDate(date + 'T12:00:00')}</strong>
         {date !== ymd() && <span className="small">Clôture faite aujourd’hui ({frDate(ymd() + 'T12:00:00')}) pour les mouvements du {frDate(date + 'T12:00:00')} : elle alimente le compte du {frDate(date + 'T12:00:00')}.</span>}</div>
       {n > 0 && (
@@ -187,19 +178,15 @@ function CloseSheet({ date, counted, note: note0, s, blind, onClose, onDone }: {
       )}
       <dl className="dl">
         <div><dt>Jour</dt><dd>{frDate(date + 'T12:00:00')}</dd></div>
-        {!blind && <div><dt>Solde théorique</dt><dd>{money(s.theoretical, c.currency)}</dd></div>}
-        <div><dt>Argent compté</dt><dd data-testid="close-counted">{money(counted, c.currency)}</dd></div>
-        {!blind && <div><dt>Écart</dt><dd>{signed(gap, c.currency)}</dd></div>}
+        <div><dt>Solde théorique</dt><dd>{money(s.theoretical, c.currency)}</dd></div>
+        <div><dt>Argent compté</dt><dd>{money(counted, c.currency)}</dd></div>
+        <div><dt>Écart</dt><dd>{signed(gap, c.currency)}</dd></div>
       </dl>
-      {blind && (gap !== 0
-        ? <div className="stack-s" data-testid="blind-gap"><Notice kind="warn"><span><strong>L’argent compté ne correspond pas au solde attendu.</strong> Expliquez l’écart dans la remarque (obligatoire) avant de valider. Le montant de l’écart s’affiche après la clôture. Si vous revenez en arrière pour recompter, ce premier comptage reste noté.</span></Notice>
-            <TextInput label="Remarque (obligatoire en cas d’écart)" value={note} onChange={(e) => setNote(e.target.value)} autoFocus placeholder="Ex. : erreur de monnaie, billet manquant" data-testid="blind-note" /></div>
-        : <div className="stack-s"><p className="small muted" data-testid="blind-nogap">Vérifiez l’argent compté, puis confirmez la clôture.</p><TextInput label="Remarque (facultatif)" value={note} onChange={(e) => setNote(e.target.value)} /></div>)}
       {a.error && <div className="field-error" role="alert">{a.error}</div>}
       <div className="row-end">
-        <button className="btn btn-ghost" onClick={back}>{blind && gap !== 0 ? 'Recompter' : 'Retour'}</button>
+        <button className="btn btn-ghost" onClick={onClose}>Retour</button>
         {n > 0 && <a className="btn btn-ghost" href={`#/ventes?statut=non-payees&jour=${date}`}>Voir les ventes non payées</a>}
-        <button className="btn btn-primary" data-testid="close-confirm" disabled={a.busy || (n > 0 && !ack) || (!!blind && needNote)} onClick={() => a.run(async () => { await closeDay(date, counted, note, s, ack); toast('Caisse clôturée'); onDone(); })}>Confirmer la clôture</button>
+        <button className="btn btn-primary" disabled={a.busy || (n > 0 && !ack)} onClick={() => a.run(async () => { await closeDay(date, counted, note, s, ack); toast('Caisse clôturée'); onDone(); })}>Confirmer la clôture</button>
       </div>
     </Sheet>
   );

@@ -5,11 +5,9 @@ export interface Release { version: string; date: string; items: string[] }
 export const CHANGELOG: Release[] = [
   {
     version: '1.8.6', date: '2026-12-18', items: [
-      'Clôture à l’aveugle : la Gérante (et toute personne qui clôture sans être administrateur) ne voit plus le solde attendu, ni l’écart calculé en direct, ni le bénéfice du jour tant que la caisse du jour est ouverte. Elle compte l’argent, saisit le total et confirme ; s’il y a un écart, la remarque est demandée avant la validation (sans montant). Juste après la clôture s’affichent : ventes encaissées, solde attendu, argent compté et écart (excédent ou manque).',
-      'Si elle revient en arrière pour recompter après l’annonce d’un écart, le premier comptage reste noté (historique de la caisse, journal, rapport du jour).',
-      'Les administrateurs voient tout comme avant. C’est le droit « Voir le solde attendu… » (Utilisateurs › Rôles), donné une seule fois à l’Administrateur et aux rôles qui voient les versements.',
-      'Rapport journalier WhatsApp et PDF : la caisse montre toujours, même sans écart, les ventes encaissées, le solde attendu, l’argent compté, l’écart avec son signe (excédent ou manque) et la remarque.',
-      'Nouvelle partie « Horaires » dans le rapport journalier et dans la Caisse du jour (administrateurs) : ouverture de la caisse (première connexion sur un appareil du restaurant ou première opération de caisse), première vente, dernière vente et clôture, avec les noms. Calculée aussi pour les anciens jours, à partir des données déjà enregistrées, sans rien modifier.',
+      'Rapport journalier WhatsApp et PDF : la partie Caisse montre toujours, même sans écart, les ventes encaissées, le solde théorique, l’argent compté, l’écart avec son signe (excédent ou manque) et la remarque.',
+      'Nouvelle partie « Horaires » dans le rapport journalier et dans la Caisse du jour (administration) : ouverture de la caisse (première connexion sur un appareil du restaurant ou première opération de caisse), première vente, dernière vente et clôture, avec les noms. Calculée aussi pour les anciens jours, à partir des données déjà enregistrées, sans rien modifier.',
+      'Juste après la clôture, la fenêtre d’envoi au patron rappelle les ventes encaissées, le solde théorique, l’argent compté, l’écart et la remarque.',
       'Avant chaque mise à jour, une copie complète des données est gardée sur l’appareil (Sauvegardes › « Avant la mise à jour … »).',
     ],
   },

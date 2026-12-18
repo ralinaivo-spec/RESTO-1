@@ -1,7 +1,7 @@
 // Rapport du jour envoyé au patron après la clôture de caisse (comme le « Récapitulatif du soir » de TSENA-1).
 // Les montants viennent des mêmes calculs que la Caisse du jour (daySummary) et les Rapports (buildReport).
 // WhatsApp n'autorise pas l'envoi automatique : on ouvre WhatsApp avec le message déjà rédigé, il reste à appuyer sur Envoyer.
-import { daySummary, recountsOf, FULL_VIEW, type CashData, type CashView, type Closing } from './cash';
+import { daySummary, FULL_VIEW, type CashData, type CashView, type Closing } from './cash';
 import { scopeExpenses, splitByAuthor, type Expense } from './expenses';
 import { groupDigits } from './format';
 import { buildReport, type ReportData } from './reports';
@@ -39,8 +39,6 @@ export interface DayReportOptions {
   isAdminEntry?: (e: Pick<Expense, 'byId' | 'byName'>) => boolean;
   /** Connexions, comptes et appareils pour la partie « Horaires » (1.8.6). */
   hours?: Pick<HoursData, 'logins' | 'users' | 'devices'>;
-  /** La personne voit le solde attendu avant la clôture (administration). Sinon, il n'apparaît qu'une fois la caisse clôturée. */
-  seeExpected?: boolean;
 }
 const num = (n: number) => sp(groupDigits(n));
 /** Ligne d'achat : libellé (catégorie) · quantité × prix. */
@@ -54,7 +52,7 @@ export const expenseLabel = (e: Expense, cur = 'Ar') => {
 /**
  * Rapport journalier (1.8.2) envoyé par la Gérante après la clôture : ventes (tickets, plats vendus, 10 plats),
  * ses propres achats et dépenses en détail, et l'argent remis à l'Administrateur. Pas de bénéfice.
- * 1.8.6 : la caisse montre toujours, même sans écart, les ventes encaissées, le solde attendu, l'argent compté, l'écart signé
+ * 1.8.6 : la caisse montre toujours, même sans écart, les ventes encaissées, le solde théorique, l'argent compté, l'écart signé
  * (excédent ou manque) et la remarque ; plus une partie « Horaires » (ouverture, première et dernière vente, clôture).
  */
 export function buildDayReport(date: string, d: ReportData & CashData, companyName: string, cur = 'Ar', o: DayReportOptions = {}): DayReport {
@@ -93,11 +91,10 @@ export function buildDayReport(date: string, d: ReportData & CashData, companyNa
     ] }] : []),
     { title: 'Caisse', lines: [
       { label: 'Ventes encaissées', value: ar(s.sales, cur) },
-      { label: 'Solde attendu en caisse', value: closed || (o.seeExpected ?? true) ? ar(s.theoretical, cur) : 'affiché après la clôture' },
+      { label: 'Solde théorique', value: ar(s.theoretical, cur) },
       { label: 'Argent compté (remis à l’Administrateur)', value: s.counted != null ? ar(s.counted, cur) : 'pas encore compté', bold: true },
       { label: 'Écart', value: s.counted != null ? gapText(gap, cur) : '—', bold: s.counted != null && gap !== 0 },
       { label: 'Remarque', value: cl?.note?.trim() || (s.counted != null ? 'aucune' : '—') },
-      ...(recountsOf(cl).length ? [{ label: `Recomptage${recountsOf(cl).length > 1 ? 's' : ''} après l’annonce d’un écart (comptage${recountsOf(cl).length > 1 ? 's' : ''} précédent${recountsOf(cl).length > 1 ? 's' : ''})`, value: recountsOf(cl).join(' ; ') }] : []),
     ] },
     { title: 'Horaires', lines: hoursLines(dayHours(date, { ...d, ...(o.hours ?? {}) }), date).map((l) => ({ label: l.label, value: l.value })) },
   ];

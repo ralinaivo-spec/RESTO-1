@@ -50,8 +50,7 @@ export function SendReportSheet({ date, data, justClosed, onClose }: { date: str
   const view = cashViewOf(can, useCurrentUser());
   const isAdminEntry = useAdminEntry();
   const logins = useTable<LoginLog>('logins'); const users = useTable<User>('users'); const devices = useTable<{ id: string; code?: string; createdAt: string; updatedAt: string }>('devices');
-  const seeExpected = can('cash.expected');
-  const r = useMemo(() => buildDayReport(date, data, c.name, c.currency, { view, isAdminEntry, seeExpected, hours: { logins, users, devices } }), [date, data, c.name, c.currency, view.monthly, view.payouts, view.contributions, view.all, view.meId, isAdminEntry, seeExpected, logins, users, devices]);
+  const r = useMemo(() => buildDayReport(date, data, c.name, c.currency, { view, isAdminEntry, hours: { logins, users, devices } }), [date, data, c.name, c.currency, view.monthly, view.payouts, view.contributions, view.all, view.meId, isAdminEntry, logins, users, devices]);
   const s = useMemo(() => daySummary(date, data), [date, data]);
   const closeNote = data.closings.find((x) => x.date === date)?.note?.trim();
   const text = dayReportText(r, c.currency);
@@ -84,7 +83,7 @@ export function SendReportSheet({ date, data, justClosed, onClose }: { date: str
         {justClosed && s.counted != null && (
           <dl className="dl close-result" data-testid="close-result">
             <div><dt>Ventes encaissées</dt><dd>{money(s.sales, c.currency)}</dd></div>
-            <div><dt>Solde attendu en caisse</dt><dd data-testid="result-expected">{money(s.theoretical, c.currency)}</dd></div>
+            <div><dt>Solde théorique</dt><dd data-testid="result-expected">{money(s.theoretical, c.currency)}</dd></div>
             <div><dt>Argent compté</dt><dd>{money(s.counted, c.currency)}</dd></div>
             <div className={s.gap ? 'is-bad' : 'is-ok'}><dt>Écart</dt><dd data-testid="result-gap"><strong>{gapText(s.gap ?? 0, c.currency)}</strong></dd></div>
             <div><dt>Remarque</dt><dd>{closeNote || 'aucune'}</dd></div>

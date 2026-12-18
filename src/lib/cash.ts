@@ -14,7 +14,7 @@ export interface Closing extends BaseRecord {
   date: string; status: 'open' | 'closed'; opening?: number; counted?: number; theoretical?: number; gap?: number; note?: string;
   closedAt?: string; closedByName?: string;
   unpaidAtClose?: { id: string; number: string; total: number }[];   // commandes non payées au moment de la clôture
-  history?: { at: string; byName?: string; action: 'close' | 'reopen' | 'opening' | 'fix' | 'recount'; detail: string }[];
+  history?: { at: string; byName?: string; action: 'close' | 'reopen' | 'opening' | 'fix'; detail: string }[];
 }
 export interface Payout extends BaseRecord {
   date: string; time: string; at: string; amount: number; receivedBy: string; note: string; byId?: string; byName?: string;
@@ -178,7 +178,7 @@ export function weekSummary(anyDate: string, d: CashData): WeekSummary {
 const need = (p: string, what: string) => { if (!can(currentUser(), p)) throw new Error(`Vous n'avez pas le droit de ${what}.`); };
 const fr = (d: string) => d.split('-').reverse().join('/');
 const ar = (n: number) => `${groupDigits(n)} Ar`;
-const hist = (c: Closing | undefined, action: 'close' | 'reopen' | 'opening' | 'fix' | 'recount', detail: string) =>
+const hist = (c: Closing | undefined, action: 'close' | 'reopen' | 'opening' | 'fix', detail: string) =>
   [...(c?.history ?? []), { at: nowIso(), byName: currentUser()?.fullName, action, detail }];
 
 export async function setOpening(date: string, amount: number) {
@@ -210,26 +210,6 @@ export async function closeDay(date: string, counted: number, note: string, summ
   await audit('cash.close', `Clôture de la caisse du ${fr(date)} : compté ${ar(counted)}, théorique ${ar(summary.theoretical)}, écart ${ar(gap)}${unpaidTxt(unpaid)}`, gap || unpaid.length ? 'high' : 'medium');
   await lockIfPaid(mondayOf(date)).catch(() => {});
 }
-
-/**
- * Comptage à l'aveugle (1.8.6) : la personne qui clôture sans voir le solde attendu apprend qu'il y a un écart (sans son montant)
- * et revient en arrière pour recompter. Le premier comptage reste noté (historique de la caisse, journal, rapport du jour).
- */
-export async function noteRecount(date: string, counted: number) {
-  need(perm('cash', 'validate'), 'clôturer la caisse');
-  const c = get<Closing>('closings', closingId(date));
-  if (c?.status === 'closed') return;
-  await save('closings', { id: closingId(date), date, status: 'open', history: hist(c, 'recount', `Comptage de ${ar(counted)} repris après l’annonce d’un écart`) } as Partial<Closing>);
-  await audit('cash.recount', `Caisse du ${fr(date)} : comptage de ${ar(counted)} repris après l’annonce d’un écart (recomptage)`, 'high');
-}
-/** Recomptages de la clôture en vigueur (depuis la dernière réouverture). */
-export function recountsOf(c?: Closing): string[] {
-  const h = c?.history ?? [];
-  const from = h.map((x) => x.action).lastIndexOf('reopen') + 1;
-  return h.slice(from).filter((x) => x.action === 'recount').map((x) => x.detail.match(/de (.+? Ar)/)?.[1] ?? x.detail);
-}
-/** Détail d'une clôture sans le solde théorique ni l'écart (personne qui compte à l'aveugle, caisse rouverte). */
-export const blindDetail = (detail: string) => detail.replace(/\s*·\s*(théorique|écart) [^·]*?(?=\s*·|$)/g, '').replace(/,\s*(théorique|écart) [^,·]*/g, '');
 
 const unpaidTxt = (l: Sale[]) => (l.length ? ` · ${l.length} vente(s) non payée(s) : ${l.map((x) => x.number).join(', ')} (${ar(l.reduce((a, x) => a + x.total, 0))})` : '');
 
