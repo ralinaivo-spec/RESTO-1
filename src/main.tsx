@@ -35,6 +35,8 @@ async function boot() {
       await setMeta('deviceName', guessDeviceName());
     }
     stage('préparation');
+    // 1.8.6 : copie de sécurité des données sur l'appareil avant la mise à jour (une fois par version).
+    await (await import('./lib/backup')).preUpdateCopy(__APP_VERSION__).catch(() => {});
     await seedRoles();
     await (await import('./lib/userMerge')).mergeDuplicateUsers().catch(() => {});
     await (await import('./lib/expenses')).seedCategories();

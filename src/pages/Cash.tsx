@@ -7,6 +7,8 @@ import { toCsv } from '../lib/csv';
 import { addDays, mondayOf } from '../lib/period';
 import { perm } from '../lib/permissions';
 import { payoutReceiptDoc, summaryDoc } from '../lib/print';
+import { dayHours, hoursLines } from '../lib/dayHours';
+import type { LoginLog, User } from '../lib/auth';
 import { addContribution, addPayout, cancelContribution, cancelPayout, cashDetail, cashLines, cashViewOf, type Contribution, type ContributionInput, closeDay, type CashDetailKind, daySummary, openingOf, reopenDay, noteOpeningReset, fixCarriedOpenings, setOpening, weekDays, weekReconcile, weekSummary, type WeekDay, lockBlocker, movePayoutWeek, payWeek, relockWeek, reopenWeek, weekPayState, type Closing, type Payout, type PayoutInput, defaultPayWeek, fixLegacyPayoutWeeks, unpaidWeeks, weekFinished, type CashData } from '../lib/cash';
 import { scopeExpenses, type Expense } from '../lib/expenses';
 import { noteLatePayments, weekLockOf, weekLockedMsg, weekLockRecord, type Sale } from '../lib/sales';
@@ -55,6 +57,12 @@ export function DayCashPage() {
   const [print, setPrint] = useState(false);
   const open = s.status === 'open';
   const gap = counted != null ? counted - s.theoretical : null;
+  // 1.8.6 : horaires du jour (ouverture, première et dernière vente, clôture), pour l'administration.
+  const seeHours = can('audit.all');
+  const logins = useTable<LoginLog>('logins');
+  const users = useTable<User>('users');
+  const devices = useTable<{ id: string; code?: string; createdAt: string; updatedAt: string }>('devices');
+  const hours = useMemo(() => (seeHours ? hoursLines(dayHours(date, { ...d, logins, users, devices }), date) : []), [seeHours, date, d.sales, d.expenses, d.payouts, d.closings, d.contributions, logins, users, devices]);
   const cur = c.currency;
   const [detail, setDetail] = useState<CashDetailKind | null>(null);
   const view = cashViewOf(can, useCurrentUser());
@@ -129,6 +137,12 @@ export function DayCashPage() {
           </Card>
         )}
       </div>
+      {seeHours && (
+        <Card title="Horaires" icon="clock">
+          <dl className="dl" data-testid="cash-hours">{hours.map((h) => <div key={h.key} data-testid={`hours-${h.key}`}><dt>{h.label}</dt><dd>{h.value}</dd></div>)}</dl>
+          <p className="small muted">Ouverture : première connexion sur un appareil du restaurant ou première opération de caisse du jour (la plus tôt). Ventes : heure de la commande.</p>
+        </Card>
+      )}
       {cl?.history?.length ? (
         <Card title="Historique de cette caisse">
           <div className="list">{cl.history.slice().reverse().map((h, i) => <div key={i} className="list-item static"><div className="li-main"><div className="li-title">{{ close: 'Clôture', reopen: 'Réouverture', opening: 'Monnaie laissée en caisse', fix: 'Correction automatique' }[h.action]}</div><div className="li-sub">{frDateTime(h.at)} · {h.byName} · {h.detail}</div></div>{h.action === 'close' && !open && i === cl.history!.length - 1 - cl.history!.map((x) => x.action).lastIndexOf('close') && <button type="button" className="btn btn-ghost btn-sm" data-testid="wa-resend-history" onClick={() => setSendFor({ date, just: false })}><Icon name="send" /> Renvoyer sur WhatsApp</button>}</div>)}</div>

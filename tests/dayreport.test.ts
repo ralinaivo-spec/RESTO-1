@@ -28,7 +28,7 @@ ok(has('Ventes commandées : 62 000 Ar') && has('Encaissé : 54 000 Ar') && has(
 ok(rep.cashed === 54000 && s.sales === 54000, 'encaissé : même montant que la Caisse du jour et les Rapports');
 ok(has('*Les 4 plats les plus vendus*') && has('1. 4 × Henakisoa : 32 000 Ar') && has('2. 2 × Tilapia : 20 000 Ar') && has('3. 1 × Ravitoto : 6 000 Ar') && has('4. 2 × Jus : 4 000 Ar'), 'plats les plus vendus (jusqu’à 10) avec quantité et montant');
 ok(has('*Achats et dépenses de la Gérante*') && has('Viande · 1 × 15 000 Ar : 15 000 Ar') && has('Viande · 1 × 5 000 Ar · payé par le propriétaire : 5 000 Ar') && has('*Total (2 achats) : 20 000 Ar*') && has('*Recettes diverses de la Gérante*') && !has('Apports') && !has('Versements') && !has('administration'), 'achats et dépenses de la Gérante en détail (libellé, quantité × prix, montant) avec leur total ; ni apports ni versements');
-ok(!has('Solde théorique') && !has('Fonds') && has('*Argent remis à l’Administrateur : 60 500 Ar*') && has('Écart : −1 500 Ar (manque) · remarque : billet abîmé') && s.theoretical === 10000 + 54000 + 3000 + 20000 - 15000 - 10000, 'caisse : argent remis (compté à la clôture), écart et remarque sur une ligne ; sans solde théorique ni fonds de caisse');
+ok(!has('Fonds') && has('Ventes encaissées : 54 000 Ar') && has('Solde théorique : 62 000 Ar') && has('*Argent compté (remis à l’Administrateur) : 60 500 Ar*') && has('*Écart : −1 500 Ar (manque)*') && has('Remarque : billet abîmé') && s.theoretical === 10000 + 54000 + 3000 + 20000 - 15000 - 10000, 'caisse (1.8.6) : ventes encaissées, solde théorique, argent compté, écart signé (manque) et remarque ; sans fonds de caisse');
 ok(!/Bénéfice|bénéfice/.test(t) && rep.result === 54000 + 3000 - 15000 - 5000, 'rapport journalier sans bénéfice du jour');
 ok(/Caisse clôturée par Gérante Soa à \d\d:\d\d\./.test(t), 'qui a clôturé et à quelle heure');
 ok(!/[\u202f\u00a0]/.test(t), 'espaces normales (lisible dans WhatsApp)');
@@ -58,7 +58,7 @@ const tad = dayReportText(buildDayReport(D, adm, 'Chez Fara', 'Ar', { isAdminEnt
 ok(!tad.includes('Gaz bouteille') && tad.includes('*Total (2 achats) : 20 000 Ar*'), 'achat saisi par l’Administrateur : absent du rapport journalier');
 const nogap: any = { ...data, closings: [{ ...data.closings[0], counted: 62000, note: 'rien' }] };
 const tn = dayReportText(buildDayReport(D, nogap, 'Chez Fara'));
-ok(tn.includes('*Argent remis à l’Administrateur : 62 000 Ar*') && !tn.includes('Écart') && !tn.includes('rien'), 'caisse juste : pas de ligne d’écart');
+ok(tn.includes('*Argent compté (remis à l’Administrateur) : 62 000 Ar*') && tn.includes('Solde théorique : 62 000 Ar') && tn.includes('\nÉcart : 0 Ar (aucun écart)') && tn.includes('Remarque : rien'), 'caisse juste (1.8.6) : écart 0 et remarque toujours affichés');
 const pdf2 = String.fromCharCode(...dayReportPdf(buildDayReport(D, many, 'Chez Fara')));
 ok(pdf2.startsWith('%PDF-1.4') && !pdf2.includes('(B\\351n'), 'PDF : sans bénéfice');
 // Après la 1.7.9 : plus de report du fonds de caisse d'un jour à l'autre (cas de la capture : 498 700 théorique pour 170 800 compté).
@@ -68,5 +68,5 @@ const two: any = { ...data, sales: [...data.sales, S('j2', [L('Henakisoa', 20, 8
     { ...b, id: 'cl-' + D2, date: D2, status: 'closed', counted: 160000, theoretical: 160000, gap: 0, note: '', closedAt: D2 + 'T17:00:00.000Z', closedByName: 'Rojo' }] };
 const s2b = daySummary(D2, two);
 const t2 = dayReportText(buildDayReport(D2, two, 'Chez Fara'));
-ok(s2b.opening === 0 && s2b.theoretical === 160000 && s2b.gap === 0 && t2.includes('*Argent remis à l’Administrateur : 160 000 Ar*') && !t2.includes('Écart'), 'jour suivant : la caisse repart de 0, pas de cumul avec la veille, pas d’écart');
+ok(s2b.opening === 0 && s2b.theoretical === 160000 && s2b.gap === 0 && t2.includes('*Argent compté (remis à l’Administrateur) : 160 000 Ar*') && t2.includes('Solde théorique : 160 000 Ar') && t2.includes('Écart : 0 Ar (aucun écart)') && t2.includes('Remarque : aucune'), 'jour suivant : la caisse repart de 0, pas de cumul avec la veille, écart 0');
 process.exit(fail ? 1 : 0);

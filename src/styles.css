@@ -884,3 +884,7 @@ table.week-days tr.wd-row:has(+ tr.wd-note-row) td { border-bottom: 0; }
 }
 [data-theme="dark"] .exp-grouped .exp-group-head { background: #3A1F24; }
 [data-theme="dark"] .exp-grouped .exp-group-head .li-title, [data-theme="dark"] .exp-grouped .exp-group-head > .num { color: #F0B8BF; }
+/* 1.8.6 : résultat de la clôture (après le comptage à l'aveugle) */
+.close-result { border: 1px solid var(--line); border-radius: 12px; padding: 4px 14px; background: var(--card, #fff); }
+.close-result .is-bad dd { color: var(--danger, #b42318); }
+.close-result .is-ok dd { color: var(--ok, #1a7f37); }

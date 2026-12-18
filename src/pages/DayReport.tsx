@@ -7,7 +7,10 @@ import { can as canUser, useCan, useCurrentUser, type User } from '../lib/auth';
 import { useTable } from '../lib/db';
 import type { Expense } from '../lib/expenses';
 import { cashViewOf, noteWeekReportSent } from '../lib/cash';
-import { buildDayReport, dayReportPdf, dayReportText, fmtWa, waLink, waNumber } from '../lib/dayReport';
+import { buildDayReport, dayReportPdf, dayReportText, fmtWa, gapText, waLink, waNumber } from '../lib/dayReport';
+import { daySummary } from '../lib/cash';
+import type { LoginLog } from '../lib/auth';
+import { money } from '../lib/format';
 import type { ReportData } from '../lib/reports';
 import { buildWeekReport } from '../lib/weekReport';
 import { useCompany } from '../lib/settings';
@@ -46,7 +49,10 @@ export function SendReportSheet({ date, data, justClosed, onClose }: { date: str
   // Le rapport suit les droits de la personne qui l'envoie (Gérante : sans versements, apports ni détail des charges du mois).
   const view = cashViewOf(can, useCurrentUser());
   const isAdminEntry = useAdminEntry();
-  const r = useMemo(() => buildDayReport(date, data, c.name, c.currency, { view, isAdminEntry }), [date, data, c.name, c.currency, view.monthly, view.payouts, view.contributions, view.all, view.meId, isAdminEntry]);
+  const logins = useTable<LoginLog>('logins'); const users = useTable<User>('users'); const devices = useTable<{ id: string; code?: string; createdAt: string; updatedAt: string }>('devices');
+  const r = useMemo(() => buildDayReport(date, data, c.name, c.currency, { view, isAdminEntry, hours: { logins, users, devices } }), [date, data, c.name, c.currency, view.monthly, view.payouts, view.contributions, view.all, view.meId, isAdminEntry, logins, users, devices]);
+  const s = useMemo(() => daySummary(date, data), [date, data]);
+  const closeNote = data.closings.find((x) => x.date === date)?.note?.trim();
   const text = dayReportText(r, c.currency);
   const mobile = isMobileDevice();
   const file = `rapport-du-jour-${date}.pdf`;
@@ -74,6 +80,15 @@ export function SendReportSheet({ date, data, justClosed, onClose }: { date: str
     <Sheet title={justClosed ? `Caisse du ${fr(date)} clôturée` : `Rapport du ${fr(date)} pour le patron`} onClose={onClose}>
       <div className="stack send-report" data-testid="send-report">
         {justClosed && <Notice kind="ok"><span>Clôture enregistrée. Envoyez maintenant le rapport du jour au patron.</span></Notice>}
+        {justClosed && s.counted != null && (
+          <dl className="dl close-result" data-testid="close-result">
+            <div><dt>Ventes encaissées</dt><dd>{money(s.sales, c.currency)}</dd></div>
+            <div><dt>Solde théorique</dt><dd data-testid="result-expected">{money(s.theoretical, c.currency)}</dd></div>
+            <div><dt>Argent compté</dt><dd>{money(s.counted, c.currency)}</dd></div>
+            <div className={s.gap ? 'is-bad' : 'is-ok'}><dt>Écart</dt><dd data-testid="result-gap"><strong>{gapText(s.gap ?? 0, c.currency)}</strong></dd></div>
+            <div><dt>Remarque</dt><dd>{closeNote || 'aucune'}</dd></div>
+          </dl>
+        )}
         {!num && <Notice kind="error"><span data-testid="wa-no-number">Le numéro WhatsApp du patron n’est pas renseigné.{' '}<a className="link inline" href="#/parametres/societe" onClick={onClose}>Le saisir dans Paramètres › Société</a>. En attendant, vous pouvez copier le texte ou le partager.</span></Notice>}
         {num ? (
           <a className="btn btn-primary btn-wa btn-lg" data-testid="wa-send" href={waLink(num, text, mobile)} target={mobile ? undefined : '_blank'} rel="noreferrer" onClick={() => note(`envoyé sur WhatsApp au patron (${fmtWa(num)})`)}>
