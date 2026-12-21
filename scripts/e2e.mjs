@@ -533,8 +533,8 @@ try {
   await p.getByText('Dépense enregistrée').first().waitFor();
   await dlg.getByLabel('Catégorie').selectOption({ label: 'Loyer' });
   ok(await dlg.getByRole('radio', { name: 'Du mois' }).getAttribute('aria-checked') === 'true', 'loyer : imputation « du mois » proposée');
-  await dlg.getByLabel('Unité').fill('mois');
-  await dlg.getByLabel('Prix unitaire (Ar)').fill('300000');
+  ok(await dlg.getByLabel('Quantité').count() === 0 && await dlg.getByLabel('Unité').count() === 0 && await dlg.getByLabel('Prix unitaire (Ar)').count() === 0, 'loyer (1.8.7) : ni quantité, ni unité, ni prix unitaire');
+  await dlg.getByLabel('Montant (Ar)').fill('300000');
   await dlg.getByRole('radio', { name: 'Propriétaire (hors restaurant)' }).click();
   await dlg.getByRole('button', { name: 'Enregistrer', exact: true }).click();
   await dlg.waitFor({ state: 'detached' });
@@ -3855,7 +3855,7 @@ try {
       await R.save('settings', { id: 'company', bossWhatsapp: '034 12 345 67' });
     }, { PW, D, D2 });
     const pre = await p.evaluate(() => window.__resto1.getMeta('preUpdateCopy'));
-    ok(typeof pre === 'string' && pre.startsWith('1.8.6'), `copie de sécurité « Avant la mise à jour » faite au démarrage de la nouvelle version (${pre})`);
+    ok(typeof pre === 'string' && pre === JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).version, `copie de sécurité « Avant la mise à jour » faite au démarrage de la nouvelle version (${pre})`);
     // Gérante sur l'ordinateur : comme avant, solde théorique et écart visibles pendant la saisie
     await loginAs('miora.gerante', PW);
     await p.getByRole('heading', { name: 'Bonjour Miora' }).waitFor();
@@ -3916,6 +3916,63 @@ try {
     await p.evaluate(async () => { const R = window.__resto1; const now = new Date().toISOString();
       for (const id of ['1', '2', '3', '4', '5'].map((x) => 's186-' + x)) { const s = R.get('sales', id); if (s?.number?.startsWith('T-186')) await R.save('sales', { id: 'annul-186-' + id, kind: 'cancel', number: s.number, date: s.date, at: now, lines: s.lines.map((l) => ({ ...l, qty: -l.qty, total: -l.total })), total: -s.total, cancelOf: s.id, reason: 'test' }); }
       await R.save('users', { id: 'u186-ger', active: false }); });
+    await A.ctx.close();
+  }
+  // ---------- 49. Charges du mois 1.8.7 : montant seul (loyer en Administrateur, ordinateur et téléphone) ----------
+  {
+    const ids = [];
+    for (const [vp, tag] of [[{ width: 1280, height: 860 }, 'ordinateur'], [{ width: 390, height: 844 }, 'telephone']]) {
+      const A = await open(vp, profile, { deviceScaleFactor: 2 }); p = A.p;
+      await p.goto(URL_);
+      await loginAs('patron', 'Nouveau2026');
+      await p.getByRole('heading', { name: 'Bonjour Rado' }).waitFor();
+      await p.goto(URL_ + '#/depenses');
+      await p.getByRole('button', { name: 'Nouvelle dépense' }).click();
+      const dlg = p.getByRole('dialog', { name: 'Nouvelle dépense' });
+      // Achat du jour : quantité × prix unitaire, comme avant
+      await dlg.getByLabel('Catégorie').selectOption({ label: 'Viande et volaille' });
+      ok(await dlg.getByLabel('Quantité').count() === 1 && await dlg.getByLabel('Prix unitaire (Ar)').count() === 1 && await dlg.getByLabel('Montant (Ar)').count() === 0, `${tag} : achat du jour avec quantité, unité et prix unitaire`);
+      await dlg.getByLabel('Quantité').fill('2');
+      await dlg.getByLabel('Prix unitaire (Ar)').fill('150000');
+      // L'imputation passe à « Du mois » : montant seul, le total est gardé
+      await dlg.getByRole('radio', { name: 'Du mois' }).click();
+      ok(await dlg.getByLabel('Quantité').count() === 0 && await dlg.getByLabel('Unité').count() === 0 && await dlg.getByLabel('Prix unitaire (Ar)').count() === 0 && N(await dlg.getByLabel('Montant (Ar)').inputValue()) === '300 000', `${tag} : imputation « Du mois » → champ Montant seul (300 000 gardé)`);
+      await dlg.getByRole('radio', { name: 'De la semaine' }).click();
+      ok(await dlg.getByLabel('Quantité').inputValue() === '1' && N(await dlg.getByLabel('Prix unitaire (Ar)').inputValue()) === '300 000' && N(await dlg.getByTestId('expense-total').innerText()) === '300 000 Ar', `${tag} : « De la semaine » → quantité, unité et prix unitaire reviennent (1 × 300 000) [${await dlg.getByLabel('Quantité').inputValue()} × ${N(await dlg.getByLabel('Prix unitaire (Ar)').inputValue())} = ${N(await dlg.getByTestId('expense-total').innerText())}]`);
+      // Loyer (catégorie du mois)
+      await dlg.getByLabel('Catégorie').selectOption({ label: 'Loyer' });
+      ok(await dlg.getByRole('radio', { name: 'Du mois' }).getAttribute('aria-checked') === 'true' && await dlg.getByLabel('Quantité').count() === 0 && await dlg.getByLabel('Montant (Ar)').count() === 1, `${tag} : Loyer → « Du mois », champ Montant seul`);
+      await dlg.getByLabel('Montant (Ar)').fill('');
+      await dlg.getByLabel('Description').fill('Loyer de décembre');
+      await dlg.getByRole('button', { name: 'Enregistrer', exact: true }).click();
+      ok(await dlg.isVisible() && await dlg.getByLabel('Montant (Ar)').evaluate((el) => !el.checkValidity()), `${tag} : montant obligatoire (rien n’est enregistré sans montant)`);
+      await dlg.getByLabel('Montant (Ar)').fill('300000');
+      await dlg.getByRole('radio', { name: 'Propriétaire (hors restaurant)' }).click();
+      await dlg.getByLabel('Description').scrollIntoViewIfNeeded();
+      await shot(p, `187-loyer-saisie-${tag}`);
+      await dlg.getByRole('button', { name: 'Enregistrer', exact: true }).click();
+      await dlg.waitFor({ state: 'detached' });
+      const e = await p.evaluate((ids) => window.__resto1.all('expenses').find((x) => x.description === 'Loyer de décembre' && !ids.includes(x.id)), ids);
+      ids.push(e?.id);
+      ok(e && e.qty === 1 && e.unit === '' && e.unitPrice === 300000 && e.total === 300000 && e.imputation === 'month' && e.categoryName === 'Loyer', `${tag} : enregistré qty 1, unité vide, prix unitaire = total = 300 000`);
+      const row = p.getByTestId('expense-list').getByRole('button', { name: /Loyer de décembre/ }).first();
+      const rt = N(await row.innerText());
+      ok(rt.includes('300 000 Ar') && !rt.includes('×') && rt.includes('du mois'), `${tag} : liste, montant seul (${rt.replace(/\n/g, ' | ')})`);
+      await row.scrollIntoViewIfNeeded();
+      await shot(p, `187-loyer-liste-${tag}`);
+      await row.click();
+      const sheet = p.getByRole('dialog', { name: 'Dépense' });
+      const st = N(await sheet.innerText());
+      ok(st.includes('300 000 Ar') && !st.includes('Quantité') && !st.includes('Prix unitaire'), `${tag} : fiche, montant seul`);
+      await shot(p, `187-loyer-fiche-${tag}`);
+      await A.ctx.close();
+    }
+    // Remise en état : loyers de test annulés par contre-écriture
+    const A = await open(); p = A.p;
+    await p.goto(URL_);
+    await p.waitForFunction(() => !!window.__resto1, null, { timeout: 15000 });
+    await p.evaluate(async (ids) => { const R = window.__resto1; const now = new Date().toISOString();
+      for (const id of ids.filter(Boolean)) { const e = R.get('expenses', id); await R.save('expenses', { ...e, id: 'annul-187-' + id, at: now, qty: -e.qty, total: -e.total, cancelOf: id, reason: 'test' }); } }, ids);
     await A.ctx.close();
   }
 } catch (e) {

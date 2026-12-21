@@ -5,6 +5,7 @@ import { useCan } from '../lib/auth';
 import { toCsv } from '../lib/csv';
 import { frDate, money } from '../lib/format';
 import { menuMargin, marginRows, type MarginPart, type MarginRow, type MenuMargin } from '../lib/margin';
+import { amountOnly } from '../lib/expenses';
 import { perm } from '../lib/permissions';
 import type { ReportData } from '../lib/reports';
 import { useCompany } from '../lib/settings';
@@ -22,7 +23,7 @@ interface Detail { title: string; intro?: string; items: DetailItem[]; totalLabe
 
 const partItem = (p: MarginPart, i: number): DetailItem => ({
   key: p.expenseId + i,
-  title: `${p.categoryName}${p.description ? ' · ' + p.description : ''}${p.imputation !== 'day' ? ` ${String(p.qty).replace('.', ',')} ${p.unit} (${p.imputation === 'week' ? 'semaine' : 'mois'})` : ''}`,
+  title: `${p.categoryName}${p.description ? ' · ' + p.description : ''}${p.imputation !== 'day' ? `${amountOnly(p) ? '' : ` ${String(p.qty).replace('.', ',')} ${p.unit}`} (${p.imputation === 'week' ? 'semaine' : 'mois'})` : ''}`,
   sub: `${fr(p.date)} ${p.time} · ${p.destName} · achat ${IMP[p.imputation]} de ${money(p.total, 'Ar')}${p.periodShare ? ` · part de la période : ${p.periodShare}` : p.imputed !== p.total ? ` (part de la période : ${money(p.imputed, 'Ar')})` : ''} · ${p.basis}`,
   amount: p.share,
 });

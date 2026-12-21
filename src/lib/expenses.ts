@@ -220,18 +220,26 @@ export function totals(everything: Expense[], r: Range, imp: Imputer = makeImput
   };
 }
 
+/**
+ * Charge du mois (1.8.7) : saisie par montant seul (loyer, salaires, JIRAMA…). Enregistrée qty = 1, unité vide,
+ * prix unitaire = total = montant, pour que tous les calculs restent identiques.
+ */
+export const isMonthlyCharge = (x: Pick<ExpenseInput, 'flow' | 'imputation'>) => x.flow === 'expense' && x.imputation === 'month';
+/** Une charge du mois saisie (ou annulée) avec quantité 1 s'affiche avec son montant seul, sans « 1 × … ». */
+export const amountOnly = (e: Pick<Expense, 'imputation' | 'qty'>) => e.imputation === 'month' && Math.abs(e.qty) === 1;
 export interface ExpenseInput {
   flow: Flow; date: string; time: string; categoryId: string; destination?: string; destItem?: string; destItems?: string[]; destGroup?: string; description: string;
   qty: number | null; unit: string; unitPrice: number | null; imputation: Imputation; paidBy: PaidBy;
 }
 export function checkExpense(x: ExpenseInput, cat?: Pick<Category, 'flow' | 'active'>): string | null {
+  if (isMonthlyCharge(x)) x = { ...x, qty: 1 };
   if (!/^\d{4}-\d{2}-\d{2}$/.test(x.date)) return 'Indiquez la date.';
   if (!/^\d{2}:\d{2}$/.test(x.time)) return 'Indiquez l’heure.';
   if (!cat) return 'Choisissez une catégorie.';
   if (cat.flow !== x.flow) return 'Cette catégorie ne correspond pas au type d’opération.';
   if (x.qty == null || !(x.qty > 0)) return 'Indiquez une quantité supérieure à 0.';
   if (x.qty > 100000) return 'Quantité trop grande.';
-  if (x.unitPrice == null || !Number.isInteger(x.unitPrice) || x.unitPrice <= 0) return 'Indiquez le prix unitaire (en Ariary).';
+  if (x.unitPrice == null || !Number.isInteger(x.unitPrice) || x.unitPrice <= 0) return isMonthlyCharge(x) ? 'Indiquez le montant (en Ariary).' : 'Indiquez le prix unitaire (en Ariary).';
   if (lineTotal(x.qty, x.unitPrice) <= 0) return 'Le montant total doit être supérieur à 0.';
   return null;
 }
@@ -240,8 +248,10 @@ export function checkExpense(x: ExpenseInput, cat?: Pick<Category, 'flow' | 'act
 const need = (p: string, what: string) => { if (!can(currentUser(), p)) throw new Error(`Vous n'avez pas le droit de ${what}.`); };
 const closedMsg = (d: string) => `La caisse du ${d.split('-').reverse().join('/')} est clôturée : un responsable doit d’abord la rouvrir.`;
 
-export async function addExpense(x: ExpenseInput): Promise<Expense> {
+export async function addExpense(input: ExpenseInput): Promise<Expense> {
   need(perm('expenses', 'add'), 'saisir des dépenses');
+  // Charge du mois : montant seul (unitPrice porte le montant).
+  const x: ExpenseInput = isMonthlyCharge(input) ? { ...input, qty: 1, unit: '' } : input;
   const cat = get<Category>('expenseCategories', x.categoryId);
   const err = checkExpense(x, cat); if (err) throw new Error(err);
   if (!can(currentUser(), 'expenses.monthly') && (x.imputation === 'month' || cat?.imputation === 'month'))

@@ -2,7 +2,7 @@
 // Les montants viennent des mêmes calculs que la Caisse du jour (daySummary) et les Rapports (buildReport).
 // WhatsApp n'autorise pas l'envoi automatique : on ouvre WhatsApp avec le message déjà rédigé, il reste à appuyer sur Envoyer.
 import { daySummary, FULL_VIEW, type CashData, type CashView, type Closing } from './cash';
-import { scopeExpenses, splitByAuthor, type Expense } from './expenses';
+import { amountOnly, scopeExpenses, splitByAuthor, type Expense } from './expenses';
 import { groupDigits } from './format';
 import { buildReport, type ReportData } from './reports';
 import { dayHours, hoursLines, type HoursData } from './dayHours';
@@ -45,6 +45,7 @@ const num = (n: number) => sp(groupDigits(n));
 export const expenseLabel = (e: Expense, cur = 'Ar') => {
   const name = e.description?.trim() || e.categoryName;
   const cat = e.description?.trim() && e.description.trim() !== e.categoryName ? ` (${e.categoryName})` : '';
+  if (amountOnly(e)) return `${name}${cat}`; // charge du mois : montant seul (1.8.7)
   const q = `${String(e.qty).replace('.', ',')}${e.unit ? ' ' + e.unit : ''} × ${ar(e.unitPrice, cur)}`;
   return `${name}${cat} · ${q}`;
 };
