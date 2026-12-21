@@ -1,5 +1,5 @@
 // Achats et dépenses : saisie rapide, liste par période, totaux, annulation, catégories personnalisables.
-import { useMemo, useState } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useCan, useCurrentUser } from '../lib/auth';
 import { useTable } from '../lib/db';
 import { frDate, lineTotal, money, parseNumber, ymd } from '../lib/format';
@@ -7,7 +7,7 @@ import { toCsv } from '../lib/csv';
 import { perm } from '../lib/permissions';
 import { summaryDoc } from '../lib/print';
 import {
-  addExpense, cancelExpense, changePaidBy, canPayAsAdmin, paidShort, scopeExpenses, cancelledIds, IMPUTATIONS, PAID_BY, RECEIVED_BY, saveCategory, saveDishGroup, totals, makeImputer,
+  addExpense, amountOnly, cancelExpense, isMonthlyCharge, changePaidBy, canPayAsAdmin, paidShort, scopeExpenses, cancelledIds, IMPUTATIONS, PAID_BY, RECEIVED_BY, saveCategory, saveDishGroup, totals, makeImputer,
   type Category, type DishGroup, type Expense, type ExpenseInput, type Flow, type Imputation, type PaidBy,
   canCreateCategory, createCategory, mergeCategory, similarCategories, normCat,
 } from '../lib/expenses';
@@ -93,7 +93,7 @@ function Operations() {
       <button key={e.id} className={`list-item ${off ? 'off' : ''}`} onClick={() => setOpen(e)}>
         <div className="li-main">
           <div className="li-title">{inGroup ? (e.description || e.categoryName) : <>{e.categoryName}{e.description ? ` · ${e.description}` : ''}</>} {!inGroup && e.flow === 'income' && <Badge kind="ok">Recette</Badge>} {off && <Badge kind="err">Annulée</Badge>}</div>
-          <div className="li-sub">{frDate(e.date + 'T12:00:00')} {e.time} · {String(e.qty).replace('.', ',')} {e.unit} × {money(e.unitPrice, c.currency)} · {IMP_LABEL[e.imputation]} · {paidShort(e.paidBy)}{e.destinationName ? ` · ${e.destinationName}` : ''}{everyone && e.byName ? ` · saisi par ${e.byName}` : ''}</div>
+          <div className="li-sub">{frDate(e.date + 'T12:00:00')} {e.time} · {amountOnly(e) ? null : <>{String(e.qty).replace('.', ',')} {e.unit} × {money(e.unitPrice, c.currency)} · </>}{IMP_LABEL[e.imputation]} · {paidShort(e.paidBy)}{e.destinationName ? ` · ${e.destinationName}` : ''}{everyone && e.byName ? ` · saisi par ${e.byName}` : ''}</div>
         </div>
         <strong className="num">{e.flow === 'income' ? '+' : ''}{money(e.total, c.currency)}</strong>
       </button>
@@ -102,7 +102,7 @@ function Operations() {
 
   const exportCsv = () => {
     const head = ['Date', 'Heure', 'Type', 'Catégorie', 'Destination', 'Description', 'Quantité', 'Unité', 'Prix unitaire', 'Montant', 'Imputation', 'Payé par', 'Saisi par', 'Statut', 'Motif annulation'];
-    const rows = inPeriod.filter((e) => !e.cancelOf).map((e) => [e.date, e.time, e.flow === 'expense' ? 'Dépense' : 'Recette', e.categoryName, e.flow === 'expense' ? destLabel(e) : '', e.description, String(e.qty).replace('.', ','), e.unit, e.unitPrice, e.total,
+    const rows = inPeriod.filter((e) => !e.cancelOf).map((e) => [e.date, e.time, e.flow === 'expense' ? 'Dépense' : 'Recette', e.categoryName, e.flow === 'expense' ? destLabel(e) : '', e.description, ...(amountOnly(e) ? ['', '', ''] : [String(e.qty).replace('.', ','), e.unit, e.unitPrice]), e.total,
       IMP_LABEL[e.imputation], paidShort(e.paidBy), e.byName ?? '', cancelled.has(e.id) ? 'Annulée' : 'Valide', all.find((x) => x.cancelOf === e.id)?.reason ?? '']);
     download(toCsv([head, ...rows]), `depenses-${p.range.from}_${p.range.to}.csv`);
   };
@@ -198,7 +198,18 @@ function ExpenseForm({ flow: initialFlow, defaultDate, onClose }: { flow: Flow; 
   const a = useAction();
   const set = (patch: Partial<ExpenseInput>) => setX({ ...x, ...patch });
   const mine = cats.filter((cc) => cc.flow === x.flow);
-  const total = x.qty && x.unitPrice ? lineTotal(x.qty, x.unitPrice) : 0;
+  // Charge du mois (1.8.7) : un seul champ « Montant » ; quantité 1 et unité vide à l'enregistrement.
+  const monthMode = isMonthlyCharge(x);
+  const total = monthMode ? x.unitPrice ?? 0 : x.qty && x.unitPrice ? lineTotal(x.qty, x.unitPrice) : 0;
+  const prevMonth = useRef(monthMode);
+  useLayoutEffect(() => {
+    if (prevMonth.current === monthMode) return;
+    prevMonth.current = monthMode;
+    // Le montant déjà calculé est gardé d'un mode à l'autre (quantité × prix ↔ montant).
+    if (monthMode) setX((p) => ({ ...p, unitPrice: p.qty && p.unitPrice ? lineTotal(p.qty, p.unitPrice) : p.unitPrice }));
+    else { setX((p) => ({ ...p, qty: 1, unit: p.unit || 'pièce' })); setQtyTxt('1'); }
+    setK((n) => n + 1);
+  }, [monthMode]);
   const submit = (again: boolean) => a.run(async () => {
     await addExpense(x);
     toast(x.flow === 'expense' ? 'Dépense enregistrée' : 'Recette enregistrée');
@@ -228,15 +239,17 @@ function ExpenseForm({ flow: initialFlow, defaultDate, onClose }: { flow: Flow; 
           onPick={(ids) => set({ destItems: ids })} onGroupName={(n) => set({ destGroup: n })}
           onSaveGroup={() => a.run(async () => { const g = await saveDishGroup({ name: x.destGroup ?? '', itemIds: x.destItems ?? [] }); setDestSel('g:' + g.id); toast(`Groupe « ${g.name} » enregistré`); })} />}
         {x.flow === 'income' && <p className="small muted" data-testid="income-help">« Autres recettes » : vraies recettes hors menu, par exemple vente de bouteilles vides, de sacs ou d’huile usagée. N’y mettez <strong>ni le fonds de caisse, ni l’argent apporté par le propriétaire</strong> : utilisez « Apport du propriétaire » (Caisse du jour ou Versements).</p>}
-        <TextInput label="Description" value={x.description} onChange={(e) => set({ description: e.target.value })} placeholder={x.flow === 'expense' ? 'Ex. : viande de porc pour henakisoa' : 'Ex. : vente de sacs vides'} />
+        <TextInput label="Description" value={x.description} onChange={(e) => set({ description: e.target.value })} placeholder={monthMode ? 'Ex. : loyer de décembre, ou salaires : Rasoa, Hery' : x.flow === 'expense' ? 'Ex. : viande de porc pour henakisoa' : 'Ex. : vente de sacs vides'} />
         {x.flow === 'income' && looksLikeContribution(x.description) && <Notice kind="warn"><span data-testid="income-contribution-hint">Cela ressemble à de l’argent mis dans la caisse par le propriétaire. Ce n’est pas une recette : utilisez plutôt « Apport du propriétaire »{' '}<a className="link inline" href={`#/caisse-du-jour?jour=${x.date}`}>dans la Caisse du jour du {frDate(x.date + 'T12:00:00')}</a>.</span></Notice>}
-        <div className="grid3">
+        {monthMode ? (
+          <MoneyField key={'m' + k} label="Montant (Ar)" data-testid="expense-amount" value={x.unitPrice} onChange={(v) => set({ unitPrice: v })} required />
+        ) : <div className="grid3">
           <TextInput label="Quantité" inputMode="decimal" value={qtyTxt} onChange={(e) => { setQtyTxt(e.target.value); set({ qty: parseNumber(e.target.value) }); }} required />
           <TextInput label="Unité" list="units" value={x.unit} onChange={(e) => set({ unit: e.target.value })} />
           <MoneyField key={k} label="Prix unitaire (Ar)" value={x.unitPrice} onChange={(v) => set({ unitPrice: v })} required />
-        </div>
+        </div>}
         <datalist id="units">{UNITS.map((u) => <option key={u} value={u} />)}</datalist>
-        <div className="cart-total"><span>Montant total</span><strong data-testid="expense-total">{money(total, c.currency)}</strong></div>
+        {!monthMode && <div className="cart-total"><span>Montant total</span><strong data-testid="expense-total">{money(total, c.currency)}</strong></div>}
         {x.flow === 'expense' && (
           <div className="stack-s">
             <strong>Cette dépense concerne</strong>
@@ -309,7 +322,7 @@ function ExpenseSheet({ e, cancel, onClose }: { e: Expense; cancel?: Expense; on
   const a = useAction();
   const rows: [string, string][] = [
     ['Date', `${frDate(e.date + 'T12:00:00')} à ${e.time}`], ['Catégorie', e.categoryName], ['Destination', destLabel(e)], ['Description', e.description || '—'],
-    ['Quantité', `${String(e.qty).replace('.', ',')} ${e.unit}`], ['Prix unitaire', money(e.unitPrice, c.currency)], ['Montant', money(e.total, c.currency)],
+    ...(amountOnly(e) ? [] : [['Quantité', `${String(e.qty).replace('.', ',')} ${e.unit}`], ['Prix unitaire', money(e.unitPrice, c.currency)]] as [string, string][]), ['Montant', money(e.total, c.currency)],
     ['Concerne', e.flow === 'expense' ? IMPUTATIONS.find((i) => i.value === e.imputation)!.label.toLowerCase() : '—'], [e.flow === 'expense' ? 'Payé par' : 'Argent', ((e.flow === 'expense' ? PAID_BY : RECEIVED_BY).find((o) => o.value === e.paidBy)?.label ?? e.paidBy)], ['Saisi par', e.byName ?? '—'],
   ];
   return (

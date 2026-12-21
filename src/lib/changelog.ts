@@ -4,6 +4,13 @@ export interface Release { version: string; date: string; items: string[] }
 
 export const CHANGELOG: Release[] = [
   {
+    version: '1.8.7', date: '2026-12-21', items: [
+      'Achats et dépenses : les charges du mois (Loyer, Salaires, Électricité et eau, Téléphone et Internet, et toute catégorie « Du mois ») se saisissent avec un seul champ « Montant (Ar) », sans quantité, unité ni prix unitaire. Les noms des employés se notent dans la Description.',
+      'Si l’imputation choisie passe à « Du mois », le formulaire montre le champ Montant ; si elle revient à « Du jour » ou « De la semaine », quantité, unité et prix unitaire reviennent (le montant est gardé).',
+      'Dans les listes, la fiche, le rapport journalier et les exports, une charge du mois s’affiche avec son montant seul. Les calculs (répartition par jour, marge par plat, caisse, versements) ne changent pas, ni les charges déjà enregistrées.',
+    ],
+  },
+  {
     version: '1.8.6', date: '2026-12-18', items: [
       'Rapport journalier WhatsApp et PDF : la partie Caisse montre toujours, même sans écart, les ventes encaissées, le solde théorique, l’argent compté, l’écart avec son signe (excédent ou manque) et la remarque.',
       'Nouvelle partie « Horaires » dans le rapport journalier et dans la Caisse du jour (administration) : ouverture de la caisse (première connexion sur un appareil du restaurant ou première opération de caisse), première vente, dernière vente et clôture, avec les noms. Calculée aussi pour les anciens jours, à partir des données déjà enregistrées, sans rien modifier.',

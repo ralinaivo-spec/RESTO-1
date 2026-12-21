@@ -1,7 +1,7 @@
 // Rapports financiers d'une période (jour, semaine, mois, année) : ventes, recettes, charges imputées,
 // bénéfice, trésorerie de la caisse, versements, détail par menu / type / vendeur / catégorie, et séries pour les graphiques.
 import type { Closing, Contribution, Payout } from './cash';
-import { imputedShareText, makeImputer, totals, type Expense } from './expenses';
+import { amountOnly, imputedShareText, makeImputer, totals, type Expense } from './expenses';
 import { addDays, daysIncl, rangeOf, type Range } from './period';
 import { cashedIn, recap, type Sale } from './sales';
 
@@ -60,7 +60,7 @@ export function buildReport(r: Range, d: ReportData) {
   // « Henakisoa 40 kg (semaine) : 1/7 = 102 857 Ar ».
   const periodShares = d.expenses.filter((e) => e.flow === 'expense' && e.imputation !== 'day').map((e) => {
     const text = imputedShareText(e, r, imp);
-    return text ? { id: e.id, label: `${e.cancelOf ? 'Annulation : ' : ''}${e.description || e.categoryName} ${String(e.qty).replace('.', ',')} ${e.unit} (${e.imputation === 'week' ? 'semaine' : 'mois'})`.replace(/\s+/g, ' ').trim(), total: e.total, text, amount: imp.amount(e, r) } : null;
+    return text ? { id: e.id, label: `${e.cancelOf ? 'Annulation : ' : ''}${e.description || e.categoryName} ${amountOnly(e) ? '' : `${String(e.qty).replace('.', ',')} ${e.unit}`} (${e.imputation === 'week' ? 'semaine' : 'mois'})`.replace(/\s+/g, ' ').trim(), total: e.total, text, amount: imp.amount(e, r) } : null;
   }).filter((x): x is NonNullable<typeof x> => !!x).sort((a, b) => b.amount - a.amount);
   const chargesByCategory = [...cat.entries()].map(([name, total]) => ({ name, total })).filter((x) => x.total !== 0).sort((a, b) => b.total - a.total);
   const series: Bucket[] = buckets(r).map((b) => ({
