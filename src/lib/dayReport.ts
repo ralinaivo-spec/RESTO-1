@@ -1,7 +1,7 @@
 // Rapport du jour envoyé au patron après la clôture de caisse (comme le « Récapitulatif du soir » de TSENA-1).
 // Les montants viennent des mêmes calculs que la Caisse du jour (daySummary) et les Rapports (buildReport).
 // WhatsApp n'autorise pas l'envoi automatique : on ouvre WhatsApp avec le message déjà rédigé, il reste à appuyer sur Envoyer.
-import { daySummary, FULL_VIEW, type CashData, type CashView, type Closing } from './cash';
+import { daySummary, FULL_VIEW, PROFIT_LABELS, type CashData, type CashView, type Closing } from './cash';
 import { amountOnly, scopeExpenses, splitByAuthor, type Expense } from './expenses';
 import { groupDigits } from './format';
 import { buildReport, type ReportData } from './reports';
@@ -38,6 +38,8 @@ export interface DayReportOptions {
   /** Saisie faite par l'administration (Administrateur, Super Administrateur) : jamais dans le rapport journalier. */
   isAdminEntry?: (e: Pick<Expense, 'byId' | 'byName'>) => boolean;
   /** Connexions, comptes et appareils pour la partie « Horaires » (1.8.6). */
+  /** Envoi par une personne qui a accès aux Rapports (administration) : les 3 lignes du bénéfice (1.8.8). Jamais pour la Gérante. */
+  profit?: boolean;
   hours?: Pick<HoursData, 'logins' | 'users' | 'devices'>;
 }
 const num = (n: number) => sp(groupDigits(n));
@@ -52,7 +54,8 @@ export const expenseLabel = (e: Expense, cur = 'Ar') => {
 
 /**
  * Rapport journalier (1.8.2) envoyé par la Gérante après la clôture : ventes (tickets, plats vendus, 10 plats),
- * ses propres achats et dépenses en détail, et l'argent remis à l'Administrateur. Pas de bénéfice.
+ * ses propres achats et dépenses en détail, et l'argent remis à l'Administrateur. Pas de bénéfice dans l'envoi de la Gérante.
+ * 1.8.8 : envoyé par l'administration, il se termine par le bénéfice selon ventes saisies, l'écart de caisse et le bénéfice réel.
  * 1.8.6 : la caisse montre toujours, même sans écart, les ventes encaissées, le solde théorique, l'argent compté, l'écart signé
  * (excédent ou manque) et la remarque ; plus une partie « Horaires » (ouverture, première et dernière vente, clôture).
  */
@@ -97,6 +100,11 @@ export function buildDayReport(date: string, d: ReportData & CashData, companyNa
       { label: 'Écart', value: s.counted != null ? gapText(gap, cur) : '—', bold: s.counted != null && gap !== 0 },
       { label: 'Remarque', value: cl?.note?.trim() || (s.counted != null ? 'aucune' : '—') },
     ] },
+    ...(o.profit ? [{ title: 'Bénéfice du jour (provisoire)', lines: [
+      { label: PROFIT_LABELS.entered, value: ar(rep.result, cur) },
+      { label: PROFIT_LABELS.gaps, value: rep.closedDays ? sg(rep.gaps, cur) : 'caisse pas encore clôturée' },
+      { label: PROFIT_LABELS.real, value: ar(rep.realResult, cur), bold: true },
+    ] }] : []),
     { title: 'Horaires', lines: hoursLines(dayHours(date, { ...d, ...(o.hours ?? {}) }), date).map((l) => ({ label: l.label, value: l.value })) },
   ];
   return { date, title: `${companyName} · Rapport du ${day} ${fr(date)}`, closed, closedBy: cl?.closedByName, closedAt: cl?.closedAt, sections };

@@ -50,7 +50,7 @@ export function SendReportSheet({ date, data, justClosed, onClose }: { date: str
   const view = cashViewOf(can, useCurrentUser());
   const isAdminEntry = useAdminEntry();
   const logins = useTable<LoginLog>('logins'); const users = useTable<User>('users'); const devices = useTable<{ id: string; code?: string; createdAt: string; updatedAt: string }>('devices');
-  const r = useMemo(() => buildDayReport(date, data, c.name, c.currency, { view, isAdminEntry, hours: { logins, users, devices } }), [date, data, c.name, c.currency, view.monthly, view.payouts, view.contributions, view.all, view.meId, isAdminEntry, logins, users, devices]);
+  const r = useMemo(() => buildDayReport(date, data, c.name, c.currency, { view, isAdminEntry, profit: can('reports.view'), hours: { logins, users, devices } }), [date, data, c.name, c.currency, view.monthly, view.payouts, view.contributions, view.all, view.meId, can('reports.view'), isAdminEntry, logins, users, devices]);
   const s = useMemo(() => daySummary(date, data), [date, data]);
   const closeNote = data.closings.find((x) => x.date === date)?.note?.trim();
   const text = dayReportText(r, c.currency);

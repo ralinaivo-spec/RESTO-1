@@ -4,6 +4,7 @@ import { useMemo, useState } from 'react';
 import { useCan } from '../lib/auth';
 import { toCsv } from '../lib/csv';
 import { frDate, money } from '../lib/format';
+import { PROFIT_LABELS } from '../lib/cash';
 import { menuMargin, marginRows, type MarginPart, type MarginRow, type MenuMargin } from '../lib/margin';
 import { amountOnly } from '../lib/expenses';
 import { perm } from '../lib/permissions';
@@ -12,6 +13,7 @@ import { useCompany } from '../lib/settings';
 import { writeXlsx, downloadBlob } from '../lib/xlsx';
 import { a4Table, arA4, h, printA4 } from '../lib/a4';
 import { Icon } from '../ui/icons';
+import { ProfitLines } from '../ui/profit';
 import { Card, Notice, Segmented, Sheet, download, toast } from '../ui/kit';
 
 const IMP = { day: 'du jour', week: 'de la semaine', month: 'du mois' } as const;
@@ -32,7 +34,7 @@ export function MenuMarginCard({ data, range, label }: { data: ReportData; range
   const c = useCompany();
   const can = useCan();
   const cur = c.currency;
-  const m = useMemo(() => menuMargin(range, data), [range.from, range.to, data.sales, data.expenses]);
+  const m = useMemo(() => menuMargin(range, data), [range.from, range.to, data.sales, data.expenses, data.closings, data.payouts, data.contributions]);
   const [sort, setSort] = useState<'type' | 'margin'>('type');
   const [detail, setDetail] = useState<Detail | null>(null);
 
@@ -103,11 +105,11 @@ export function MenuMarginCard({ data, range, label }: { data: ReportData; range
           <button type="button" className="ct-row ct-click" data-testid="mm-income" onClick={openIncome}><span>+ Recettes diverses (hors menu)</span><strong className="num">{money(m.income, cur)}<span className="ct-go" aria-hidden="true">›</span></strong></button>
           <button type="button" className={`ct-row ct-click ${m.unallocated ? 'ct-warn' : ''}`} data-testid="mm-unallocated" onClick={openUnalloc}><span>− Charges non réparties{m.unallocParts.length ? ` (${m.unallocParts.length})` : ''}</span><strong className="num">{m.unallocated ? '−' : ''}{money(m.unallocated, cur)}<span className="ct-go" aria-hidden="true">›</span></strong></button>
           {m.salesAdjust !== 0 && <div className="ct-row"><span>Ajustement des ventes</span><strong className="num">{money(m.salesAdjust, cur)}</strong></div>}
-          <div className={`ct-row ct-total ${m.result >= 0 ? 'ct-ok' : 'ct-bad'}`}><span>{m.result >= 0 ? 'Bénéfice' : 'Perte'}</span><strong className="num" data-testid="mm-result">{money(m.result, cur)}</strong></div>
+          <ProfitLines x={{ result: m.entered, gaps: m.gaps, realResult: m.result, closedDays: m.closedDays }} cur={cur} testid="mm-profit" gapsLabel={PROFIT_LABELS.unshared} />
         </div>
         {m.provisional && <Notice kind="info"><span data-testid="mm-provisional">Parts <strong>provisoires</strong> : la semaine (ou le mois) d’un achat n’est pas terminée. La part d’un jour change avec les ventes et achats suivants ; elle devient définitive après le dimanche (ou la fin du mois).</span></Notice>}
-        {m.ok ? <Notice kind="ok"><span data-testid="mm-check">Contrôle automatique : le total est égal au bénéfice des Rapports ({money(m.reportResult, cur)}).</span></Notice>
-          : <Notice kind="error"><span data-testid="mm-check">Écart de {money(m.result - m.reportResult, cur)} avec le bénéfice des Rapports ({money(m.reportResult, cur)}). Signalez-le.</span></Notice>}
+        {m.ok ? <Notice kind="ok"><span data-testid="mm-check">Contrôle automatique : le total est égal au bénéfice réel des Rapports ({money(m.reportResult, cur)}).</span></Notice>
+          : <Notice kind="error"><span data-testid="mm-check">Écart de {money(m.result - m.reportResult, cur)} avec le bénéfice réel des Rapports ({money(m.reportResult, cur)}). Signalez-le.</span></Notice>}
       </div>
       {detail && (
         <Sheet title={detail.title} onClose={() => setDetail(null)}>
@@ -144,8 +146,8 @@ export function printMarginA4(m: MenuMargin, label: string, cur: string) {
   }
   const body = a4Table({ title: 'Marge par plat', head: ['Plat', 'Qté', 'Ventes', 'Achats directs', 'Part répartie', 'Marge', '%'], num: [1, 2, 3, 4, 5, 6], rows,
     foot: ['Total des plats', m.total.qty, A(m.total.sales), A(-m.total.direct), A(-m.total.shared), A(m.total.margin), p(m.total.pct)] })
-    + a4Table({ title: 'Du résultat des plats au bénéfice', head: ['', 'Montant'], num: [1], rows: [['Total des marges des plats', A(m.total.margin)], ['+ Recettes diverses (hors menu)', A(m.income)], ['− Charges non réparties', A(-m.unallocated)], ...(m.salesAdjust ? [['Ajustement des ventes', A(m.salesAdjust)]] : [])], foot: [m.result >= 0 ? 'Bénéfice' : 'Perte', A(m.result)] })
-    + `<p class="muted">${m.ok ? 'Contrôle : égal au bénéfice des Rapports.' : 'ATTENTION : écart avec le bénéfice des Rapports.'} Achat d’un plat : déduit de ce plat ; achat d’un type : réparti entre ses plats au prorata des ventes ; achat général : réparti entre tous les plats au prorata des ventes de sa période d’imputation.</p>`
+    + a4Table({ title: 'Du résultat des plats au bénéfice', head: ['', 'Montant'], num: [1], rows: [['Total des marges des plats', A(m.total.margin)], ['+ Recettes diverses (hors menu)', A(m.income)], ['− Charges non réparties', A(-m.unallocated)], ...(m.salesAdjust ? [['Ajustement des ventes', A(m.salesAdjust)]] : []), [PROFIT_LABELS.entered, A(m.entered)], [PROFIT_LABELS.unshared, (m.gaps > 0 ? '+' : '') + A(m.gaps)]], foot: [PROFIT_LABELS.real, A(m.result)] })
+    + `<p class="muted">${m.ok ? 'Contrôle : égal au bénéfice réel des Rapports.' : 'ATTENTION : écart avec le bénéfice réel des Rapports.'} Achat d’un plat : déduit de ce plat ; achat d’un type : réparti entre ses plats au prorata des ventes ; achat général : réparti entre tous les plats au prorata des ventes de sa période d’imputation.</p>`
     + (m.unallocParts.length ? a4Table({ title: 'Charges non réparties', head: ['Date', 'Achat', 'Destination', 'Raison', 'Montant'], num: [4], rows: m.unallocParts.map((x) => [fr(x.date), h(x.categoryName + (x.description ? ' · ' + x.description : '')), h(x.destName), h(x.basis), A(x.share)]) }) : '');
   printA4('Résultat par menu', label, body);
 }

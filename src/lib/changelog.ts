@@ -4,6 +4,14 @@ export interface Release { version: string; date: string; items: string[] }
 
 export const CHANGELOG: Release[] = [
   {
+    version: '1.8.8', date: '2026-12-28', items: [
+      'Le bénéfice compte maintenant les écarts de caisse des jours clôturés : « Bénéfice selon ventes saisies » + « Écarts de caisse (ventes non saisies / manques) » = « Bénéfice réel ». Un excédent s’ajoute, un manque se retire ; un jour pas encore clôturé n’a pas d’écart.',
+      'Rapports (jour, semaine, mois, année, période libre), graphique, Accueil, Versements, rapport WhatsApp de la semaine, impressions et exports affichent le bénéfice réel. Le rapport journalier envoyé par l’administration montre aussi ces 3 lignes ; celui de la Gérante ne change pas.',
+      'Résultat par menu : l’écart ne peut pas être attribué à un plat, il est sur sa propre ligne « Écarts de caisse (non répartis) ».',
+      'Le calcul de « À verser » ne change pas, et aucune donnée enregistrée n’est modifiée. Une semaine déjà verrouillée sans les écarts porte une mention avec le chiffre enregistré.',
+    ],
+  },
+  {
     version: '1.8.7', date: '2026-12-21', items: [
       'Achats et dépenses : les charges du mois (Loyer, Salaires, Électricité et eau, Téléphone et Internet, et toute catégorie « Du mois ») se saisissent avec un seul champ « Montant (Ar) », sans quantité, unité ni prix unitaire. Les noms des employés se notent dans la Description.',
       'Si l’imputation choisie passe à « Du mois », le formulaire montre le champ Montant ; si elle revient à « Du jour » ou « De la semaine », quantité, unité et prix unitaire reviennent (le montant est gardé).',

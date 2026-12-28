@@ -653,7 +653,7 @@ try {
   await p.getByRole('button', { name: 'Enregistrer le versement' }).click();
   await p.getByTestId('week-report').waitFor(); await p.keyboard.press('Escape'); await p.getByTestId('week-report').waitFor({ state: 'detached' });
   ok(N(await p.getByTestId('w-paid').innerText()) === '13 500 Ar' && N(await p.getByTestId('w-remaining').innerText()) === '0 Ar', 'deux versements dans la semaine : tout est versé');
-  ok((await text(p)).includes('Déficit de la semaine'), 'résultat de la semaine : déficit (la part du loyer dépasse les ventes du test)');
+  ok((await text(p)).includes('Perte réelle de la semaine'), 'résultat de la semaine : déficit (la part du loyer dépasse les ventes du test)');
   ok((await p.evaluate(() => window.__resto1.all('expenses').length)) === 4, 'un versement n’est pas une dépense (aucune dépense créée)');
   await shot(p, '27-versements');
   // Clôture avec écart
@@ -2527,7 +2527,7 @@ try {
     ok(au && N(au.details).includes('10 000 Ar') && au.details.includes('M. Rakoto'), 'journal : « Apport du propriétaire »');
     // Bénéfice inchangé
     const kAfter = await benef();
-    const pick = (k) => (k.match(/(Bénéfice|Perte)\s*-?[\d\s]+Ar/) ?? [''])[0];
+    const pick = (k) => (k.match(/(Bénéfice réel|Perte réelle)\s*[−-]?[\d\s]+Ar/) ?? [''])[0];
     ok(pick(kBefore) && pick(kBefore) === pick(kAfter), `rapports : bénéfice inchangé (${pick(kAfter)})`);
     ok(N(await p.getByTestId('r-contributions').innerText()).includes('10 000 Ar'), 'rapports : apports du propriétaire affichés, net reçu par le propriétaire');
     // Versements : apports et net reçu ; saisie et annulation depuis Versements
@@ -2666,9 +2666,9 @@ try {
     ok(h.includes('40 000 Ar') && h.includes('−15 000 Ar') && h.includes('−7 600 Ar') && h.includes('17 400 Ar') && h.includes('43,5 %'), 'Vorona sy henakisoa : ventes 40 000, achats directs 15 000, part répartie 7 600 (riz du lundi 3 600 + charbon 4 000), marge 17 400 (43,5 %)');
     ok(t.includes('20 000 Ar') && t.includes('−9 000 Ar') && t.includes('−5 000 Ar') && t.includes('6 000 Ar') && t.includes('30 %'), 'Tilapia sauce : ventes 20 000 (commande non payée exclue), achats 9 000, part 5 000 (riz 3 000 + charbon 2 000), marge 6 000 (30 %)');
     ok(j.includes('10 000 Ar') && j.includes('−1 000 Ar') && j.includes('9 000 Ar') && j.includes('90 %'), 'Jus : pas de riz, 1 000 de charbon (au prorata des ventes de la semaine), marge 9 000');
-    const resTxt = N(await p.getByTestId('mm-result').innerText()), benef = N(await p.getByTestId('r-result').innerText());
+    const resTxt = N(await p.getByTestId('mm-profit-real').innerText()), benef = N(await p.getByTestId('r-result').innerText());
     ok(resTxt === '29 400 Ar' && benef === '29 400 Ar' && N(await p.getByTestId('mm-unallocated').innerText()).includes('3 000 Ar') && N(await p.getByTestId('mm-total-margin').innerText()) === '32 400 Ar', 'total : marges 32 400 − non réparti 3 000 (Ravitoto sans vente) = 29 400 = bénéfice des Rapports');
-    ok(N(await p.getByTestId('mm-check').innerText()).includes('égal au bénéfice des Rapports'), 'contrôle automatique affiché');
+    ok(N(await p.getByTestId('mm-check').innerText()).includes('égal au bénéfice réel des Rapports'), 'contrôle automatique affiché');
     ok(N(await p.locator('[data-testid="mm-subtotal"][data-name="VARY SY LAOKA"]').innerText()).includes('23 400 Ar'), 'sous-total VARY SY LAOKA : 17 400 + 6 000 = 23 400');
     await p.getByTestId('menu-margin').scrollIntoViewIfNeeded();
     await shot(p, '132-resultat-par-menu-rapports');
@@ -2705,7 +2705,7 @@ try {
     await p.getByRole('tab', { name: 'Récapitulatif' }).click();
     await p.getByTestId('sales-margin').getByRole('radio', { name: 'Semaine' }).click();
     await p.getByTestId('sales-margin').getByTestId('mm-table').waitFor();
-    ok(N(await p.getByTestId('sales-margin').getByTestId('mm-result').innerText()) === '29 400 Ar', 'Ventes › Récapitulatif : même résultat par menu (29 400 Ar)');
+    ok(N(await p.getByTestId('sales-margin').getByTestId('mm-profit-real').innerText()) === '29 400 Ar', 'Ventes › Récapitulatif : même résultat par menu (29 400 Ar)');
     await p.getByTestId('sales-margin').scrollIntoViewIfNeeded();
     await shot(p, '135-resultat-par-menu-ventes');
     // ---------- Cas réel : 40 kg de henakisoa × 18 000 Ar = 720 000 Ar le lundi, pour la semaine, « Plats au porc » ----------
@@ -2822,7 +2822,7 @@ try {
     await p.getByRole('radio', { name: 'Semaine' }).click();
     await p.getByLabel('Date', { exact: true }).fill(W);
     await p.getByTestId('mm-table').waitFor();
-    ok((await mrow('Tilapia sauce')).includes('−10 000 Ar') && N(await p.getByTestId('mm-result').innerText()) === '28 400 Ar' && N(await p.getByTestId('r-result').innerText()) === '28 400 Ar', 'après synchronisation : Tilapia achats directs 10 000, bénéfice 28 400 = Rapports');
+    ok((await mrow('Tilapia sauce')).includes('−10 000 Ar') && N(await p.getByTestId('mm-profit-real').innerText()) === '28 400 Ar' && N(await p.getByTestId('r-result').innerText()) === '28 400 Ar', 'après synchronisation : Tilapia achats directs 10 000, bénéfice 28 400 = Rapports');
     const now = new Map(await p.evaluate(() => window.__resto1.all('expenses').map((e) => [e.id, JSON.stringify([e.id, e.destination ?? '', e.destItem ?? '', e.total])])));
     const before = JSON.parse(snapBefore);
     ok(before.length > 0 && before.every((x) => now.get(x[0]) === JSON.stringify(x)), `achats existants (${before.length}) : aucune modification (destination gardée)`);
@@ -2882,7 +2882,7 @@ try {
     ok(msg.includes('*Les 3 plats les plus vendus*') && msg.includes('1. 4 × Vorona sy henakisoa : 32 000 Ar') && msg.includes('2. 2 × Tilapia sauce : 20 000 Ar') && msg.includes('3. 2 × Jus (exemple) : 4 000 Ar'), 'message : plats les plus vendus (jusqu’à 10)');
     ok(msg.includes('*Achats et dépenses de la Gérante*') && msg.includes('viande (Viande et volaille) · 1 kg × 15 000 Ar : 15 000 Ar') && msg.includes('*Total (1 achat) : 15 000 Ar*') && !msg.includes('Apports') && !msg.includes('Versements'), 'message : achats et dépenses de la Gérante en détail avec leur total ; ni apports ni versements');
     ok(theo === '43 000 Ar' && msg.includes('Solde théorique : 43 000 Ar') && !msg.includes('Fonds') && msg.includes('*Argent compté (remis à l’Administrateur) : 58 000 Ar*') && msg.includes('*Écart : +15 000 Ar (excédent)*') && msg.includes('Remarque : pièces manquantes') && msg.includes('*Horaires*'), `message (1.8.6) : ventes encaissées, solde théorique (${theo}, comme la Caisse du jour), argent compté, écart signé, remarque, horaires`);
-    ok(/Caisse clôturée par Rado Rakoto à \d\d:\d\d/.test(msg) && !/Bénéfice/.test(msg), 'message : sans bénéfice du jour ; qui a clôturé et à quelle heure');
+    ok(/Caisse clôturée par Rado Rakoto à \d\d:\d\d/.test(msg) && msg.includes('Écarts de caisse (ventes non saisies / manques) : +15 000 Ar') && msg.includes('*Bénéfice réel : '), 'message envoyé par l’administration (1.8.8) : écart +15 000 dans le bénéfice réel ; qui a clôturé et à quelle heure');
     await shot(p, '141-rapport-whatsapp-ordinateur');
     const [pop] = await Promise.all([p.waitForEvent('popup'), p.getByTestId('wa-send').click()]);
     ok(pop.url().startsWith('https://wa.me/261341234567?text='), 'clic : WhatsApp s’ouvre avec le message');
@@ -2903,7 +2903,7 @@ try {
     await p.getByLabel('Date', { exact: true }).fill(R0);
     await p.getByTestId('r-result').waitFor();
     const benef = N(await p.getByTestId('r-result').innerText());
-    ok(!msg.includes(benef) && !/Bénéfice/.test(msg), `rapport journalier (1.8.2) : le bénéfice (${benef} dans Rapports) n’est plus dans le message`);
+    ok(msg.includes(`*Bénéfice réel : ${benef}*`), `rapport journalier de l’administration (1.8.8) : même bénéfice réel que les Rapports (${benef})`);
     await A.ctx.close();
     // Téléphone et tablette (même appareil, données locales) : l'application WhatsApp s'ouvre directement, même hors connexion
     for (const [name, vp, ua, shotName] of [
@@ -3151,7 +3151,7 @@ try {
         // Rapport WhatsApp
         await p.getByTestId('wa-resend').click();
         const msg = N(await p.getByTestId('wa-text').innerText());
-        if (isAdmin) ok(msg.includes('Viande (test droits)') && msg.includes('Sachets (test droits)') && !/Charbon|Salaire|Gaz admin|Bouteilles|Bénéfice|Versements|Apports/.test(msg) && msg.includes('Argent compté (remis à l’Administrateur) : 25 000 Ar') && msg.includes('Solde théorique : 25 000 Ar'), `${key} : rapport journalier avec les achats de l’équipe seulement (pas ceux de l’Administrateur), sans bénéfice`);
+        if (isAdmin) ok(msg.includes('Viande (test droits)') && msg.includes('Sachets (test droits)') && !/Charbon|Salaire|Gaz admin|Bouteilles|Versements|Apports/.test(msg) && msg.includes('Bénéfice selon ventes saisies') && msg.includes('Bénéfice réel') && msg.includes('Argent compté (remis à l’Administrateur) : 25 000 Ar') && msg.includes('Solde théorique : 25 000 Ar'), `${key} : rapport journalier avec les achats de l’équipe seulement (pas ceux de l’Administrateur) et les lignes du bénéfice`);
         else { ok(msg.includes('Viande (test droits) (Viande et volaille) · 1 forfait × 12 000 Ar : 12 000 Ar') && msg.includes('Total (1 achat) : 12 000 Ar') && !/Sachets|Charbon|Salaire|Gaz admin|Bouteilles|Poulet patron|Bénéfice|Versements|Apports|administration/.test(msg) && msg.includes('Argent compté (remis à l’Administrateur) : 25 000 Ar') && msg.includes('Solde théorique : 25 000 Ar') && msg.includes('Écart : 0 Ar (aucun écart)'), 'Gérante : rapport journalier avec seulement ses achats en détail, sans bénéfice ; caisse clôturée : solde théorique, argent compté, écart 0'); await shot(p, '182-whatsapp-gerante'); }
         await p.keyboard.press('Escape');
       } else {
@@ -3426,7 +3426,7 @@ try {
     await p.getByRole('button', { name: 'Enregistrer le versement' }).click();
     await p.getByTestId('week-report').waitFor();
     const wt = N(await p.getByTestId('week-report').getByTestId('wa-text').innerText());
-    ok(/\*?BÉNÉFICE DE LA SEMAINE \((excédent|déficit)\) : /.test(wt) && /À verser \(17 000 Ar\) (=|≠) Bénéfice/.test(wt) && wt.includes('Déjà versé : 17 000 Ar'), 'rapport WhatsApp : BÉNÉFICE DE LA SEMAINE, montants versés, égalité ou explication');
+    ok(wt.includes('BÉNÉFICE DE LA SEMAINE') && /Bénéfice réel \((excédent|déficit)\) : /.test(wt) && /À verser \(17 000 Ar\) (=|≠) Bénéfice/.test(wt) && wt.includes('Déjà versé : 17 000 Ar'), 'rapport WhatsApp : BÉNÉFICE DE LA SEMAINE, montants versés, égalité ou explication');
     ok(wt.includes('verrouillée'), 'rapport : semaine entièrement versée et verrouillée');
     await shot(p, '175-whatsapp-benefice');
     await p.keyboard.press('Escape'); await p.getByTestId('week-report').waitFor({ state: 'detached' });
@@ -3459,7 +3459,7 @@ try {
     await p.getByTestId('ph-2025-06-02').click();
     await p.getByTestId('week-detail').waitFor();
     const det = N(await p.getByTestId('week-detail').innerText());
-    ok(det.includes('Porc 8 kg (test 1.7.5)') && det.includes('Rapprochement') && det.includes('Bénéfice de la semaine') && det.includes('Lun 02/06'), 'détail de la semaine : 7 jours, dépenses de l’Administrateur, rapprochement, bénéfice');
+    ok(det.includes('Porc 8 kg (test 1.7.5)') && det.includes('Rapprochement') && det.includes('Bénéfice selon ventes saisies') && det.includes('Bénéfice réel') && det.includes('Lun 02/06'), 'détail de la semaine : 7 jours, dépenses de l’Administrateur, rapprochement, bénéfice');
     await shot(p, '175-detail-semaine');
     await p.getByTestId('wdet-print').click();
     await p.locator('.ticket, .a4, iframe').first().waitFor({ timeout: 8000 }).catch(() => {});
@@ -3973,6 +3973,111 @@ try {
     await p.waitForFunction(() => !!window.__resto1, null, { timeout: 15000 });
     await p.evaluate(async (ids) => { const R = window.__resto1; const now = new Date().toISOString();
       for (const id of ids.filter(Boolean)) { const e = R.get('expenses', id); await R.save('expenses', { ...e, id: 'annul-187-' + id, at: now, qty: -e.qty, total: -e.total, cancelOf: id, reason: 'test' }); } }, ids);
+    await A.ctx.close();
+  }
+  // ---------- 50. Écarts de caisse dans le bénéfice 1.8.8 : +5 000 le mardi, −1 500 le jeudi, vendredi pas clôturé ----------
+  {
+    let A = await open(); p = A.p;
+    await p.goto(URL_);
+    await p.waitForFunction(() => !!window.__resto1, null, { timeout: 15000 });
+    const PW = 'Ecarts188!';
+    await p.evaluate(async (PW) => {
+      const R = window.__resto1; const H = await R.hashSecret(PW); const now = new Date().toISOString();
+      for (const [id, username, fullName, roleId] of [['u188-adm', 'tiana.admin', 'Tiana Admin', 'role-admin'], ['u188-ger', 'soa.gerante', 'Soa Gérante', 'role-gerante']])
+        await R.save('users', { id, username, fullName, roleId, active: true, passwordHash: H, mustChangePassword: false, passwordChangedAt: now });
+      const MENU = { r: ['Ravitoto (exemple)', 'VARY SY LAOKA', 6000], h: ['Henakisoa ritra (exemple)', 'VARY SY LAOKA', 8000], j: ['Jus naturel (exemple)', 'Boissons', 2000] };
+      let n = 0;
+      const S = (date, items) => { n++; const lines = items.map(([k, qty]) => ({ itemId: 'x188-' + k, typeId: 't188-' + MENU[k][1], name: MENU[k][0], typeName: MENU[k][1], qty, unitPrice: MENU[k][2], total: qty * MENU[k][2] }));
+        return { id: 's188-' + n, kind: 'sale', number: 'T-188-' + n, date, at: date + 'T09:00:00.000Z', lines, total: lines.reduce((t, l) => t + l.total, 0), sellerName: 'Vola', payState: 'paid', paidDate: date, paidAt: date + 'T09:05:00.000Z' }; };
+      await R.save('sales', [S('2025-08-04', [['r', 8], ['j', 6]]), S('2025-08-05', [['r', 10], ['h', 5], ['j', 10]]), S('2025-08-07', [['h', 8], ['j', 8]]), S('2025-08-08', [['r', 5]]), S('2025-08-12', [['r', 10]])]);
+      const E = (id, date, total, categoryId, categoryName, description, by, paidBy = 'cash') => ({ id, flow: 'expense', date, time: '07:00', at: date + 'T04:00:00.000Z', categoryId, categoryName, description, qty: 1, unit: 'forfait', unitPrice: total, total, imputation: 'day', paidBy, byId: by[0], byName: by[1] });
+      const G = ['u188-ger', 'Soa Gérante'], AD = ['u188-adm', 'Tiana Admin'];
+      await R.save('expenses', [E('e188-1', '2025-08-05', 30000, 'cat-legumes', 'Légumes et brèdes', 'Ravitoto', G), E('e188-2', '2025-08-07', 20000, 'cat-legumes', 'Légumes et brèdes', 'Légumes', G), E('e188-3', '2025-08-04', 45000, 'cat-viande', 'Viande et volaille', 'Henakisoa', AD, 'admin')]);
+      // Lundi 60 000 juste ; mardi théorique 90 000, compté 95 000 ; jeudi théorique 60 000, compté 58 500 ; vendredi 30 000 pas clôturé.
+      const C = (date, theoretical, counted, note) => ({ id: 'cl-' + date, date, status: 'closed', opening: 0, theoretical, counted, gap: counted - theoretical, note, closedAt: date + 'T17:30:00.000Z', closedByName: 'Soa Gérante' });
+      await R.save('closings', [C('2025-08-04', 60000, 60000, ''), C('2025-08-05', 90000, 95000, 'Ventes non saisies au moment du rush'), C('2025-08-07', 60000, 58500, 'Erreur de monnaie'), C('2025-08-12', 60000, 62000, 'Excédent')]);
+      // Semaine du 11/08 verrouillée avant la 1.8.8 : bénéfice enregistré sans les écarts.
+      await R.save('payouts', { id: 'p188', from: 'admin', week: '2025-08-11', date: '2025-08-18', time: '08:00', at: now, amount: 62000, receivedBy: 'Grand patron', note: '', byName: 'Tiana Admin' });
+      await R.save('settings', { id: 'weeklock-2025-08-11', kind: 'weekLock', monday: '2025-08-11', status: 'locked', lockedAt: '2025-08-18T05:00:00.000Z', lockedByName: 'Tiana Admin', due: 62000, paid: 62000, result: 60000 });
+      await R.save('settings', { id: 'company', bossWhatsapp: '034 12 345 67' });
+    }, PW);
+    const stored = () => p.evaluate(() => { const R = window.__resto1; return JSON.stringify([...['04', '05', '07', '12'].map((d) => R.get('closings', 'cl-2025-08-' + d)), ...[1, 2, 3, 4, 5].map((i) => R.get('sales', 's188-' + i)), R.get('settings', 'weeklock-2025-08-11'), R.get('payouts', 'p188')]); });
+    const before = await stored();
+    await A.ctx.close();
+    const tx = async (id) => N(await p.getByTestId(id).first().innerText());
+    for (const [vp, tag] of [[{ width: 1280, height: 860 }, 'ordinateur'], [{ width: 390, height: 844 }, 'telephone']]) {
+      A = await open(vp, profile, { deviceScaleFactor: 2 }); p = A.p;
+      const at = async (id, name) => { await p.getByTestId(id).first().evaluate((el) => el.scrollIntoView({ block: 'center' })); await p.waitForTimeout(250); await shot(p, `188-${name}-${tag}`); };
+      await p.goto(URL_);
+      await loginAs('tiana.admin', PW);
+      await p.getByRole('heading', { name: 'Bonjour Tiana' }).waitFor();
+      await p.goto(URL_ + '#/rapports');
+      await p.getByRole('radio', { name: 'Semaine' }).click();
+      await p.getByLabel('Date', { exact: true }).fill('2025-08-06');
+      await p.getByTestId('mm-table').waitFor();
+      ok(await tx('r-profit-entered') === '195 000 Ar' && await tx('r-profit-gaps') === '+3 500 Ar' && await tx('r-profit-real') === '198 500 Ar' && await tx('r-result') === '198 500 Ar', `${tag} : Rapports semaine, selon ventes saisies 195 000 + écarts 3 500 = bénéfice réel 198 500 (résultat principal)`);
+      ok(await tx('mm-profit-gaps') === '+3 500 Ar' && await tx('mm-profit-real') === '198 500 Ar' && (await tx('menu-margin')).includes('Écarts de caisse (non répartis)') && (await tx('mm-check')).includes('égal au bénéfice réel des Rapports'), `${tag} : marge par plat, écarts non répartis et contrôle juste`);
+      await p.getByTestId('report-kpis').evaluate((el) => window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY - 90)); await p.waitForTimeout(250); await shot(p, `188-rapports-${tag}`);
+      await at('r-profit-real', 'rapports-compte-resultat');
+      await at('mm-profit-real', 'marge-par-plat');
+      if (tag === 'ordinateur') {
+        const [dl] = await Promise.all([p.waitForEvent('download'), p.getByRole('button', { name: 'Exporter (CSV)' }).click()]);
+        const csv = readFileSync(await dl.path(), 'utf8');
+        ok(csv.includes('Bénéfice selon ventes saisies;195000') && csv.includes('Écarts de caisse (ventes non saisies / manques);3500') && csv.includes('Bénéfice réel;198500'), 'export CSV des Rapports : les 3 lignes');
+        const [dx] = await Promise.all([p.waitForEvent('download'), p.getByTestId('mm-csv').click()]);
+        ok(readFileSync(await dx.path(), 'utf8').includes('Écarts de caisse (non répartis);;;;;3500'), 'export de la marge par plat : ligne des écarts');
+        await p.getByRole('button', { name: 'Imprimer A4 / PDF' }).click();
+        const a4 = N(await p.evaluate(() => window.__lastA4 ?? '')).replace(/&nbsp;/g, ' ');
+        ok(a4.includes('Bénéfice selon ventes saisies') && a4.includes('+3 500 Ar') && a4.includes('198 500 Ar'), 'rapport A4 / PDF : les 3 lignes');
+        { const P = await A.ctx.newPage(); await P.setViewportSize({ width: 900, height: 1200 }); await P.setContent(a4); await shot(P, '188-rapport-a4'); await P.close(); }
+        for (const [day, gap, real] of [['2025-08-05', '+5 000 Ar', '95 000 Ar'], ['2025-08-07', '−1 500 Ar', '58 500 Ar'], ['2025-08-08', '0 Ar', '30 000 Ar']]) {
+          await p.getByRole('radio', { name: 'Jour' }).click(); await p.getByLabel('Date', { exact: true }).fill(day); await p.waitForTimeout(200);
+          ok(await tx('r-profit-gaps') === gap && await tx('r-result') === real, `Rapports du ${day} : écart ${gap}, bénéfice réel ${real}${day.endsWith('08') ? ' (jour pas clôturé : aucun écart)' : ''} [${await tx('r-result')}]`);
+        }
+        await p.getByRole('radio', { name: 'Mois' }).click(); await p.getByLabel('Date', { exact: true }).fill('2025-08-06'); await p.waitForTimeout(200);
+        ok(await tx('r-profit-gaps') === '+5 500 Ar' && await tx('r-result') === '260 500 Ar', `Rapports du mois : écarts des 2 semaines +5 500, bénéfice réel 260 500 [${await tx('r-result')}]`);
+      }
+      await p.goto(URL_ + '#/versements?semaine=2025-08-04');
+      await p.getByTestId('week-days').waitFor();
+      ok(await tx('w-due') === '198 500 Ar' && await tx('w-result') === '198 500 Ar' && await tx('w-profit-entered') === '195 000 Ar' && await tx('w-profit-gaps') === '+3 500 Ar', `${tag} : Versements, à verser inchangé 198 500, bénéfice réel 198 500 (195 000 + 3 500) [${await tx('w-due')}]`);
+      ok(await tx('reco-total') === '198 500 Ar' && await p.getByTestId('reco-gaps').count() === 0 && (await tx('week-reco')).includes('vérifié'), `${tag} : rapprochement, À verser = Bénéfice réel`);
+      await p.getByTestId('w-due').evaluate((el) => window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY - 90)); await p.waitForTimeout(250); await shot(p, `188-versements-${tag}`);
+      await at('w-profit-real', 'versements-resultat');
+      await p.getByTestId('week-report-open').click();
+      await p.getByTestId('week-report').waitFor();
+      const wt = N(await p.getByTestId('wa-text').innerText());
+      ok(wt.includes('Bénéfice selon ventes saisies : 195 000 Ar') && wt.includes('Écarts de caisse (ventes non saisies / manques) : +3 500 Ar') && wt.includes('Bénéfice réel (excédent) : 198 500 Ar') && wt.includes('À verser (198 500 Ar) = Bénéfice réel (198 500 Ar)'), `${tag} : WhatsApp de la semaine, les 3 lignes`);
+      await p.getByTestId('wa-text').getByText('Bénéfice réel', { exact: false }).last().evaluate((el) => el.scrollIntoView({ block: 'center' })); await p.waitForTimeout(250);
+      await shot(p, `188-whatsapp-semaine-${tag}`);
+      await p.keyboard.press('Escape');
+      await p.goto(URL_ + '#/versements?semaine=2025-08-11');
+      await p.getByTestId('lock-without-gaps').waitFor();
+      ok((await tx('lock-without-gaps')).includes('60 000 Ar') && await tx('w-result') === '62 000 Ar', `${tag} : semaine verrouillée avant la 1.8.8, mention avec le chiffre enregistré (60 000), bénéfice réel affiché 62 000`);
+      await at('lock-without-gaps', 'semaine-verrouillee');
+      await p.goto(URL_ + '#/caisse-du-jour?jour=2025-08-05');
+      await p.getByTestId('wa-resend').click();
+      const dt = N(await p.getByTestId('wa-text').innerText());
+      ok(dt.includes('Bénéfice selon ventes saisies : 90 000 Ar') && dt.includes('Bénéfice réel : 95 000 Ar'), `${tag} : rapport journalier de l’Administrateur, les 3 lignes`);
+      await p.getByTestId('wa-text').getByText('Bénéfice réel', { exact: false }).last().evaluate((el) => el.scrollIntoView({ block: 'center' })); await p.waitForTimeout(250);
+      await shot(p, `188-whatsapp-jour-${tag}`);
+      await p.keyboard.press('Escape');
+      await A.ctx.close();
+    }
+    // Gérante : rien de plus qu'avant
+    A = await open(); p = A.p;
+    await p.goto(URL_);
+    await loginAs('soa.gerante', PW);
+    await p.getByRole('heading', { name: 'Bonjour Soa' }).waitFor();
+    await p.goto(URL_ + '#/caisse-du-jour?jour=2025-08-05');
+    await p.getByTestId('ct-day-profit').waitFor();
+    ok((await tx('ct-day-profit')).includes('95 000 Ar') && !(await text(p)).includes('selon ventes saisies'), 'Gérante : une seule ligne « Bénéfice du jour (provisoire) », comme avant');
+    await p.getByTestId('wa-resend').click();
+    ok(!/énéfice/.test(await p.getByTestId('wa-text').innerText()), 'Gérante : rapport journalier toujours sans bénéfice');
+    await p.keyboard.press('Escape');
+    for (const r of ['rapports', 'versements']) { await p.goto(URL_ + '#/' + r); await p.getByTestId('access-denied').waitFor(); }
+    ok(true, 'Gérante : Rapports et Versements toujours réservés');
+    ok(await stored() === before, 'clôtures, ventes, semaine verrouillée et versement enregistrés : inchangés');
+    await p.evaluate(async () => { for (const id of ['u188-adm', 'u188-ger']) await window.__resto1.save('users', { id, active: false }); });
     await A.ctx.close();
   }
 } catch (e) {

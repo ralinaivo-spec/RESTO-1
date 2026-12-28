@@ -9,7 +9,7 @@ import { perm } from '../lib/permissions';
 import { payoutReceiptDoc, summaryDoc } from '../lib/print';
 import { dayHours, hoursLines } from '../lib/dayHours';
 import type { LoginLog, User } from '../lib/auth';
-import { addContribution, addPayout, cancelContribution, cancelPayout, cashDetail, cashLines, cashViewOf, type Contribution, type ContributionInput, closeDay, type CashDetailKind, daySummary, openingOf, reopenDay, noteOpeningReset, fixCarriedOpenings, setOpening, weekDays, weekReconcile, weekSummary, type WeekDay, lockBlocker, movePayoutWeek, payWeek, relockWeek, reopenWeek, weekPayState, type Closing, type Payout, type PayoutInput, defaultPayWeek, fixLegacyPayoutWeeks, unpaidWeeks, weekFinished, type CashData } from '../lib/cash';
+import { addContribution, addPayout, cancelContribution, cancelPayout, cashDetail, cashLines, cashViewOf, type Contribution, type ContributionInput, closeDay, lockWithoutGaps, PROFIT_LABELS, type CashDetailKind, daySummary, openingOf, reopenDay, noteOpeningReset, fixCarriedOpenings, setOpening, weekDays, weekReconcile, weekSummary, type WeekDay, lockBlocker, movePayoutWeek, payWeek, relockWeek, reopenWeek, weekPayState, type Closing, type Payout, type PayoutInput, defaultPayWeek, fixLegacyPayoutWeeks, unpaidWeeks, weekFinished, type CashData } from '../lib/cash';
 import { scopeExpenses, type Expense } from '../lib/expenses';
 import { noteLatePayments, weekLockOf, weekLockedMsg, weekLockRecord, type Sale } from '../lib/sales';
 import { SUPERADMIN_ROLE } from '../lib/permissions';
@@ -17,6 +17,7 @@ import { useCompany } from '../lib/settings';
 import { Icon } from '../ui/icons';
 import { Badge, Card, Notice, Select, Sheet, TextInput, download, toast, useAction } from '../ui/kit';
 import { PeriodPicker, usePeriod } from '../ui/period';
+import { ProfitKpi, ProfitLines } from '../ui/profit';
 import { PrintDialog } from '../ui/print';
 import { MoneyField } from './Menus';
 import { SendReportSheet, WeekReportSheet } from './DayReport';
@@ -74,7 +75,7 @@ export function DayCashPage() {
   const lines = cashLines(date, d, view, s);
   const rows: [string, number][] = lines.map((l) => [l.label, l.value]);
   // Bénéfice du jour (provisoire), pour les rôles qui ont le droit de le voir (Administrateur, Gérante).
-  const profit = useMemo(() => (can('finance.dayProfit') ? buildReport({ from: date, to: date }, d).result : null), [date, d.sales, d.expenses, d.payouts, d.closings, d.contributions, can('finance.dayProfit')]);
+  const profit = useMemo(() => (can('finance.dayProfit') ? buildReport({ from: date, to: date }, d).realResult : null), [date, d.sales, d.expenses, d.payouts, d.closings, d.contributions, can('finance.dayProfit')]);
   const doc = () => summaryDoc(c, 'CAISSE DU JOUR', frDate(date + 'T12:00:00') + (open ? ' (non clôturée)' : ' - CLÔTURÉE'), [
     { title: 'Mouvements', rows: [...rows.map(([l, v]) => [l, signed(v, cur)] as [string, string]), ['SOLDE THÉORIQUE', money(s.theoretical, cur)]] },
     ...(s.counted != null ? [{ title: 'Clôture', rows: [['Argent compté', money(s.counted, cur)], ['Écart', signed(s.gap ?? 0, cur)], ...(cl?.note ? [['Remarque', cl.note]] : []), ['Clôturée par', cl?.closedByName ?? '']] as [string, string][] }] : []),
@@ -113,7 +114,7 @@ export function DayCashPage() {
             ))}
             {s.opening === 0 && open && can(perm('cash', 'add')) && <button type="button" className="link inline small ct-edit" data-testid="opening-change" onClick={() => setEditOpening(true)}>+ Monnaie laissée en caisse ce matin (facultatif)</button>}
             <button type="button" className="ct-row ct-total ct-click" data-testid="ct-theoretical" onClick={() => setDetail('theoretical')} aria-label="Solde théorique : voir le calcul"><span>Solde théorique</span><strong className="num"><span data-testid="theoretical">{money(s.theoretical, cur)}</span><span className="ct-go" aria-hidden="true">›</span></strong></button>
-            {profit != null && <div className="ct-row ct-profit" data-testid="ct-day-profit" title="Ventes encaissées et recettes, moins les charges du jour et la part des charges de la semaine et du mois : provisoire jusqu’à la fin de la période."><span>Bénéfice du jour (provisoire)<span className="small muted"> · hors caisse, pour information</span></span><strong className={`num ${profit < 0 ? 'neg' : ''}`}>{money(profit, cur)}</strong></div>}
+            {profit != null && <div className="ct-row ct-profit" data-testid="ct-day-profit" title="Ventes encaissées et recettes, moins les charges du jour et la part des charges de la semaine et du mois : provisoire jusqu’à la fin de la période. Après la clôture, l’écart de caisse est compris."><span>Bénéfice du jour (provisoire)<span className="small muted"> · hors caisse, pour information{s.gap ? ' · écart de caisse compris' : ''}</span></span><strong className={`num ${profit < 0 ? 'neg' : ''}`}>{money(profit, cur)}</strong></div>}
             {s.counted != null && <>
               <div className="ct-row"><span>Argent compté</span><strong className="num">{money(s.counted, cur)}</strong></div>
               <div className={`ct-row ${s.gap ? 'ct-bad' : 'ct-ok'}`}><span>Écart</span><strong className="num" data-testid="gap">{signed(s.gap ?? 0, cur)}</strong></div>
@@ -257,13 +258,14 @@ function weekDoc(c: ReturnType<typeof useCompany>, monday: string, d: ReturnType
   const cancelledC = new Set((d.contributions ?? []).filter((x) => x.cancelOf).map((x) => x.cancelOf));
   const alertDay = (x: WeekDay) => !x.future && x.status !== 'closed' && (x.activity || x.status === 'open');
   const lock = weekLockRecord(monday);
+  const oldLock = lockWithoutGaps(lock, w);
   return summaryDoc(c, 'VERSEMENTS DE LA SEMAINE', `du ${frDate(w.range.from + 'T12:00:00')} au ${frDate(w.range.to + 'T12:00:00')}${lock?.status === 'locked' ? ' - VERSÉE ET VERROUILLÉE' : ''}`, [
     { title: 'Les 7 jours (clôtures de caisse)', rows: days.map((x, i) => [`${DAYS[i].slice(0, 3)} ${x.date.slice(8)}/${x.date.slice(5, 7)} ${x.status === 'closed' ? 'clôturé' : alertDay(x) ? 'NON CLÔTURÉ' : x.future ? 'à venir' : '—'}${x.gap ? ' · écart ' + signed(x.gap, cur) : ''}`, money(x.sales, cur)] as [string, string]) },
     { title: 'Versement au grand patron', rows: [['Argent remis par la Gérante', money(w.handed, cur)], ...(w.handedAdjust ? [['Monnaie du matin, apports, versements pris en caisse', signed(-w.handedAdjust, cur)] as [string, string]] : []), ...(w.pending ? [['Jours pas encore clôturés', signed(w.pending, cur)] as [string, string]] : []), ['Dépenses payées par l’Administrateur', signed(-w.adminExpenses, cur)], ...w.adminList.map((e) => [`  ${e.date.slice(8)}/${e.date.slice(5, 7)} ${e.categoryName}${e.description ? ' · ' + e.description : ''}`, money(e.total, cur)] as [string, string]), ['À VERSER AU GRAND PATRON', money(w.due, cur)], ['Déjà versé', money(w.paid, cur)], ...(w.contributed ? [['Apports du propriétaire', money(w.contributed, cur)] as [string, string]] : []), [w.remaining >= 0 ? 'RESTE À VERSER' : 'TROP VERSÉ', money(Math.abs(w.remaining), cur)]] },
     { title: 'Versements', rows: w.payouts.filter((x) => !x.cancelOf && !cancelled.has(x.id)).map((x) => [`${x.date.slice(8)}/${x.date.slice(5, 7)} ${x.time} versé au grand patron`, money(x.amount, cur)]) },
     { title: 'Apports du propriétaire', rows: w.contributions.filter((x) => !cancelledC.has(x.id)).map((x) => [`${x.date.slice(8)}/${x.date.slice(5, 7)} ${x.time} ${x.givenBy}`, money(x.amount, cur)]) },
-    { title: 'Bénéfice de la semaine', rows: [['Ventes + recettes', money(w.sales + w.income, cur)], ['Charges imputées', money(-w.chargesImputed, cur)], [w.result >= 0 ? 'BÉNÉFICE (EXCÉDENT)' : 'DÉFICIT', money(w.result, cur)]] },
-    { title: reco.lines.length ? 'Rapprochement : différence expliquée' : 'Rapprochement : À verser = Bénéfice', rows: [['À verser', money(reco.due, cur)], ...reco.lines.map((l) => [l.label, signed(l.amount, cur)] as [string, string]), ['= BÉNÉFICE DE LA SEMAINE', money(reco.total, cur)]] },
+    { title: 'Bénéfice de la semaine', rows: [['Ventes + recettes', money(w.sales + w.income, cur)], ['Charges imputées', money(-w.chargesImputed, cur)], [PROFIT_LABELS.entered, money(w.result, cur)], [PROFIT_LABELS.gaps, signed(w.gaps, cur)], [PROFIT_LABELS.real.toUpperCase(), money(w.realResult, cur), true], ...(oldLock != null ? [['Enregistré au verrouillage, sans les écarts', money(oldLock, cur)] as [string, string]] : [])] },
+    { title: reco.lines.length ? 'Rapprochement : différence expliquée' : 'Rapprochement : À verser = Bénéfice réel', rows: [['À verser', money(reco.due, cur)], ...reco.lines.map((l) => [l.label, signed(l.amount, cur)] as [string, string]), ['= BÉNÉFICE RÉEL DE LA SEMAINE', money(reco.total, cur), true]] },
   ]);
 }
 
@@ -340,7 +342,7 @@ export function PayoutsPage() {
         <div className="kpi"><span>Apports du propriétaire</span><strong data-testid="w-contributed">{money(w.contributed, cur)}</strong></div>
         <div className="kpi"><span>Net reçu par le propriétaire</span><strong data-testid="w-net">{money(w.netPaid, cur)}</strong><small className="muted">versements − apports</small></div>
         <div className={`kpi ${w.remaining < 0 ? 'kpi-warn' : ''}`}><span>{w.remaining >= 0 ? 'Reste à verser' : 'Trop versé'}</span><strong data-testid="w-remaining">{money(Math.abs(w.remaining), cur)}</strong></div>
-        <div className={`kpi ${w.result >= 0 ? 'kpi-ok' : 'kpi-bad'}`}><span>{w.result >= 0 ? 'Excédent de la semaine' : 'Déficit de la semaine'}</span><strong data-testid="w-result">{money(w.result, cur)}</strong></div>
+        <ProfitKpi x={w} cur={cur} testid="w-result" suffix=" de la semaine" />
       </div>
       {prevShown && mondayOf(p.date) === prevShown && !location.hash.includes('semaine=') && <Notice kind="info"><span data-testid="week-prev-shown">La dernière semaine terminée{weekPayState(w) === 'paid' ? '' : ' pas encore entièrement versée'} est affichée : le versement de la semaine paie toujours les opérations de la semaine passée (lundi → dimanche), même s’il est fait le lundi ou plus tard. <button className="link inline" onClick={() => p.setDate(ymd())}>Voir la semaine en cours</button></span></Notice>}
       {locked ? <Notice kind="ok"><span data-testid="week-locked"><strong>Semaine entièrement versée et verrouillée</strong>{lock?.lockedAt ? ` le ${frDateTime(lock.lockedAt)}` : ''}{lock?.lockedByName ? ` (${lock.lockedByName})` : ''}. Plus aucune modification possible sur ses ventes, encaissements, achats et dépenses, clôtures et versements.{' '}
@@ -419,15 +421,16 @@ export function PayoutsPage() {
             <div className="ct-row"><span>Ventes encaissées</span><strong className="num">{money(w.sales, cur)}</strong></div>
             <div className="ct-row"><span>Recettes diverses</span><strong className="num">{signed(w.income, cur)}</strong></div>
             <div className="ct-row"><span>Charges de la semaine (achats du jour, part des achats de la semaine et des charges du mois, quel que soit le payeur)</span><strong className="num neg">{signed(-w.chargesImputed, cur)}</strong></div>
-            <div className={`ct-row ct-total ${w.result >= 0 ? 'ct-ok' : 'ct-bad'}`}><span>{w.result >= 0 ? 'Excédent' : 'Déficit'}</span><strong className="num">{money(w.result, cur)}</strong></div>
+            <ProfitLines x={w} cur={cur} testid="w-profit" />
           </div>
-          <p className="small muted">C’est le bénéfice de la semaine. Les apports et les versements n’y entrent pas.</p>
+          <OldLockNote lock={lock} w={w} cur={cur} />
+          <p className="small muted">Les écarts sont ceux des jours clôturés : un excédent vient souvent de ventes encaissées mais pas saisies, un manque est une perte. Les apports et les versements n’entrent pas dans le bénéfice.</p>
         </Card>
       </div>
       <PayoutHistory d={d} onOpen={setDetailWeek} current={w.range.from} todo={todo} onPick={(m) => { replaceRoute(`/versements?semaine=${m}`); p.setDate(m); window.scrollTo(0, 0); }} />
-      <Card title="Rapprochement : « À verser » et « Résultat de la semaine »" icon="list">
-        <Notice kind={reco.lines.length ? 'info' : 'ok'}><span data-testid="reco-explain"><strong>À verser ({money(w.due, cur)})</strong> = l’argent remis par la Gérante, moins ce que l’Administrateur a payé avec. <strong>Résultat ({money(w.result, cur)})</strong> = le bénéfice de la semaine. {reco.lines.length
-          ? <>Il reste une différence de <strong>{signed(w.result - w.due, cur)}</strong> : elle vient des lignes ci-dessous (dépenses payées par le Propriétaire hors restaurant, part des charges du mois, achat payé une autre semaine, écarts de caisse…).</>
+      <Card title="Rapprochement : « À verser » et « Bénéfice réel de la semaine »" icon="list">
+        <Notice kind={reco.lines.length ? 'info' : 'ok'}><span data-testid="reco-explain"><strong>À verser ({money(w.due, cur)})</strong> = l’argent remis par la Gérante, moins ce que l’Administrateur a payé avec. <strong>Bénéfice réel ({money(w.realResult, cur)})</strong> = le bénéfice de la semaine, écarts de caisse compris. {reco.lines.length
+          ? <>Il reste une différence de <strong>{signed(w.realResult - w.due, cur)}</strong> : elle vient des lignes ci-dessous (dépenses payées par le Propriétaire hors restaurant, part des charges du mois, achat payé une autre semaine…).</>
           : <>Ils tombent juste : tout l’argent de la semaine est passé par la caisse ou par l’Administrateur.</>}</span></Notice>
         <div className="cash-table reco" data-testid="week-reco">
           <div className="ct-row ct-total"><span>À verser au grand patron</span><strong className="num">{money(reco.due, cur)}</strong></div>
@@ -435,7 +438,7 @@ export function PayoutsPage() {
             <div key={l.key} className="ct-row" data-testid={`reco-${l.key}`}><span>{l.label}{l.hint && <div className="small muted">{l.hint}</div>}</span><strong className={`num ${l.amount < 0 ? 'neg' : ''}`} data-testid={`reco-${l.key}-amt`}>{signed(l.amount, cur)}</strong></div>
           ))}
           {reco.lines.length === 0 && <div className="ct-row"><span className="muted">Aucune différence</span><strong className="num">0 Ar</strong></div>}
-          <div className={`ct-row ct-total ${reco.total >= 0 ? 'ct-ok' : 'ct-bad'}`}><span>= Résultat de la semaine {reco.ok ? <Badge kind="ok">vérifié</Badge> : <Badge kind="err">à vérifier</Badge>}</span><strong className="num" data-testid="reco-total">{money(reco.total, cur)}</strong></div>
+          <div className={`ct-row ct-total ${reco.total >= 0 ? 'ct-ok' : 'ct-bad'}`}><span>= Bénéfice réel de la semaine {reco.ok ? <Badge kind="ok">vérifié</Badge> : <Badge kind="err">à vérifier</Badge>}</span><strong className="num" data-testid="reco-total">{money(reco.total, cur)}</strong></div>
         </div>
         {reco.unpaidCount > 0 && <p className="small muted" data-testid="reco-unpaid">À noter : {reco.unpaidCount} commande{reco.unpaidCount > 1 ? 's' : ''} de la semaine pas encore payée{reco.unpaidCount > 1 ? 's' : ''} ({money(reco.unpaidTotal, cur)}). Elles ne comptent ni dans l’argent à verser ni dans le résultat tant qu’elles ne sont pas encaissées.</p>}
       </Card>
@@ -525,7 +528,7 @@ function PayoutForm({ shown, d, names, onClose, onSaved }: { shown: string; d: C
             {w.paid !== 0 && <div className="ct-row"><span>Déjà versé</span><strong className="num neg">{signed(-w.paid, cur)}</strong></div>}
             {w.contributed !== 0 && <div className="ct-row"><span>Apports du propriétaire</span><strong className="num">{signed(w.contributed, cur)}</strong></div>}
             <div className="ct-row ct-total"><span>Reste à verser</span><strong className="num" data-testid="pf-rest">{money(rest, cur)}</strong></div>
-            <div className="ct-row"><span className="small muted">Bénéfice de la semaine (pour comparaison)</span><span className="num small">{money(w.result, cur)}</span></div>
+            <div className="ct-row"><span className="small muted">Bénéfice réel de la semaine (pour comparaison)</span><span className="num small">{money(w.realResult, cur)}</span></div>
           </div>
         </div>
         <MoneyField key={k} label="Montant versé (Ar)" value={x.amount} onChange={(v) => setX({ ...x, amount: v })} required autoFocus />
@@ -628,14 +631,14 @@ function PayoutHistory({ d, onOpen, current, todo, onPick }: { d: ReturnType<typ
         <div className="chips">{todo.map((t) => <button key={t.monday} type="button" className="chip" data-testid={`unpaid-${t.monday}`} onClick={() => onPick(t.monday)}>{t.monday.slice(8)}/{t.monday.slice(5, 7)} → {addDays(t.monday, 6).slice(8)}/{addDays(t.monday, 6).slice(5, 7)} · reste {money(t.remaining, cur)}{t.paid > 0 ? ' (partiel)' : ''}</button>)}</div></div>}
       {shown.length === 0 ? <div className="empty">Aucun versement enregistré{month ? ' ce mois-ci' : ''}.</div> : (
         <div className="table-wrap"><table className="t history" data-testid="payout-history">
-          <thead><tr><th>Semaine</th><th>Versé le</th><th className="r">Montant versé</th><th>Saisi par</th><th className="r">Bénéfice de la semaine</th><th className="r">Reste</th><th>Statut</th></tr></thead>
+          <thead><tr><th>Semaine</th><th>Versé le</th><th className="r">Montant versé</th><th>Saisi par</th><th className="r">Bénéfice réel de la semaine</th><th className="r">Reste</th><th>Statut</th></tr></thead>
           <tbody>{shown.map((r) => (
             <tr key={r.monday} data-testid={`ph-${r.monday}`} className={`wd-row ${r.monday === current ? 'ph-current' : ''}`} tabIndex={0} role="button" onClick={() => onOpen(r.monday)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onOpen(r.monday); } }}>
               <td data-label="Semaine"><strong>du {dm(r.monday).slice(0, 5)} au {dm(addDays(r.monday, 6))}</strong> <span className="ct-go" aria-hidden>›</span></td>
               <td data-label="Versé le">{r.last ? `${dm(r.last.date)} ${r.last.time}` : '—'}{r.count > 1 && <div className="small muted">{r.count} versements</div>}</td>
               <td className="r num" data-label="Montant versé"><strong>{money(r.w.paid, cur)}</strong></td>
               <td data-label="Saisi par" className="small muted">{r.handedBy}</td>
-              <td className={`r num ${r.w.result < 0 ? 'neg' : ''}`} data-label="Bénéfice de la semaine">{money(r.w.result, cur)}</td>
+              <td className={`r num ${r.w.realResult < 0 ? 'neg' : ''}`} data-label="Bénéfice réel de la semaine">{money(r.w.realResult, cur)}{lockWithoutGaps(weekLockRecord(r.monday), r.w) != null && <div className="small muted">enregistré sans les écarts</div>}</td>
               <td className="r num" data-label="Reste">{r.w.remaining > 0 ? money(r.w.remaining, cur) : r.w.remaining < 0 ? `trop versé ${money(-r.w.remaining, cur)}` : '—'}</td>
               <td data-label="Statut">{r.state === 'paid' ? <Badge kind="ok">Versé</Badge> : <Badge kind="warn">Partiel</Badge>}{(() => { const lk = weekLockRecord(r.monday); return lk?.status === 'locked' ? <div className="small muted">🔒 verrouillée</div> : lk?.reopenedAt ? <div className="small muted">rouverte</div> : null; })()}</td>
             </tr>
@@ -644,6 +647,13 @@ function PayoutHistory({ d, onOpen, current, todo, onPick }: { d: ReturnType<typ
       )}
     </Card>
   );
+}
+
+/** Semaine verrouillée avant la 1.8.8 : son bénéfice avait été enregistré sans les écarts de caisse (chiffre gardé tel quel). */
+function OldLockNote({ lock, w, cur }: { lock: ReturnType<typeof weekLockRecord>; w: ReturnType<typeof weekSummary>; cur: string }) {
+  const old = lockWithoutGaps(lock, w);
+  if (old == null) return null;
+  return <Notice kind="info"><span data-testid="lock-without-gaps">Cette semaine a été verrouillée avec un bénéfice de <strong>{money(old, cur)}</strong>, sans les écarts de caisse. Ce chiffre enregistré n’est pas modifié : seul l’affichage ajoute les écarts ({signed(w.gaps, cur)}).</span></Notice>;
 }
 
 /** Détail d'une semaine de l'historique : 7 jours, dépenses de l'Administrateur, rapprochement ; Imprimer, Renvoyer sur WhatsApp. */
@@ -672,10 +682,11 @@ function WeekDetailSheet({ monday, d, onClose, onShow, onReport }: { monday: str
           <div className="ct-row ct-total"><span>À verser au grand patron</span><strong className="num">{money(w.due, cur)}</strong></div>
           <div className="ct-row"><span>Versé</span><strong className="num">{money(w.paid, cur)}</strong></div>
           <div className="ct-row"><span>{w.remaining >= 0 ? 'Reste' : 'Trop versé'}</span><strong className="num">{money(Math.abs(w.remaining), cur)}</strong></div>
-          <div className={`ct-row ct-total ${w.result >= 0 ? 'ct-ok' : 'ct-bad'}`}><span>Bénéfice de la semaine</span><strong className="num" data-testid="wdet-result">{money(w.result, cur)}</strong></div>
+          <ProfitLines x={w} cur={cur} testid="wdet-profit" />
         </div>
+        <OldLockNote lock={lock} w={w} cur={cur} />
         <div className="cash-table reco">
-          <div className="ct-row"><span><strong>Rapprochement</strong> : {reco.lines.length ? `différence ${signed(w.result - w.due, cur)}` : 'À verser = Bénéfice'}</span><span>{reco.ok ? <Badge kind="ok">vérifié</Badge> : <Badge kind="err">à vérifier</Badge>}</span></div>
+          <div className="ct-row"><span><strong>Rapprochement</strong> : {reco.lines.length ? `différence ${signed(w.realResult - w.due, cur)}` : 'À verser = Bénéfice réel'}</span><span>{reco.ok ? <Badge kind="ok">vérifié</Badge> : <Badge kind="err">à vérifier</Badge>}</span></div>
           {reco.lines.map((l) => <div key={l.key} className="ct-row small"><span>{l.label}</span><span className="num">{signed(l.amount, cur)}</span></div>)}
         </div>
         <div className="row-wrap">

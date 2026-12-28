@@ -1,6 +1,6 @@
 // Rapport de la semaine envoyé au patron par WhatsApp depuis « Versements » (1.7.4).
 // Mêmes calculs que la page : weekSummary (à verser, versé, reste, résultat), weekDays (les 7 clôtures), weekReconcile.
-import { weekDays, weekReconcile, weekSummary, type CashData } from './cash';
+import { lockWithoutGaps, PROFIT_LABELS, weekDays, weekReconcile, weekSummary, type CashData } from './cash';
 import { weekLockRecord } from './sales';
 import { splitByAuthor, type Expense } from './expenses';
 import { groupDigits } from './format';
@@ -13,7 +13,7 @@ export const DAY_SHORT = ['Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam', 'Dim'];
 
 export interface WeekReport {
   from: string; to: string; sales: number; cashExpenses: number; incomeCash: number; gaps: number; closedDays: number;
-  unclosed: string[]; due: number; paid: number; contributed: number; remaining: number; result: number; text: string;
+  unclosed: string[]; due: number; paid: number; contributed: number; remaining: number; result: number; realResult: number; text: string;
 }
 
 const PAID: Record<string, string> = { cash: 'caisse', admin: 'Administrateur', owner: 'propriétaire' };
@@ -50,9 +50,7 @@ export function buildWeekReport(anyDate: string, d: CashData, name: string, cur 
   for (const e of aOut) out.push(`  · ${dm(e.date)} ${e.description?.trim() || e.categoryName}${e.description?.trim() && e.description.trim() !== e.categoryName ? ` (${e.categoryName})` : ''} : ${ar(e.total, cur)}${e.paidBy !== 'admin' ? ` · payé par ${PAID[e.paidBy] ?? e.paidBy}` : ''}`);
   if (aOut.length) out.push(`Total des achats de l’Administrateur : ${ar(tot(aOut), cur)}`);
   if (aIn.length) out.push(`Recettes saisies par l’Administrateur : ${sg(tot(aIn), cur)}`);
-  out.push('');
-  out.push(`Écarts de caisse : ${w.closedDays ? sg(w.gaps, cur) : '0 Ar'} (${w.closedDays} clôture${w.closedDays > 1 ? 's' : ''})`);
-  if (unclosed.length) out.push(`⚠ Jours non clôturés : ${unclosed.map((x) => `${DAY_SHORT[days.findIndex((y) => y.date === x)]} ${dm(x)}`).join(', ')}`);
+  if (unclosed.length) out.push('', `⚠ Jours non clôturés : ${unclosed.map((x) => `${DAY_SHORT[days.findIndex((y) => y.date === x)]} ${dm(x)}`).join(', ')}`);
   out.push('', `Argent remis par la Gérante : ${ar(w.handed, cur)}`);
   if (w.handedAdjust) out.push(`Monnaie du matin, apports et versements déjà passés par la caisse : ${sg(-w.handedAdjust, cur)}`);
   if (w.pending || unclosed.length) out.push(`Jours pas encore clôturés (provisoire) : ${sg(w.pending, cur)}`);
@@ -62,13 +60,17 @@ export function buildWeekReport(anyDate: string, d: CashData, name: string, cur 
   for (const p of w.payouts) out.push(`  · ${dm(p.date)} ${p.time} : ${ar(p.amount, cur)}${p.note ? ` (${p.note})` : ''}`);
   if (w.contributed) out.push(`Apports du propriétaire : ${sg(w.contributed, cur)}`);
   out.push(`*${w.remaining >= 0 ? 'Reste à verser' : 'Trop versé'} : ${ar(Math.abs(w.remaining), cur)}*`);
-  out.push('', `*BÉNÉFICE DE LA SEMAINE (${w.result >= 0 ? 'excédent' : 'déficit'}) : ${ar(w.result, cur)}*`);
-  if (reco.lines.length === 0) out.push(`✅ *À verser (${ar(w.due, cur)}) = Bénéfice (${ar(w.result, cur)})*`);
+  out.push('', '*BÉNÉFICE DE LA SEMAINE*', `${PROFIT_LABELS.entered} : ${ar(w.result, cur)}`,
+    `${PROFIT_LABELS.gaps} : ${sg(w.gaps, cur)} (${w.closedDays} jour${w.closedDays > 1 ? 's' : ''} clôturé${w.closedDays > 1 ? 's' : ''})`,
+    `*${PROFIT_LABELS.real} (${w.realResult >= 0 ? 'excédent' : 'déficit'}) : ${ar(w.realResult, cur)}*`);
+  const old = lockWithoutGaps(lock, w);
+  if (old != null) out.push(`_Semaine verrouillée avec un bénéfice de ${ar(old, cur)}, sans les écarts de caisse._`);
+  if (reco.lines.length === 0) out.push(`✅ *À verser (${ar(w.due, cur)}) = Bénéfice réel (${ar(w.realResult, cur)})*`);
   else {
-    out.push(`À verser (${ar(w.due, cur)}) ≠ Bénéfice (${ar(w.result, cur)}) : différence ${sg(w.result - w.due, cur)}, expliquée ainsi :`);
+    out.push(`À verser (${ar(w.due, cur)}) ≠ Bénéfice réel (${ar(w.realResult, cur)}) : différence ${sg(w.realResult - w.due, cur)}, expliquée ainsi :`);
     for (const l of reco.lines) out.push(`  · ${l.label} : ${sg(l.amount, cur)}`);
   }
   if (lock?.status === 'locked') out.push('', `Semaine entièrement versée et verrouillée${lock.lockedByName ? ` (${lock.lockedByName})` : ''}.`);
   else if (lock?.reopenedAt) out.push('', `_Rapport corrigé : semaine rouverte par ${lock.reopenedByName ?? '—'} · motif : ${lock.reopenReason ?? ''}_`);
-  return { from: w.range.from, to: w.range.to, sales: w.sales, cashExpenses: w.cashExpenses, incomeCash: w.incomeCash, gaps: w.gaps, closedDays: w.closedDays, unclosed, due: w.due, paid: w.paid, contributed: w.contributed, remaining: w.remaining, result: w.result, text: out.join('\n') };
+  return { from: w.range.from, to: w.range.to, sales: w.sales, cashExpenses: w.cashExpenses, incomeCash: w.incomeCash, gaps: w.gaps, closedDays: w.closedDays, unclosed, due: w.due, paid: w.paid, contributed: w.contributed, remaining: w.remaining, result: w.result, realResult: w.realResult, text: out.join('\n') };
 }

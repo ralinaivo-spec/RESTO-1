@@ -31,6 +31,6 @@ const yr = buildReport(rangeOf('year', '2026-12-10'), data);
 ok(yr.series.length === 12 && yr.series[10].sales === 40000 && yr.series[11].sales === 160000, 'année : 12 mois (novembre 40 000, décembre 160 000)');
 ok(buckets(rangeOf('day', '2026-12-10')).length === 1, 'jour : une seule barre');
 const rows = reportRows(w, 'semaine');
-ok(rows.some((r) => r[0] === 'Bénéfice (ou perte)' && r[1] === -192000) && rows.some((r) => r[0] === 'Henakisoa'), 'export CSV : bénéfice et ventes par menu');
+ok(rows.some((r) => r[0] === 'Bénéfice réel' && r[1] === -192000) && rows.some((r) => r[0] === 'Henakisoa'), 'export CSV : bénéfice et ventes par menu');
 console.log(fail ? `\n${fail} échec(s)` : '\nRapports : tout est OK');
 process.exit(fail ? 1 : 0);

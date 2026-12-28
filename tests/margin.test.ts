@@ -75,7 +75,7 @@ ok(menuMargin({ from: '2026-12-01', to: '2026-12-31' }, data).ok && menuMargin({
 const empty = menuMargin({ from: '2026-11-01', to: '2026-11-07' }, data);
 ok(empty.rows.length === 0 && empty.ok, 'période sans vente : tableau vide, contrôle juste');
 const csv = marginRows(m, 'semaine');
-ok(csv.some((r) => r[1] === 'Sous-total VARY SY LAOKA') && csv.some((r) => r[1] === 'Bénéfice (ou perte)' && r[6] === 2700), 'export : sous-totaux et bénéfice');
+ok(csv.some((r) => r[1] === 'Sous-total VARY SY LAOKA') && csv.some((r) => r[1] === 'Bénéfice réel' && r[6] === 2700), 'export : sous-totaux et bénéfice');
 
 // ---------- Cas réel : 40 kg de henakisoa × 18 000 Ar = 720 000 Ar le lundi, pour la semaine, « Plats au porc » ----------
 const porc = E(MON, 720000, { categoryName: 'Viande et volaille', description: 'Henakisoa', qty: 40, unit: 'kg', unitPrice: 18000, imputation: 'week',

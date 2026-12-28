@@ -176,11 +176,11 @@ export function saleTicketDoc(s: TicketSale, c: Company, opts: { duplicate?: boo
 }
 
 /** Récapitulatif imprimable (fin de journée, par vendeur…) : une suite de sections « libellé / montant ». */
-export function summaryDoc(c: Company, title: string, subtitle: string, sections: { title: string; rows: [string, string][] }[]): PrintDoc {
+export function summaryDoc(c: Company, title: string, subtitle: string, sections: { title: string; rows: [string, string, boolean?][] }[]): PrintDoc {
   const b: Block[] = [...header(c), L(), T(title, { align: 'center', bold: true }), T(subtitle, { align: 'center' })];
   for (const s of sections) {
     b.push(L()); b.push(T(s.title, { bold: true }));
-    for (const [l, r] of s.rows) b.push(P(l, r));
+    for (const [l, r, bold] of s.rows) b.push(P(l, r, bold ? { bold: true } : {}));
   }
   b.push(L()); b.push(T(`Imprimé le ${dtFr(new Date().toISOString())}`, { align: 'center' }));
   return { title, blocks: b };
