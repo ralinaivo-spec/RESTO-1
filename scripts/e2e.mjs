@@ -2034,6 +2034,8 @@ try {
     await p.getByLabel('Motif de l’annulation').fill('Client parti sans commander finalement');
     await p.getByRole('button', { name: 'Confirmer l’annulation' }).click();
     await p.getByText('Vente annulée').first().waitFor();
+    // Le journal s'écrit juste après l'annulation : on l'attend (l'écran change un instant avant).
+    await p.waitForFunction((n) => window.__resto1.all('audit').some((a) => a.action === 'sale.cancel' && a.details.includes(n)), order2.number, { timeout: 8000 }).catch(() => {});
     const au2 = await p.evaluate(() => window.__resto1.all('audit').filter((a) => a.action === 'sale.cancel').sort((a, b) => b.at.localeCompare(a.at))[0]);
     const auPay = await p.evaluate((n) => window.__resto1.all('audit').find((a) => a.action === 'sale.pay' && a.details.includes(n)), order.number);
     ok(au2.details.includes('Commande non payée ' + order2.number) && au2.details.includes('Client parti'), 'annulation de la commande non payée : motif au journal');
@@ -4096,7 +4098,8 @@ try {
       await R.save('roles', { id: 'role-189', name: 'Versements seulement', permissions: ['dashboard.view', 'payouts.view'] });
       await R.save('users', { id: 'u189', username: 'lala.versements', fullName: 'Lala Versements', roleId: 'role-189', active: true, passwordHash: await R.hashSecret(PW), mustChangePassword: false, passwordChangedAt: now });
     }, PW);
-    const stored = () => p.evaluate(() => JSON.stringify(['sales', 'expenses', 'closings', 'payouts'].map((t) => window.__resto1.all(t))));
+    // Contenu de chaque enregistrement, par identifiant (l'ordre de lecture change après un redémarrage).
+    const stored = () => p.evaluate(() => Object.fromEntries(['sales', 'expenses', 'closings', 'payouts'].flatMap((t) => window.__resto1.all(t).map((x) => [t + '/' + x.id, JSON.stringify(x)]))));
     const before = await stored();
     await A.ctx.close();
     const tx = async (id) => N(await p.getByTestId(id).first().innerText());
@@ -4140,7 +4143,9 @@ try {
     await p.getByTestId('week-report').waitFor();
     ok(await p.getByTestId('week-outlays').count() === 0 && !(await text(p)).includes('Total des dépenses de la semaine'), 'rôle sans « toutes les dépenses » : total absent de la page et du message');
     await p.keyboard.press('Escape');
-    ok(await stored() === before, 'ventes, dépenses, clôtures et versements enregistrés : inchangés');
+    const after = await stored();
+    const diff = [...new Set([...Object.keys(before), ...Object.keys(after)])].filter((k) => before[k] !== after[k]);
+    ok(Object.keys(before).length > 0 && diff.length === 0, `ventes, dépenses, clôtures et versements enregistrés : inchangés (${Object.keys(before).length} enregistrements)${diff.length ? ' ' + diff.slice(0, 3).map((k) => k + ' ' + before[k] + ' → ' + after[k]).join(' | ') : ''}`);
     await p.evaluate(async () => { for (const id of ['u188-adm', 'u188-ger', 'u189']) await window.__resto1.save('users', { id, active: false }); });
     await A.ctx.close();
   }
