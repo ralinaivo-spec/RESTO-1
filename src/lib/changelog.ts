@@ -4,6 +4,12 @@ export interface Release { version: string; date: string; items: string[] }
 
 export const CHANGELOG: Release[] = [
   {
+    version: '1.8.9', date: '2026-12-28', items: [
+      'Versements et rapport WhatsApp de la semaine : nouvelle ligne « Total des dépenses de la semaine (Gérante + Administrateur) », somme exacte des deux totaux. Les lignes annulées ne comptent pas.',
+      'Ce total est visible seulement par les personnes qui voient déjà toutes les dépenses. « À verser », le bénéfice et les données enregistrées ne changent pas.',
+    ],
+  },
+  {
     version: '1.8.8', date: '2026-12-28', items: [
       'Le bénéfice compte maintenant les écarts de caisse des jours clôturés : « Bénéfice selon ventes saisies » + « Écarts de caisse (ventes non saisies / manques) » = « Bénéfice réel ». Un excédent s’ajoute, un manque se retire ; un jour pas encore clôturé n’a pas d’écart.',
       'Rapports (jour, semaine, mois, année, période libre), graphique, Accueil, Versements, rapport WhatsApp de la semaine, impressions et exports affichent le bénéfice réel. Le rapport journalier envoyé par l’administration montre aussi ces 3 lignes ; celui de la Gérante ne change pas.',

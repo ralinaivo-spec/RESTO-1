@@ -42,6 +42,12 @@ export function useAdminEntry() {
   }, [users, roles]);
 }
 
+/** Total général des dépenses (1.8.9) : réservé à qui voit déjà toutes les dépenses, charges du mois comprises (pas la Gérante). */
+export function useSeesAllExpenses() {
+  const can = useCan();
+  return can('expenses.all') && can('expenses.monthly');
+}
+
 export function SendReportSheet({ date, data, justClosed, onClose }: { date: string; data: ReportData & CashData; justClosed?: boolean; onClose: () => void }) {
   const c = useCompany();
   const num = waNumber(c.bossWhatsapp);
@@ -118,7 +124,8 @@ export function WeekReportSheet({ date, data, justPaid, onClose }: { date: strin
   const c = useCompany();
   const num = waNumber(c.bossWhatsapp);
   const isAdminEntry = useAdminEntry();
-  const r = useMemo(() => buildWeekReport(date, data, c.name, c.currency, undefined, isAdminEntry), [date, data, c.name, c.currency, isAdminEntry]);
+  const withTotal = useSeesAllExpenses();
+  const r = useMemo(() => buildWeekReport(date, data, c.name, c.currency, undefined, isAdminEntry, withTotal), [date, data, c.name, c.currency, isAdminEntry, withTotal]);
   const text = r.text;
   const mobile = isMobileDevice();
   const week = `du ${fr(r.from)} au ${fr(r.to)}`;

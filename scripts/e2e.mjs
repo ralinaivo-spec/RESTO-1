@@ -4077,7 +4077,71 @@ try {
     for (const r of ['rapports', 'versements']) { await p.goto(URL_ + '#/' + r); await p.getByTestId('access-denied').waitFor(); }
     ok(true, 'Gérante : Rapports et Versements toujours réservés');
     ok(await stored() === before, 'clôtures, ventes, semaine verrouillée et versement enregistrés : inchangés');
-    await p.evaluate(async () => { for (const id of ['u188-adm', 'u188-ger']) await window.__resto1.save('users', { id, active: false }); });
+    await A.ctx.close();
+  }
+  // ---------- 51. Total des dépenses de la semaine 1.8.9 (Gérante + Administrateur), semaine du 04/08/2025 ----------
+  {
+    const PW = 'Ecarts188!';
+    let A = await open(); p = A.p;
+    await p.goto(URL_);
+    await p.waitForFunction(() => !!window.__resto1, null, { timeout: 15000 });
+    await p.evaluate(async (PW) => {
+      const R = window.__resto1; const now = new Date().toISOString();
+      // Une dépense annulée de chaque côté : exclue des totaux.
+      for (const [id, by, total] of [['e189-g', ['u188-ger', 'Soa Gérante'], 7000], ['e189-a', ['u188-adm', 'Tiana Admin'], 11000]]) {
+        const e = { id, flow: 'expense', date: '2025-08-06', time: '07:00', at: now, categoryId: 'cat-viande', categoryName: 'Viande et volaille', description: 'Saisie par erreur (test 1.8.9)', qty: 1, unit: 'forfait', unitPrice: total, total, imputation: 'day', paidBy: 'admin', byId: by[0], byName: by[1] };
+        await R.save('expenses', [e, { ...e, id: 'annul-' + id, qty: -1, total: -total, cancelOf: id, reason: 'test', byId: 'u188-adm', byName: 'Tiana Admin' }]);
+      }
+      // Rôle personnalisé : voit Versements, mais pas toutes les dépenses.
+      await R.save('roles', { id: 'role-189', name: 'Versements seulement', permissions: ['dashboard.view', 'payouts.view'] });
+      await R.save('users', { id: 'u189', username: 'lala.versements', fullName: 'Lala Versements', roleId: 'role-189', active: true, passwordHash: await R.hashSecret(PW), mustChangePassword: false, passwordChangedAt: now });
+    }, PW);
+    const stored = () => p.evaluate(() => JSON.stringify(['sales', 'expenses', 'closings', 'payouts'].map((t) => window.__resto1.all(t))));
+    const before = await stored();
+    await A.ctx.close();
+    const tx = async (id) => N(await p.getByTestId(id).first().innerText());
+    const LINE = 'Total des dépenses de la semaine (Gérante + Administrateur)';
+    for (const [vp, tag] of [[{ width: 1280, height: 860 }, 'ordinateur'], [{ width: 390, height: 844 }, 'telephone']]) {
+      A = await open(vp, profile, { deviceScaleFactor: 2 }); p = A.p;
+      await p.goto(URL_);
+      await loginAs('tiana.admin', PW);
+      await p.getByRole('heading', { name: 'Bonjour Tiana' }).waitFor();
+      await p.goto(URL_ + '#/versements?semaine=2025-08-04');
+      await p.getByTestId('week-outlays').waitFor();
+      ok(await tx('wo-staff') === '−50 000 Ar' && await tx('wo-admin') === '−45 000 Ar' && await tx('wo-all') === '−95 000 Ar' && (await tx('week-outlays')).includes(LINE), `${tag} : Versements, total des dépenses 50 000 + 45 000 = 95 000, lignes annulées exclues [${await tx('wo-all')}]`);
+      ok(await tx('w-due') === '198 500 Ar' && await tx('w-result') === '198 500 Ar', `${tag} : à verser et bénéfice inchangés`);
+      await p.getByTestId('week-outlays').evaluate((el) => el.scrollIntoView({ block: 'center' })); await p.waitForTimeout(250);
+      await shot(p, `189-versements-${tag}`);
+      await p.getByTestId('week-report-open').click();
+      await p.getByTestId('week-report').waitFor();
+      const wt = N(await p.getByTestId('wa-text').innerText());
+      ok(wt.includes('Gérante : −50 000 Ar') && wt.includes('l’Administrateur : −45 000 Ar') && wt.includes(LINE + ' : −95 000 Ar'), `${tag} : WhatsApp de la semaine, total des dépenses`);
+      ok(await p.getByTestId('wa-text').locator('strong', { hasText: LINE }).count() === 1, `${tag} : ligne en gras, une seule fois`);
+      await p.getByTestId('wa-text').getByText(LINE, { exact: false }).last().evaluate((el) => el.scrollIntoView({ block: 'center' })); await p.waitForTimeout(250);
+      await shot(p, `189-whatsapp-semaine-${tag}`);
+      await p.keyboard.press('Escape');
+      await A.ctx.close();
+    }
+    A = await open(); p = A.p;
+    await p.goto(URL_);
+    await loginAs('soa.gerante', PW);
+    await p.getByRole('heading', { name: 'Bonjour Soa' }).waitFor();
+    await p.goto(URL_ + '#/versements?semaine=2025-08-04');
+    await p.getByTestId('access-denied').waitFor();
+    ok(!(await text(p)).includes('Total des dépenses de la semaine'), 'Gérante : Versements toujours réservé, total des dépenses invisible');
+    await A.ctx.close();
+    A = await open(); p = A.p;
+    await p.goto(URL_);
+    await loginAs('lala.versements', PW);
+    await p.getByRole('heading', { name: 'Bonjour Lala' }).waitFor();
+    await p.goto(URL_ + '#/versements?semaine=2025-08-04');
+    await p.getByTestId('week-days').waitFor();
+    await p.getByTestId('week-report-open').click();
+    await p.getByTestId('week-report').waitFor();
+    ok(await p.getByTestId('week-outlays').count() === 0 && !(await text(p)).includes('Total des dépenses de la semaine'), 'rôle sans « toutes les dépenses » : total absent de la page et du message');
+    await p.keyboard.press('Escape');
+    ok(await stored() === before, 'ventes, dépenses, clôtures et versements enregistrés : inchangés');
+    await p.evaluate(async () => { for (const id of ['u188-adm', 'u188-ger', 'u189']) await window.__resto1.save('users', { id, active: false }); });
     await A.ctx.close();
   }
 } catch (e) {

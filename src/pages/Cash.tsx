@@ -20,7 +20,8 @@ import { PeriodPicker, usePeriod } from '../ui/period';
 import { ProfitKpi, ProfitLines } from '../ui/profit';
 import { PrintDialog } from '../ui/print';
 import { MoneyField } from './Menus';
-import { SendReportSheet, WeekReportSheet } from './DayReport';
+import { SendReportSheet, useAdminEntry, useSeesAllExpenses, WeekReportSheet } from './DayReport';
+import { WEEK_OUT_LABELS, weekOutlays } from '../lib/weekReport';
 import { buildReport } from '../lib/reports';
 import { CashDetailSheet } from './CashDetail';
 import { replaceRoute, useRoute } from '../ui/nav';
@@ -285,6 +286,9 @@ export function PayoutsPage() {
   const w = useMemo(() => weekSummary(p.date, d), [p.date, d.sales, d.expenses, d.payouts, d.closings, d.contributions]);
   const days = useMemo(() => weekDays(p.date, d, ymd()), [p.date, d.sales, d.expenses, d.payouts, d.closings, d.contributions]);
   const reco = useMemo(() => weekReconcile(p.date, d, w), [w, d.expenses, d.sales]);
+  const isAdminEntry = useAdminEntry();
+  const seesAll = useSeesAllExpenses();
+  const outlays = useMemo(() => weekOutlays(p.date, d.expenses, isAdminEntry), [p.date, d.expenses, isAdminEntry]);
   const [adding, setAdding] = useState(false);
   const [contributing, setContributing] = useState(false);
   const [cancelC, setCancelC] = useState<Contribution | null>(null);
@@ -383,6 +387,14 @@ export function PayoutsPage() {
             <td className="r num" data-label="Apports">{signed(tot.con, cur)}</td><td className="r num" data-label="Versements">{signed(-tot.pay, cur)}</td><td className="wd-empty"></td><td className="wd-empty"></td><td className="r num" data-label="Écarts"><strong data-testid="wd-total-gap">{signed(tot.gap, cur)}</strong></td><td className="r num" data-label="Remis à l’Administrateur"><strong data-testid="wd-total-handed">{money(w.handed, cur)}</strong></td></tr></tfoot>
         </table></div>
       </Card>
+      {seesAll && <Card title="Achats et dépenses de la semaine" icon="list">
+        <div className="cash-table" data-testid="week-outlays">
+          <div className="ct-row"><span>{WEEK_OUT_LABELS.staff} (total)</span><strong className="num neg" data-testid="wo-staff">{signed(-outlays.staff, cur)}</strong></div>
+          <div className="ct-row"><span>{WEEK_OUT_LABELS.admin} (total)</span><strong className="num neg" data-testid="wo-admin">{signed(-outlays.admin, cur)}</strong></div>
+          <div className="ct-row ct-total"><span>{WEEK_OUT_LABELS.all}</span><strong className="num neg" data-testid="wo-all">{signed(-outlays.all, cur)}</strong></div>
+        </div>
+        <p className="small muted">Selon la personne qui a saisi la dépense, au montant payé cette semaine ; les lignes annulées ne comptent pas. Pour information : « À verser » et le bénéfice gardent leur propre calcul.</p>
+      </Card>}
       <div className="grid2">
         <Card title="Versement au grand patron" icon="wallet">
           <div className="pb-status" data-testid="pb-status">{locked ? <Badge kind="ok">Versée · semaine verrouillée</Badge> : state === 'paid' ? <Badge kind="ok">Versée</Badge> : !finished ? <Badge>Semaine en cours</Badge> : state === 'partial' ? <Badge kind="warn">Partiel</Badge> : <Badge kind="warn">À verser</Badge>}
