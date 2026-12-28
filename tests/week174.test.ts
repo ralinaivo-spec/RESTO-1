@@ -40,10 +40,10 @@ ok(w.paid === 50000 && w.remaining === 3800, 'versé 50 000 ; reste 3 800 Ar');
 const asOwner = { ...data, expenses: [expenses[0], { ...expenses[1], paidBy: 'owner' as const }] };
 const wo = weekSummary('2026-12-11', asOwner); const ro = weekReconcile('2026-12-11', asOwner, wo);
 ok(wo.due === 93800 && wo.result === 53800 && ro.ok && ro.lines.length === 1 && ro.lines[0].key === 'owner' && ro.lines[0].amount === -40000, 'payé par le Propriétaire : à verser 93 800, résultat 53 800, ligne « Propriétaire hors restaurant » −40 000');
-// Écart de caisse : ligne « Écarts de caisse »
+// Écart de caisse (1.8.8) : compris dans le bénéfice réel, donc plus de ligne de différence
 const withGap = { ...data, closings: [close('2026-12-10', 8900), close('2026-12-11', 78900)] };
 const wg = weekSummary('2026-12-11', withGap); const rg = weekReconcile('2026-12-11', withGap, wg);
-ok(wg.due === 52800 && rg.ok && rg.lines[0].key === 'gaps' && rg.lines[0].amount === 1000, 'manque 1 000 à la clôture : à verser 52 800, ligne écart +1 000 → résultat 53 800');
+ok(wg.due === 52800 && wg.result === 53800 && wg.realResult === 52800 && rg.ok && rg.lines.length === 0, 'manque 1 000 à la clôture : à verser 52 800 = bénéfice réel 52 800 (selon ventes saisies 53 800)');
 
 // Toutes les sortes de charges : la somme tombe toujours juste
 const big = {
@@ -54,7 +54,7 @@ const big = {
 };
 for (const day of ['2026-12-01', '2026-12-09', '2026-12-16', '2026-12-23']) {
   const wb = weekSummary(day, big); const rb = weekReconcile(day, big, wb);
-  ok(rb.ok && rb.total === wb.result, `semaine du ${wb.range.from} : à verser ${wb.due} + lignes = résultat ${wb.result}`);
+  ok(rb.ok && rb.total === wb.realResult, `semaine du ${wb.range.from} : à verser ${wb.due} + lignes = bénéfice réel ${wb.realResult}`);
 }
 const rb = weekReconcile('2026-12-09', big);
 ok(rb.lines.some((l) => l.key === 'monthPaid' && l.amount === 333000) && rb.lines.some((l) => l.key === 'ownerIncome' && l.amount === 7000), 'loyer (caisse) et charge du mois (Administrateur) ajoutés en entier puis répartis ; recette remise au propriétaire');
@@ -67,9 +67,9 @@ ok(t.includes('Semaine du lundi 07/12 au dimanche 13/12/2026') && t.includes('*V
 ok(t.includes('*a) Achats et dépenses de la Gérante : −25 000 Ar*') && t.includes('le détail est dans les rapports journaliers') && !t.includes('· 11/12') && t.includes('Écarts de caisse') && t.includes('Jours non clôturés : Sam 12/12'), 'rapport (1.8.2) : achats de la Gérante en total seulement, écarts, jour non clôturé');
 ok(t.includes('*b) Achats et dépenses de l’Administrateur : −40 000 Ar*') && t.includes('· 07/12 Henakisoa 40 kg (c) : 40 000 Ar') && t.includes('Total des achats de l’Administrateur : 40 000 Ar') && t.includes('Dépenses payées par l’Administrateur (déduites) : −40 000 Ar'), 'rapport (1.8.2) : achats de l’Administrateur en détail (date, libellé, catégorie, montant) avec leur total');
 ok(t.includes('*À verser au grand patron : 53 800 Ar*') && t.includes('Déjà versé : 50 000 Ar') && !t.includes('remis par Ando') && !t.includes('M. Rakoto') && t.includes('*Reste à verser : 3 800 Ar*'), 'rapport : à verser, versé, reste (sans « remis par » ni « reçu par »)');
-ok(t.includes('*BÉNÉFICE DE LA SEMAINE (excédent) : 53 800 Ar*') && t.includes('*À verser (53 800 Ar) = Bénéfice (53 800 Ar)*'), 'rapport : BÉNÉFICE DE LA SEMAINE et égalité À verser = Bénéfice');
+ok(t.includes('*Bénéfice réel (excédent) : 53 800 Ar*') && t.includes('*À verser (53 800 Ar) = Bénéfice réel (53 800 Ar)*'), 'rapport : BÉNÉFICE DE LA SEMAINE et égalité À verser = Bénéfice');
 const to = N(buildWeekReport('2026-12-11', asOwner, 'Resto Test', 'Ar', '2026-12-14').text);
-ok(to.includes('À verser (93 800 Ar) ≠ Bénéfice (53 800 Ar) : différence −40 000 Ar') && to.includes('Dépenses payées par le Propriétaire, hors restaurant (part de cette semaine) : −40 000 Ar'), 'rapport : différence expliquée ligne par ligne');
+ok(to.includes('À verser (93 800 Ar) ≠ Bénéfice réel (53 800 Ar) : différence −40 000 Ar') && to.includes('Dépenses payées par le Propriétaire, hors restaurant (part de cette semaine) : −40 000 Ar'), 'rapport : différence expliquée ligne par ligne');
 
 // 1.7.5 : versement rattaché à la semaine payée ; état versé / partiel ; conditions du verrouillage
 const lateP = pay('p2', '2026-12-14', 3800, { week: '2026-12-07', from: 'admin' });

@@ -245,7 +245,9 @@ export const isDayClosed = (date: string) => get<BaseRecord & { status?: string 
  */
 export interface WeekLock extends BaseRecord {
   kind: 'weekLock'; monday: string; status: 'locked' | 'open';
-  lockedAt?: string; lockedByName?: string; due?: number; paid?: number; result?: number;
+  lockedAt?: string; lockedByName?: string; due?: number; paid?: number;
+  /** Bénéfice selon ventes saisies ; depuis la 1.8.8 aussi les écarts de caisse et le bénéfice réel. */
+  result?: number; gaps?: number; realResult?: number;
   reopenedAt?: string; reopenedByName?: string; reopenReason?: string; reportSentAt?: string;
   history?: { at: string; byName?: string; action: 'lock' | 'reopen'; detail: string }[];
 }

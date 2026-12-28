@@ -6,11 +6,13 @@
 //    (le jour, la semaine du lundi au dimanche ou le mois de l'achat, dans la limite de la période affichée).
 //  - Sans vente pour le plat, le type ou la période : la charge va dans « Charges non réparties » (jamais perdue).
 // Seule la part de la charge qui revient à la période compte (même règle que les Rapports), d'où :
-//   total des marges + recettes diverses − charges non réparties = bénéfice des Rapports.
+//   total des marges + recettes diverses − charges non réparties = bénéfice selon ventes saisies ;
+//   + écarts de caisse (non répartis : aucun plat ne peut les porter) = bénéfice réel des Rapports (1.8.8).
 // Les versements et apports du propriétaire ne sont jamais des charges : ils n'apparaissent pas ici.
 import { imputationPeriod, imputedShareText, makeImputer, prorata, type Expense, type Imputation } from './expenses';
 export { prorata };
 import type { Range } from './period';
+import { PROFIT_LABELS } from './cash';
 import { buildReport, type ReportData } from './reports';
 import { cashedIn, type Sale } from './sales';
 
@@ -42,7 +44,9 @@ export interface MenuMargin {
   income: number; incomeList: Expense[]; unallocated: number; unallocParts: MarginPart[];
   /** Différence éventuelle entre le total des lignes de tickets et le total encaissé (normalement 0). */
   salesAdjust: number;
-  /** Total final (= bénéfice) et bénéfice des Rapports, pour le contrôle automatique. */
+  /** Bénéfice selon ventes saisies, puis écarts de caisse des jours clôturés (non répartis entre les plats). */
+  entered: number; gaps: number; closedDays: number;
+  /** Total final (= bénéfice réel) et bénéfice des Rapports, pour le contrôle automatique. */
   result: number; reportResult: number; ok: boolean;
   /** Une semaine ou un mois concerné n'est pas terminé : les parts peuvent encore changer. */
   provisional: boolean;
@@ -137,9 +141,11 @@ export function menuMargin(r: Range, d: ReportData): MenuMargin {
   const incomeList = d.expenses.filter((e) => e.flow === 'income' && e.date >= r.from && e.date <= r.to);
   const income = incomeList.reduce((s, e) => s + e.total, 0);
   const salesAdjust = cashed.reduce((s, x) => s + x.total, 0) - linesTotal;
-  const result = total.margin + income - unallocated + salesAdjust;
-  const reportResult = buildReport(r, d).result;
-  return { range: r, rows: list, types, total, income, incomeList, unallocated, unallocParts, salesAdjust, result, reportResult, ok: result === reportResult, provisional };
+  const rep = buildReport(r, d);
+  const entered = total.margin + income - unallocated + salesAdjust;
+  const result = entered + rep.gaps;
+  const reportResult = rep.realResult;
+  return { range: r, rows: list, types, total, income, incomeList, unallocated, unallocParts, salesAdjust, entered, gaps: rep.gaps, closedDays: rep.closedDays, result, reportResult, ok: result === reportResult, provisional };
 }
 
 /** Lignes du tableau pour le CSV / Excel. */
@@ -155,8 +161,8 @@ export function marginRows(m: MenuMargin, label: string): (string | number)[][] 
   out.push(['', 'Recettes diverses (hors menu)', '', '', '', '', m.income, '']);
   out.push(['', 'Charges non réparties', '', '', '', '', -m.unallocated, '']);
   if (m.salesAdjust) out.push(['', 'Ajustement des ventes', '', '', '', '', m.salesAdjust, '']);
-  out.push(['', 'Bénéfice (ou perte)', '', '', '', '', m.result, '']);
-  out.push(['', m.ok ? 'Contrôle : égal au bénéfice des Rapports' : `ÉCART avec le bénéfice des Rapports (${m.reportResult})`, '', '', '', '', m.result - m.reportResult, '']);
+  for (const [l, v] of [[PROFIT_LABELS.entered, m.entered], [PROFIT_LABELS.unshared, m.gaps], [PROFIT_LABELS.real, m.result]] as const) out.push(['', l, '', '', '', '', v, '']);
+  out.push(['', m.ok ? 'Contrôle : égal au bénéfice réel des Rapports' : `ÉCART avec le bénéfice réel des Rapports (${m.reportResult})`, '', '', '', '', m.result - m.reportResult, '']);
   if (m.unallocParts.length) {
     out.push([], ['Charges non réparties', 'Date', 'Catégorie', 'Description', 'Destination', 'Montant (Ar)', 'Raison']);
     for (const p of m.unallocParts) out.push(['', p.date, p.categoryName, p.description, p.destName, p.share, p.basis]);

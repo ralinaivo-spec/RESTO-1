@@ -78,7 +78,7 @@ export function Dashboard() {
         <div className="kpis" data-testid="d-today">
           <a className="kpi kpi-link" href={`#/ventes?jour=${today}`}><span>Ventes commandées aujourd’hui</span><strong data-testid="d-ordered">{money(todayRep.ordered, cur)}</strong><small className="muted">{todayRep.recap.count} vente{todayRep.recap.count > 1 ? 's' : ''}</small></a>
           <div className="kpi"><span>Encaissé aujourd’hui</span><strong data-testid="d-cashed">{money(todayRep.cashed, cur)}</strong></div>
-          {dayProfit && <div className="kpi" title="Ventes encaissées et recettes, moins les charges du jour et la part des charges de la semaine et du mois."><span>Bénéfice du jour (provisoire)</span><strong data-testid="d-day-profit">{money(todayRep.result, cur)}</strong><small className="muted">change jusqu’à la fin de la semaine et du mois</small></div>}
+          {dayProfit && <div className="kpi" title="Ventes encaissées et recettes, moins les charges du jour et la part des charges de la semaine et du mois ; après la clôture, l’écart de caisse est compris."><span>Bénéfice du jour (provisoire)</span><strong data-testid="d-day-profit">{money(todayRep.realResult, cur)}</strong><small className="muted">change jusqu’à la fin de la semaine et du mois</small></div>}
         </div>
       )}
       {rep && <PeriodPicker p={p} kinds={['day', 'week', 'month', 'year']} />}

@@ -324,8 +324,8 @@ table.t td.r, table.t th.r { text-align: right; }
 .kpis.kpis-pay { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)) !important; }
 
 /* ---------- Phase 8 : rapports, graphiques, tableaux de bord ---------- */
-:root { --series-1: #257de0; --series-2: #f47230; }
-[data-theme="dark"] { --series-1: #338ced; --series-2: #e76624; }
+:root { --series-1: #257de0; --series-2: #f47230; --series-3: #00b894; }
+[data-theme="dark"] { --series-1: #338ced; --series-2: #e76624; --series-3: #00a888; }
 .chart { margin: 0; display: flex; flex-direction: column; gap: 8px; }
 .chart-box { position: relative; width: 100%; }
 .chart svg { display: block; overflow: visible; }

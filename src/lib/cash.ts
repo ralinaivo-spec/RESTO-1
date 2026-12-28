@@ -6,7 +6,7 @@ import { audit, can, currentUser } from './auth';
 import { perm } from './permissions';
 import { groupDigits } from './format';
 import { addDays, mondayOf, rangeOf, type Range } from './period';
-import { assertWeekOpen, cancelMap, cashedIn, paidLater, unpaidSales, validSales, weekLockId, weekLockRecord, type Sale, type WeekLock } from './sales';
+import { assertWeekOpen, cancelMap, cashDateOf, cashedIn, paidLater, unpaidSales, validSales, weekLockId, weekLockRecord, type Sale, type WeekLock } from './sales';
 import { SUPERADMIN_ROLE } from './permissions';
 import { makeImputer, scopeExpenses, type Expense } from './expenses';
 
@@ -107,12 +107,34 @@ export function daySummary(date: string, d: CashData): DaySummary {
   };
 }
 
+// ---------- Bénéfice réel (1.8.8) : bénéfice selon ventes saisies + écarts de caisse des jours clôturés ----------
+/** Libellés des 3 lignes, les mêmes partout (Rapports, Versements, WhatsApp, PDF, exports). */
+export const PROFIT_LABELS = { entered: 'Bénéfice selon ventes saisies', gaps: 'Écarts de caisse (ventes non saisies / manques)', real: 'Bénéfice réel', unshared: 'Écarts de caisse (non répartis)' };
+/**
+ * Écart (compté − solde théorique) de chaque jour clôturé de la période : + excédent, − manque. Un jour pas encore clôturé
+ * n'a pas d'écart. Mêmes chiffres que la Caisse du jour (daySummary), calculés en un seul passage (une année de données).
+ */
+export function closedGaps(r: Range, d: CashData): Map<string, number> {
+  const out = new Map<string, number>();
+  for (const c of d.closings) if (c.status === 'closed' && c.counted != null && c.date >= r.from && c.date <= r.to) out.set(c.date, c.counted - (c.opening ?? 0));
+  if (!out.size) return out;
+  const add = (date: string, v: number) => { const g = out.get(date); if (g != null) out.set(date, g + v); };
+  for (const s of cashedIn(d.sales, r.from, r.to).list) add(cashDateOf(s), -s.total);
+  for (const e of d.expenses) if (e.paidBy === 'cash') add(e.date, e.flow === 'income' ? -e.total : e.total);
+  for (const p of d.payouts) if (fromCash(p)) add(p.date, p.amount);
+  for (const p of d.contributions ?? []) add(p.date, -p.amount);
+  return out;
+}
+export const sumGaps = (g: Map<string, number>, r?: Range) => { let t = 0; for (const [date, v] of g) if (!r || (date >= r.from && date <= r.to)) t += v; return t; };
+
 export interface WeekSummary {
   range: Range; sales: number; incomeCash: number; cashExpenses: number; due: number; paid: number; remaining: number;
   /** Apports du propriétaire de la semaine et net reçu par le propriétaire (versements − apports). */
   contributed: number; netPaid: number; contributions: Contribution[];
   payouts: Payout[]; gaps: number; closedDays: number;
-  chargesImputed: number; income: number; result: number;
+  chargesImputed: number; income: number;
+  /** Bénéfice selon ventes saisies ; realResult = result + gaps (bénéfice réel, 1.8.8). */
+  result: number; realResult: number;
   /** Circuit réel (1.7.4) : argent remis par la Gérante aux clôtures (ventes + recettes − dépenses caisse + écart, jours clôturés),
    *  argent des jours pas encore clôturés (provisoire), achats et recettes passés par l'Administrateur. */
   handed: number;
@@ -129,7 +151,8 @@ export interface WeekSummary {
  *    − dépenses payées par l'Administrateur + recettes reçues par l'Administrateur.
  *  - Net reçu par le propriétaire = versements − apports du propriétaire (mouvements de trésorerie, hors bénéfice).
  *  - Reste à verser = à verser − net reçu (négatif : trop versé).
- *  - Résultat = ventes + recettes − charges imputées à la semaine (achats du jour, part des achats de la semaine,
+ *  - Bénéfice réel = résultat + écarts de caisse des jours clôturés (1.8.8) ; « À verser » ne change pas.
+ *  - Résultat (selon ventes saisies) = ventes + recettes − charges imputées à la semaine (achats du jour, part des achats de la semaine,
  *    part des charges du mois au prorata des jours), qu'elles soient payées par la caisse ou par le propriétaire.
  */
 export function weekSummary(anyDate: string, d: CashData): WeekSummary {
@@ -170,7 +193,7 @@ export function weekSummary(anyDate: string, d: CashData): WeekSummary {
     range, sales, incomeCash, cashExpenses, due, paid, remaining: due - (paid - contributed),
     contributed, netPaid: paid - contributed, contributions: contribs.filter((p) => !p.cancelOf),
     payouts: pays.filter((p) => !p.cancelOf),
-    gaps, closedDays, chargesImputed, income, result: sales + income - chargesImputed, days,
+    gaps, closedDays, chargesImputed, income, result: sales + income - chargesImputed, realResult: sales + income - chargesImputed + gaps, days,
   };
 }
 
@@ -349,9 +372,10 @@ const ymdLocal = () => { const n = new Date(); return `${n.getFullYear()}-${Stri
 
 export interface RecoLine { key: string; label: string; amount: number; hint?: string }
 /**
- * Rapprochement « À verser au grand patron » → « Résultat de la semaine », ligne par ligne avec la cause.
+ * Rapprochement « À verser au grand patron » → « Bénéfice réel de la semaine », ligne par ligne avec la cause.
+ * Les écarts de caisse sont des deux côtés (argent compté et bénéfice réel) : ils ne font plus de différence (1.8.8).
  * Avec le circuit réel (achats payés par la caisse ou par l'Administrateur), les deux tombent juste ; ce qui reste vient de :
- * écarts de caisse, recettes remises au propriétaire, dépenses payées par le propriétaire hors restaurant, et le décalage entre
+ * recettes remises au propriétaire, dépenses payées par le propriétaire hors restaurant, et le décalage entre
  * l'argent sorti cette semaine et la part de la semaine (charges du mois, achats de la semaine payés une autre semaine).
  * La somme est exacte (contrôle `ok`). Info hors calcul : commandes de la semaine pas encore payées.
  */
@@ -371,7 +395,6 @@ export function weekReconcile(anyDate: string, d: CashData, w = weekSummary(anyD
   }
   const ownerIncome = sum(d.expenses.filter((e) => inW(e) && e.flow === 'income' && e.paidBy === 'owner'));
   const lines: RecoLine[] = [
-    { key: 'gaps', label: 'Écarts de caisse à la clôture', amount: -w.gaps, hint: w.gaps < 0 ? 'il manquait de l’argent à la clôture : l’argent remis est plus petit, mais le bénéfice ne change pas' : 'il y avait trop d’argent à la clôture : l’argent remis est plus grand, mais le bénéfice ne change pas' },
     { key: 'ownerIncome', label: 'Recettes diverses remises directement au propriétaire', amount: ownerIncome, hint: 'comptent dans le résultat, mais ne sont passées ni par la caisse ni par l’Administrateur' },
     { key: 'owner', label: 'Dépenses payées par le Propriétaire, hors restaurant (part de cette semaine)', amount: owner, hint: 'jamais sorties de l’argent du restaurant, mais ce sont bien des charges' },
     { key: 'monthPaid', label: 'Charges du mois payées cette semaine (sorties en entier)', amount: monthPaid, hint: 'salaires, loyer, JIRAMA… payés en entier cette semaine, mais répartis sur tout le mois dans le résultat' },
@@ -381,7 +404,7 @@ export function weekReconcile(anyDate: string, d: CashData, w = weekSummary(anyD
   ].filter((l) => l.amount !== 0);
   const total = w.due + lines.reduce((a, l) => a + l.amount, 0);
   const unpaid = unpaidSales(d.sales.filter(inW), cancelMap(d.sales.filter(inW)));
-  return { due: w.due, lines, result: w.result, total, ok: total === w.result, unpaidCount: unpaid.length, unpaidTotal: unpaid.reduce((a, x) => a + x.total, 0) };
+  return { due: w.due, lines, result: w.realResult, total, ok: total === w.realResult, unpaidCount: unpaid.length, unpaidTotal: unpaid.reduce((a, x) => a + x.total, 0) };
 }
 
 // ---------- Semaine versée : verrouillage, réouverture (1.7.5) ----------
@@ -406,11 +429,18 @@ export async function lockIfPaid(monday: string, force = false) {
   const w = weekSummary(monday, allData());
   if (lockBlocker(w)) return false;
   const u = currentUser();
-  const detail = `À verser ${ar(w.due)} · versé ${ar(w.paid)} · bénéfice ${ar(w.result)}`;
-  await save('settings', { id: weekLockId(w.range.from), kind: 'weekLock', monday: w.range.from, status: 'locked', lockedAt: nowIso(), lockedByName: u?.fullName, due: w.due, paid: w.paid, result: w.result,
+  const detail = `À verser ${ar(w.due)} · versé ${ar(w.paid)} · bénéfice réel ${ar(w.realResult)}${w.gaps ? ` (selon ventes saisies ${ar(w.result)}, écarts de caisse ${ar(w.gaps)})` : ''}`;
+  await save('settings', { id: weekLockId(w.range.from), kind: 'weekLock', monday: w.range.from, status: 'locked', lockedAt: nowIso(), lockedByName: u?.fullName, due: w.due, paid: w.paid, result: w.result, gaps: w.gaps, realResult: w.realResult,
     history: [...(lock?.history ?? []), { at: nowIso(), byName: u?.fullName, action: 'lock', detail }] } as Partial<WeekLock>);
   await audit('week.lock', `Semaine du ${fr(w.range.from)} au ${fr(w.range.to)} entièrement versée et verrouillée : ${detail}`, 'medium');
   return true;
+}
+/**
+ * Semaine verrouillée avant la 1.8.8 : le bénéfice enregistré ne comprenait pas les écarts de caisse. On garde le chiffre
+ * enregistré et on le signale (seulement s'il y a eu des écarts).
+ */
+export function lockWithoutGaps(lock: WeekLock | undefined, w: Pick<WeekSummary, 'gaps'>): number | null {
+  return lock?.status === 'locked' && lock.realResult == null && lock.result != null && w.gaps !== 0 ? lock.result : null;
 }
 /** Verrouiller à nouveau une semaine rouverte (après correction), par l'Administrateur. */
 export async function relockWeek(monday: string) {
